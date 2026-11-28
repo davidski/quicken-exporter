@@ -53,8 +53,9 @@ description: Query user-selected SQLite databases containing Quicken extracts fo
    provenance when present.
 8. **Disambiguate budgets and limit report claims.** Enumerate budget coverage
    before reading amounts; if multiple budgets overlap the requested range, ask
-   the user to choose. Preserve category hierarchy and do not blindly sum
-   parent and child rows. Saved reports may lack date, grouping, subtotal, or
+   the user to choose. Preserve category hierarchy: parent categories carry
+   a rollup row (`flags & 0x0020`) alongside their own-amount row, so exclude
+   rollup rows before summing (see the reference). Saved reports may lack date, grouping, subtotal, or
    filter semantics; reproduce them only when the requested semantics are
    confirmed.
 9. **Preserve precision and unknowns.** Prefer integer cents or exact decimal
