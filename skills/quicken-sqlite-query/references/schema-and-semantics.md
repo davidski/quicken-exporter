@@ -292,9 +292,32 @@ ORDER BY budget_name, budget_qid;
 If this returns more than one `budget_qid`, ask the user which budget to use
 before reading amounts. A budget's `flags` is a bitmask; in the project,
 `flags & 0x0800` indicates rollover enabled. `secondary_amount` can hold a
-manual rollover amount. Parent and child category rows can both be present,
-so retain `item_index`, `category_qid`, and flags and do not blindly sum every
-row as an independent category.
+manual rollover amount.
+
+A parent category with children has three rows per month, distinguished by
+`flags` (observed on native QDF extracts):
+
+- `flags & 0x0020` set: rollup row; the parent plus all its children.
+- `flags & 0x8000` set: the parent's own amount (Quicken's "Everything else"
+  line under that parent).
+- A third row that has carried zero.
+
+Child and childless rows have neither bit. Summing every row double-counts the
+parent and counts each child again. For a total or a per-top-level rollup,
+exclude the rollup rows and sum the rest:
+
+```sql
+SELECT category_qid, SUM(budget_amount_numeric) AS planned
+FROM budgets
+WHERE budget_qid = :budget_qid AND year = :year
+  AND (flags & 0x0020) = 0
+GROUP BY category_qid;
+```
+
+Alternatively, read only the rollup rows for top-level parents. Cross-check
+one parent: rollup = own amount + sum of children. `category_qid` can also be
+an account `qdb_handle` (a budgeted transfer), so resolve unmatched handles
+against `accounts.qdb_handle` before calling them unknown.
 
 ## Saved reports
 
