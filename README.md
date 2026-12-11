@@ -152,6 +152,26 @@ Use a UNC destination for network shares. The task builds locally and replaces
 the destination only after success. Schedule it while Quicken and the QDF are
 closed, or it can report a misleading password-protected-QDF error.
 
+### Install a release
+
+Each [release](https://github.com/davidski/quicken-exporter/releases) carries
+the prebuilt bundle (`qdf-export-bundle.zip`) and its SHA-256 file. On the
+Windows export host, run
+[`Install-QdfRelease.ps1`](scripts/windows/Install-QdfRelease.ps1) (also
+included in the bundle) with a release tag:
+
+```powershell
+.\Install-QdfRelease.ps1 -Version v0.1.0 `
+  -BundleRoot 'C:\scripts\qdf-export-bundle' `
+  -TaskName 'Daily QDF SQLite Export'
+```
+
+It verifies the hash, refuses to run during an export, moves the current
+`QdfExport` directory to `rollback-qdf-export-<old>-<date>` next to
+`BundleRoot`, installs the new one, and records the tag in `QdfExport\VERSION`.
+To roll back, delete `QdfExport` and move the saved copy back. Keep your
+configuration file outside the bundle.
+
 ### Reproduce a saved report
 
 Saved-report reproduction is a separate, read-only operation on an existing
@@ -198,6 +218,19 @@ uv run --group dev python -m pytest
 ```
 
 The tests use small synthetic fixtures; no Quicken data is needed.
+
+### Releasing
+
+[release-please](https://github.com/googleapis/release-please) keeps a release
+PR open from the Conventional Commits on `main`. Merging it tags the release,
+updates `CHANGELOG.md`, and attaches the Windows bundle.
+
+The package version is semver derived from commits. It is separate from the
+`schema_version` recorded in an export's metadata. Mark a breaking schema change
+with `feat!:` or a `BREAKING CHANGE:` footer.
+
+After the 0.1.0 release, remove `"release-as"` from
+`release-please-config.json`, or every later release PR will propose 0.1.0 again.
 
 ## License and boundaries
 

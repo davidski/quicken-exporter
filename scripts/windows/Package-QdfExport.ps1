@@ -69,6 +69,7 @@ $bundleFiles = @(
     @{ Source = 'scripts\reproduce_qdb_report.py'; Target = 'scripts\reproduce_qdb_report.py' },
     @{ Source = 'scripts\windows\Export-QdfFinancial.ps1'; Target = 'scripts\windows\Export-QdfFinancial.ps1' },
     @{ Source = 'scripts\windows\Reproduce-QdfReport.ps1'; Target = 'scripts\windows\Reproduce-QdfReport.ps1' },
+    @{ Source = 'scripts\windows\Install-QdfRelease.ps1'; Target = 'scripts\windows\Install-QdfRelease.ps1' },
     @{ Source = 'scripts\windows\Invoke-QdfScheduledExport.ps1'; Target = 'scripts\windows\Invoke-QdfScheduledExport.ps1' },
     @{ Source = 'scripts\windows\Register-QdfScheduledExport.ps1'; Target = 'scripts\windows\Register-QdfScheduledExport.ps1' },
     @{ Source = 'scripts\windows\QdfScheduledExport.config.psd1.example'; Target = 'scripts\windows\QdfScheduledExport.config.psd1.example' },
