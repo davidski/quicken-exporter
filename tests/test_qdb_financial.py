@@ -131,6 +131,51 @@ def test_qdb_register_commission_is_decoded(tmp_path):
         ).fetchall() == [("19.95",), (None,)]
 
 
+def test_qdb_register_number_falls_back_to_register_body(tmp_path):
+    catalog = bytearray(850)
+    struct.pack_into("<I", catalog, 0, 42)
+    catalog[4] = 3
+    catalog[5 : 5 + len(b"Checking\x00")] = b"Checking\x00"
+    brokerage = bytearray(850)
+    struct.pack_into("<I", brokerage, 0, 43)
+    brokerage[4] = 8
+    brokerage[5 : 5 + len(b"Brokerage\x00")] = b"Brokerage\x00"
+    (tmp_path / "qdb-type-080.bin").write_bytes(struct.pack("<II", 850, 2) + catalog + brokerage)
+
+    records = []
+    for register_ref, account, inline, encoded in (
+        (3001, 42, b"EFT\x00", 666),  # no memo row: inline text is the only source
+        (3002, 42, b"ATM\x00", 0),  # memo TSV value wins
+        (3003, 42, b"", 333),  # neither source; 333 is a reserved code
+        (3004, 42, b"\x01\x02\x00", 0),  # non-text bytes are ignored
+        (3005, 42, b"", 2059),  # numeric check stored as number + 1000
+        (3006, 43, b"", 10000),  # investment rows reuse the word
+    ):
+        record = bytearray(211)
+        struct.pack_into("<I", record, 0, register_ref)
+        struct.pack_into("<H", record, 4, account)
+        record[6:9] = bytes((1, 8, 126))
+        struct.pack_into("<I", record, 0x0A, encoded)
+        record[0x2C : 0x2C + len(inline)] = inline
+        records.append(record)
+    (tmp_path / "qdb-type-0f7.bin").write_bytes(
+        struct.pack("<II", 211, len(records)) + b"".join(records)
+    )
+    (tmp_path / "qdb-register-splits.tsv").write_text(
+        "register_ref\tsplit_index\tcategory_handle\ttransfer_handle\tmemo_ref\tamount_cents\traw_hex\taccount\tkey\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "qdb-register-memo.tsv").write_text(
+        "register_ref\tmemo_ref\tmemo\tpayee\tcheck_number\taccount\tkey\n"
+        "3002\t7\tcash\tBank\t1234\t42\t2\n",
+        encoding="utf-8",
+    )
+
+    transactions = parse_qdb_register_transactions(tmp_path)
+
+    assert [t.number for t in transactions] == ["EFT", "1234", None, None, "1059", None]
+
+
 def test_read_qdb_native_investment_balances(tmp_path):
     (tmp_path / "qdb-investment-transactions.tsv").write_text(
         "register_ref\taccount\tkey\tsecurity_ref\tshares\tprice\t"

@@ -638,19 +638,33 @@ def _qdb_native_split_overrides(
             # Investment trade commission/fee, int64 cents at 0xAB; zero
             # on every non-trade row.
             commission_cents = struct.unpack_from("<q", record, 0xAB)[0]
+            account_type = (account_catalog.get(account_handle) or (None, None))[1]
+            # The DLL check-number text only reaches the memo TSV for rows with
+            # a memo, and never includes numeric checks.  The register body
+            # holds text codes inline at 0x2C (12 chars + NUL) and numeric
+            # checks as a u32 at 0x0A storing number + 1000 (values below 1000
+            # are reserved; investment rows reuse the word for other data).
+            number_text = record[0x2C:0x39].split(b"\0", 1)[0].decode("latin-1")
+            if not (number_text.isascii() and number_text.isprintable()):
+                number_text = ""
+            number_text = number_text.strip()
+            encoded_number = struct.unpack_from("<I", record, 0x0A)[0]
+            if not number_text and 1000 <= encoded_number <= 0xFFFF and account_type != "Investing":
+                number_text = str(encoded_number - 1000)
+            check_number = native_check_numbers.get(register_ref) or number_text or None
             register_only.append(
                 QifTransaction(
                     account=catalog_names.get(
                         account_handle, f"QDB account handle {account_handle}"
                     ),
-                    account_type=(account_catalog.get(account_handle) or (None, None))[1],
+                    account_type=account_type,
                     section="QDB:0xf7",
                     date=register_date,
                     amount=Decimal(amount_cents) / Decimal(100),
                     payee=payee,
                     memo=native_memos.get(register_ref),
                     cleared=_decode_qdb_clear_status(clear_status_by_register.get(register_ref)),
-                    number=native_check_numbers.get(register_ref),
+                    number=check_number,
                     fit_id=fit_id,
                     category="--Split--" if register_ref in by_register else category,
                     splits=by_register.get(register_ref, []),
@@ -663,7 +677,7 @@ def _qdb_native_split_overrides(
                         "qdb_account_handle": account_handle,
                         "qdb_transfer_register_ref": transfer_ref,
                         "fit_id": fit_id,
-                        "check_number": native_check_numbers.get(register_ref),
+                        "check_number": check_number,
                         "qdb_clear_status": clear_status_by_register.get(register_ref),
                         "qdb_split_count": len(by_register.get(register_ref, [])),
                         "raw_hex": record.hex(),
