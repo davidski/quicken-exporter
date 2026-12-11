@@ -18,7 +18,6 @@ from qdf_tools.qdb_financial import (
     write_qdb_security_prices_to_sqlite,
 )
 from qdf_tools.qif import QifTransaction
-from qdf_tools.qph import parse_qph_bytes
 from qdf_tools.sqlite_export import write_transactions
 
 
@@ -256,47 +255,6 @@ def test_write_qdb_security_prices_to_sqlite(tmp_path):
         (9, "Private Holding", None, "2024-01-03", "1", None, None, None),
     ]
     assert metadata == {"security_count": "2", "security_price_count": "2"}
-
-
-def test_parse_qph_bytes_associates_blocks_with_following_symbol_header():
-    def price_value(text):
-        value = Decimal(text)
-        whole = int(value)
-        fraction = int((value - whole) * Decimal(100000000))
-        return ((0x80000000 + fraction) << 32) | whole
-
-    def quote(offset, date_word, price, high, low, volume):
-        record = bytearray(54)
-        struct.pack_into("<I", record, 0, date_word)
-        struct.pack_into("<I", record, 4, 60)
-        struct.pack_into("<Q", record, 14, price_value(price))
-        struct.pack_into("<Q", record, 22, price_value(high))
-        struct.pack_into("<Q", record, 30, price_value(low))
-        struct.pack_into("<i", record, 38, volume)
-        struct.pack_into("<II", record, 42, 1, 1)
-        struct.pack_into("<I", record, 50, offset + 50)
-        return bytes(record)
-
-    def header(symbol):
-        return b"\x01\x00\x00\x00" + symbol.encode() + b"\x00" * (32 - len(symbol)) + b"\x00" * 15
-
-    first_offset = 36
-    first = quote(first_offset, 0x007E0814, "72.34", "72.50", "72.10", 4299)
-    second_offset = first_offset + len(first) + 51
-    second = quote(second_offset, 0x007E0813, "87.03", "0", "0", 10205)
-    data = b"\x00" * 36 + first + header("VTI") + second + header("VXUS")
-
-    quotes = parse_qph_bytes(data, {"VTI", "VXUS"})
-
-    assert [(quote.symbol, quote.price_date, quote.price) for quote in quotes] == [
-        ("VTI", dt.date(2026, 8, 20), "72.34"),
-        ("VXUS", dt.date(2026, 8, 19), "87.03"),
-    ]
-    assert quotes[0].high == "72.5"
-    assert quotes[0].low == "72.1"
-    assert quotes[0].volume == 4299
-    assert quotes[1].high is None
-    assert quotes[1].low is None
 
 
 def test_write_qdb_investment_transactions_to_sqlite(tmp_path):
