@@ -12,7 +12,7 @@ Version 38 added `budget_analytics.category_status`.
 Version 41 fixed the decimal scale of money, shares and prices; added the
 `*_cents` columns and the `export_date` and `source_as_of` metadata keys; made
 `qdb_register_ref` unique; and limited `cleared` to `c` and `R`.
-Version 43 made every table `STRICT`.
+Version 43 made every table `STRICT` and `transactions.account_id` `NOT NULL`.
 
 **Reading the file requires SQLite 3.37 or later** (2021-11). Older libraries
 cannot open a database with `STRICT` tables and report a malformed schema.
@@ -141,7 +141,7 @@ accounts (plus cash-side investment register entries).
 | Column | Meaning |
 |---|---|
 | `id` | Primary key. |
-| `account_id` | → `accounts.id`. |
+| `account_id` | → `accounts.id`. Never `NULL`. |
 | `transaction_date` | Posting date. |
 | `amount` / `amount_numeric` | Signed amount; negative is money out. For investment rows with a security, the magnitude is the cash amount and the sign is the direction: `Bought`, `SoldX` and `Removed` are negative (cash or shares leave the account); other security actions (`Sold`, `BoughtX`, `Added`, dividends, …) are non-negative. Cash-only rows keep Quicken's signed amount. |
 | `payee` | Payee as shown in the register. |

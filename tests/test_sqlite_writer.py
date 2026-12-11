@@ -620,6 +620,13 @@ def test_old_cleared_check_is_rebuilt(tmp_path):
         assert db.execute("SELECT COUNT(*) FROM unpaired_transfers").fetchone() == (0,)
 
 
+def test_transaction_without_an_account_is_rejected(tmp_path):
+    with pytest.raises(sqlite3.IntegrityError, match="transactions.account_id"):
+        write_transactions(
+            tmp_path / "export.sqlite", [QifTransaction(account=None)], source_format="test"
+        )
+
+
 def test_duplicate_register_ref_fails_the_export(tmp_path):
     rows = [_register_row("Checking", 1, None, "1", "Food") for _ in range(2)]
 

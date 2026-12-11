@@ -138,7 +138,7 @@ CREATE TABLE IF NOT EXISTS investment_position_balance_periods (
 ) STRICT;
 CREATE TABLE IF NOT EXISTS transactions (
     id INTEGER PRIMARY KEY,
-    account_id INTEGER REFERENCES accounts(id) ON DELETE CASCADE,
+    account_id INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
     transaction_date TEXT,
     amount TEXT,
     payee TEXT,
