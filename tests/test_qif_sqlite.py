@@ -486,8 +486,13 @@ def test_leg_equal_to_sum_of_same_account_lines_leaves_line_links_null(tmp_path)
 
     with sqlite3.connect(destination) as db:
         links = db.execute(SPLIT_LINK_SQL).fetchall()
+        parent_link = db.execute(
+            "SELECT o.qdb_register_ref FROM transactions t "
+            "JOIN transactions o ON o.id = t.transfer_transaction_id WHERE t.qdb_register_ref = 41"
+        ).fetchall()
 
     assert links == [(40, 1, None, None), (40, 2, None, None)]
+    assert parent_link == [(40,)]
 
 
 def test_split_transfer_column_migrates_from_previous_shape(tmp_path):
