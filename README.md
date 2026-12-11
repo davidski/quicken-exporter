@@ -175,11 +175,12 @@ gives chat agents a safe, read-only workflow for schema/provenance checks,
 transaction and investment queries, balances, budgets, and register/download
 distinctions.
 
-Install it for your agents with the [`skills`](https://www.npmjs.com/package/skills)
+Install every skill this repository provides (currently just
+`quicken-sqlite-query`) for your agents with the [`skills`](https://www.npmjs.com/package/skills)
 CLI:
 
 ```sh
-pnpx skills add davidski/quicken-exporter --skill quicken-sqlite-query -g
+pnpx skills add davidski/quicken-exporter -g
 ```
 
 `-g` installs for your user rather than the current project. Update or remove
