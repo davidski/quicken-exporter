@@ -1127,11 +1127,11 @@ def test_write_qdb_scheduled_transactions_to_sqlite(tmp_path):
         connection.execute(
             "INSERT INTO categories(name, qdb_handle) VALUES ('Utilities:Internet', 4344), ('Interest', 6005)"
         )
-    header = "qid\taccount\ttransfer_account\tcategory\tnext_date\tend_date\tremaining_payments\tamount_cents\tstored_amount_cents\tamount_type\tpayee\tmemo\tfrequency\tmethod\treminder_lead_days"
+    header = "qid\taccount\ttransfer_account\tcategory\tnext_date\tend_date\tremaining_payments\tamount_cents\tstored_amount_cents\tamount_type\tpayee\tmemo\tfrequency\tmethod\tlead_days\tremind_type"
     (tmp_path / "qdb-scheduled-transactions.tsv").write_text(
         header + "\n"
-        "3\t816\t0\t4344\t2026-09-10\t\t999\t-11000\t-11000\t0\tSpectrum\tAcct 1\tMonthly\tPayment\t5\n"
-        "2\t8\t1032\t0\t2026-10-02\t2029-10-02\t37\t-22384\t-22384\t1\tBank\t\tMonthly\tPayment\t7\n",
+        "3\t816\t0\t4344\t2026-09-10\t\t999\t-11000\t-11000\t0\tSpectrum\tAcct 1\tMonthly\tPayment\t5\t1\n"
+        "2\t8\t1032\t0\t2026-10-02\t2029-10-02\t37\t-22384\t-22384\t1\tBank\t\tMonthly\tPayment\t7\t0\n",
         encoding="utf-8",
     )
     (tmp_path / "qdb-scheduled-transaction-splits.tsv").write_text(
@@ -1143,15 +1143,40 @@ def test_write_qdb_scheduled_transactions_to_sqlite(tmp_path):
     with sqlite3.connect(destination) as connection:
         rows = connection.execute(
             "SELECT s.qdb_qid, a.name, s.next_date, s.end_date, s.remaining_payments, s.amount, "
-            "s.amount_type, s.category, s.transfer_account FROM scheduled_transactions s "
+            "s.amount_type, s.category, s.transfer_account, s.entry_mode, s.lead_days "
+            "FROM scheduled_transactions s "
             "JOIN accounts a ON a.id = s.account_id ORDER BY s.qdb_qid"
         ).fetchall()
         splits = connection.execute(
             "SELECT line_number, category, transfer_account, amount FROM scheduled_transaction_splits ORDER BY line_number"
         ).fetchall()
     assert rows == [
-        (2, "Checking", "2026-10-02", "2029-10-02", 37, "-223.84", "estimated", None, "Loan"),
-        (3, "Visa", "2026-09-10", None, None, "-110.00", "fixed", "Utilities:Internet", None),
+        (
+            2,
+            "Checking",
+            "2026-10-02",
+            "2029-10-02",
+            37,
+            "-223.84",
+            "estimated",
+            None,
+            "Loan",
+            "remind",
+            7,
+        ),
+        (
+            3,
+            "Visa",
+            "2026-09-10",
+            None,
+            None,
+            "-110.00",
+            "fixed",
+            "Utilities:Internet",
+            None,
+            "auto_enter",
+            5,
+        ),
     ]
     assert splits == [(0, None, "Loan", "-223.80"), (1, "Interest", None, "-0.04")]
     with sqlite3.connect(destination) as connection:
@@ -1283,3 +1308,21 @@ def test_investment_leg_links_to_split_parent_named_only_by_sidecar(tmp_path, mo
 
     assert leg == [("Checking", 500)]
     assert line == [(1, 600)]
+
+
+def test_scheduled_transactions_reject_unknown_remind_type(tmp_path):
+    destination = tmp_path / "out.sqlite"
+    write_transactions(destination, [])
+    (tmp_path / "qdb-scheduled-transactions.tsv").write_text(
+        "qid\taccount\ttransfer_account\tcategory\tnext_date\tend_date\tremaining_payments\t"
+        "amount_cents\tstored_amount_cents\tamount_type\tpayee\tmemo\tfrequency\tmethod\t"
+        "lead_days\tremind_type\n"
+        "1\t0\t0\t0\t2026-09-10\t\t999\t-100\t-100\t0\tPayee\t\tMonthly\tPayment\t3\t2\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "qdb-scheduled-transaction-splits.tsv").write_text(
+        "qid\tline\tcategory\ttransfer\tamount_cents\n", encoding="utf-8"
+    )
+
+    with pytest.raises(ValueError, match="unknown remind type 2"):
+        write_qdb_scheduled_transactions_to_sqlite(tmp_path, destination)

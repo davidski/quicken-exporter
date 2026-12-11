@@ -6,7 +6,7 @@ What the export database contains. The source of truth is `SCHEMA` in
 The home inventory export is a separate database; see
 [qhi-sqlite-schema.md](qhi-sqlite-schema.md).
 
-Current `schema_version`: **46**. Every export has the same tables; the saved-report tables are empty when
+Current `schema_version`: **47**. Every export has the same tables; the saved-report tables are empty when
 the source has no saved reports.
 Version 37 added `transaction_splits.transfer_transaction_id`.
 Version 38 added `budget_analytics.category_status`.
@@ -23,6 +23,8 @@ tables part of every export, so there is one schema version instead of a
 base/with-reports pair (earlier exports without reports wrote one less), and
 removed the undecoded `reports.format_word_04/08/0c`, `reports.record_size` and
 the always-empty `report_components.budget`.
+Version 47 added `scheduled_transactions.entry_mode` and renamed
+`reminder_lead_days` to `lead_days`.
 
 **Reading the file requires SQLite 3.37 or later** (2021-11). Older libraries
 cannot open a database with `STRICT` tables and report a malformed schema.
@@ -285,7 +287,8 @@ schedule; past instances are ordinary rows in `transactions`.
 | `category_id` | → `categories.id`; `NULL` for transfers. |
 | `frequency` | Quicken's text, e.g. `Monthly`, `Every 4 weeks`, `Only Once`. |
 | `method` | `Payment`, `Deposit`, or `Transfer`. |
-| `reminder_lead_days` | Days before `next_date` that Quicken reminds. |
+| `entry_mode` | `remind` (Quicken reminds you to enter it) or `auto_enter` (Quicken enters it automatically). |
+| `lead_days` | Days before `next_date` that Quicken reminds you or enters the transaction, depending on `entry_mode`. |
 
 ### `scheduled_transaction_splits`
 
