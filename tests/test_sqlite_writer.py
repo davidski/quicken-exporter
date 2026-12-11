@@ -608,10 +608,7 @@ def test_fi_and_stored_amounts_have_numeric_and_cents_columns(tmp_path):
     write_transactions(destination, [])
 
     with sqlite3.connect(destination) as db:
-        db.execute(
-            "INSERT INTO fi_transactions(amount, qdb_record_type, qdb_internal_id) "
-            "VALUES ('-42.10', 'test', 1)"
-        )
+        db.execute("INSERT INTO fi_transactions(amount, qdb_internal_id) VALUES ('-42.10', 1)")
         db.execute("INSERT INTO scheduled_transactions(qdb_qid, stored_amount) VALUES (1, '0.29')")
         assert db.execute(
             "SELECT amount_numeric, amount_cents FROM fi_transactions"
@@ -678,3 +675,18 @@ def test_non_strict_export_is_rebuilt_as_strict(tmp_path):
             100,
             1.0,
         )
+
+
+def test_rewrite_drops_qdb_record_type(tmp_path):
+    destination = tmp_path / "export.sqlite"
+    write_transactions(destination, [])
+    with sqlite3.connect(destination) as db:
+        for table in ("transactions", "fi_transactions"):
+            db.execute(f"ALTER TABLE {table} ADD COLUMN qdb_record_type TEXT NOT NULL DEFAULT 'x'")
+
+    write_transactions(destination, [])
+
+    with sqlite3.connect(destination) as db:
+        for table in ("transactions", "fi_transactions"):
+            columns = {row[1] for row in db.execute(f"PRAGMA table_info({table})")}
+            assert "qdb_record_type" not in columns

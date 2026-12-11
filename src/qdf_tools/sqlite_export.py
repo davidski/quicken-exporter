@@ -161,7 +161,6 @@ CREATE TABLE IF NOT EXISTS transactions (
     transfer_account TEXT,
     transfer_transaction_id INTEGER REFERENCES transactions(id) ON DELETE SET NULL,
     cleared TEXT CHECK (cleared IS NULL OR cleared IN ('c', 'R')),
-    qdb_record_type TEXT NOT NULL,
     qdb_internal_id INTEGER,
     qdb_register_ref INTEGER,
     transfer_qdb_register_ref INTEGER
@@ -175,7 +174,6 @@ CREATE TABLE IF NOT EXISTS fi_transactions (
     payee TEXT,
     fit_id TEXT,
     cleared TEXT CHECK (cleared IS NULL OR cleared IN ('c', 'R')),
-    qdb_record_type TEXT NOT NULL,
     qdb_internal_id INTEGER NOT NULL UNIQUE,
     qdb_register_ref INTEGER,
     link_method TEXT CHECK (link_method IS NULL OR link_method IN ('0x096', 'FITID/0x086')),
@@ -814,15 +812,12 @@ def write_transactions(
         transaction_columns = {
             row[1] for row in connection.execute("PRAGMA table_info(transactions)")
         }
-        if "section" in transaction_columns and "qdb_record_type" not in transaction_columns:
-            connection.execute("ALTER TABLE transactions RENAME COLUMN section TO qdb_record_type")
-            transaction_columns = {
-                row[1] for row in connection.execute("PRAGMA table_info(transactions)")
-            }
-        if "qdb_record_type" not in transaction_columns:
-            connection.execute(
-                "ALTER TABLE transactions ADD COLUMN qdb_record_type TEXT NOT NULL DEFAULT 'unknown'"
-            )
+        for column in ("section", "qdb_record_type"):
+            if column in transaction_columns:
+                connection.execute(f"ALTER TABLE transactions DROP COLUMN {column}")
+        fi_columns = {row[1] for row in connection.execute("PRAGMA table_info(fi_transactions)")}
+        if "qdb_record_type" in fi_columns:
+            connection.execute("ALTER TABLE fi_transactions DROP COLUMN qdb_record_type")
         if "qdb_register_ref" not in transaction_columns:
             connection.execute("ALTER TABLE transactions ADD COLUMN qdb_register_ref INTEGER")
         if "qdb_internal_id" not in transaction_columns:
@@ -979,10 +974,10 @@ def write_transactions(
                 """INSERT INTO transactions(
                     account_id, transaction_date, amount, payee, downloaded_payee,
                     payee_source, memo, number, fit_id,
-                    category, tag, transfer_account, cleared, qdb_record_type,
+                    category, tag, transfer_account, cleared,
                     security, price, quantity, commission, qdb_internal_id, qdb_register_ref,
                     transfer_qdb_register_ref
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                 (
                     account_id,
                     _date(transaction.date),
@@ -997,7 +992,6 @@ def write_transactions(
                     transaction.tag,
                     _transfer_account(transaction.category),
                     transaction.cleared,
-                    transaction.section,
                     transaction.security,
                     _quantity(transaction.price),
                     _quantity(transaction.quantity),

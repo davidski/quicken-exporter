@@ -16,7 +16,8 @@ Version 43 made every table `STRICT` and `transactions.account_id` `NOT NULL`,
 and added `*_numeric` and `*_cents` columns for `fi_transactions.amount` and
 `scheduled_transactions.stored_amount`.
 Version 45 removed the constant `source_format`, `security_price_source` and
-`account_*_source` metadata keys.
+`account_*_source` metadata keys, and the constant `qdb_record_type` column
+from `transactions` and `fi_transactions`.
 
 **Reading the file requires SQLite 3.37 or later** (2021-11). Older libraries
 cannot open a database with `STRICT` tables and report a malformed schema.
@@ -161,7 +162,6 @@ accounts (plus cash-side investment register entries).
 | `transfer_account` | Other account's name if this is a transfer. An opening-balance row names its own account here; it is not a transfer. |
 | `transfer_transaction_id` | → `transactions.id` of the other transfer leg. Set when the legs point at each other, or when this row points at a row in its `transfer_account`. A split parent can carry a parent-level link here, since a split can transfer to several accounts; its transfer lines link through `transaction_splits.transfer_transaction_id` instead. A split parent is never used as a line-link leg. |
 | `cleared` | `R` reconciled, `c` cleared, `NULL` uncleared. |
-| `qdb_record_type` | QDB record type the row was decoded from, e.g. `QDB:0xf7` (register). |
 | `qdb_internal_id`, `qdb_register_ref` | Source identifiers. `qdb_register_ref` is unique when set; a duplicate fails the export. |
 | `transfer_qdb_register_ref` | Raw `GetTransferQid` value (register offset `0x56`). Quicken reuses it on non-transfer rows; use `transfer_transaction_id` instead. |
 
@@ -195,7 +195,7 @@ where possible.
 | `register_transaction_id` | → `transactions.id` that this download was matched to, or `NULL`. |
 | `account_id` | → `accounts.id`. |
 | `transaction_date`, `amount` / `amount_numeric`, `payee`, `fit_id`, `cleared` | As downloaded. |
-| `qdb_record_type`, `qdb_internal_id` (unique), `qdb_register_ref` | Source identifiers (`qdb_record_type` is `QDB:0x13c`). |
+| `qdb_internal_id` (unique), `qdb_register_ref` | Source identifiers. |
 | `link_method` | How the match was made: `FITID/0x086`, `0x096` (register link), or `NULL` (unmatched). |
 
 ### `securities`
