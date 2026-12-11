@@ -229,9 +229,6 @@ The package version is semver derived from commits. It is separate from the
 `schema_version` recorded in an export's metadata. Mark a breaking schema change
 with `feat!:` or a `BREAKING CHANGE:` footer.
 
-After the 0.1.0 release, remove `"release-as"` from
-`release-please-config.json`, or every later release PR will propose 0.1.0 again.
-
 ## License and boundaries
 
 This is for licensed Quicken users who want access to their own data. It does
