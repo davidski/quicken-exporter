@@ -42,6 +42,10 @@ jobs:
       - name: Run tests
         run: uv run --frozen --group dev python -m pytest
 
+      # Keep in step with the actionlint-py rev in .pre-commit-config.yaml.
+      - name: Lint workflows
+        run: uvx --from actionlint-py==1.7.12.25 actionlint
+
   windows-bundle:
     name: Build and install the Windows bundle
     runs-on: windows-latest
