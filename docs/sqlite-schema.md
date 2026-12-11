@@ -6,7 +6,8 @@ What the export database contains. The source of truth is `SCHEMA` in
 The home inventory export is a separate database; see
 [qhi-sqlite-schema.md](qhi-sqlite-schema.md).
 
-Current `schema_version`: **46**. The base export writes 45; adding the saved-report tables raises it to 46.
+Current `schema_version`: **46**. Every export has the same tables; the saved-report tables are empty when
+the source has no saved reports.
 Version 37 added `transaction_splits.transfer_transaction_id`.
 Version 38 added `budget_analytics.category_status`.
 Version 41 fixed the decimal scale of money, shares and prices; added the
@@ -17,7 +18,9 @@ and added `*_numeric` and `*_cents` columns for `fi_transactions.amount` and
 `scheduled_transactions.stored_amount`.
 Version 45 removed the constant `source_format`, `security_price_source` and
 `account_*_source` metadata keys, and the constant `qdb_record_type` column
-from `transactions` and `fi_transactions`.
+from `transactions` and `fi_transactions`. Version 46 made the saved-report
+tables part of every export, so there is one schema version instead of a
+base/with-reports pair (earlier exports without reports wrote one less).
 
 **Reading the file requires SQLite 3.37 or later** (2021-11). Older libraries
 cannot open a database with `STRICT` tables and report a malformed schema.

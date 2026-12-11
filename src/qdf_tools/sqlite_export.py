@@ -9,7 +9,7 @@ from collections.abc import Iterable
 from decimal import Decimal
 from pathlib import Path
 
-from .qdb_reports import REPORT_SCHEMA_DROP
+from .qdb_reports import REPORT_SCHEMA, REPORT_SCHEMA_DROP
 from .qif import QifCategory, QifTransaction
 
 SCHEMA = """
@@ -530,10 +530,6 @@ def _drop_outdated_tables(connection: sqlite3.Connection) -> None:
             connection.execute(f"DROP VIEW IF EXISTS {view}")
         for table in outdated:
             connection.execute(f"DROP TABLE {table}")
-    # The report writer recreates its tables, but only when the source has reports.
-    report_tables = re.findall(r"DROP TABLE IF EXISTS (\w+)", REPORT_SCHEMA_DROP)
-    if any(") STRICT" not in existing[table] for table in report_tables if table in existing):
-        connection.executescript(REPORT_SCHEMA_DROP)
 
 
 def _date(value: dt.date | None) -> str | None:
@@ -788,6 +784,9 @@ def write_transactions(
             if budgets_exists:
                 connection.execute("DROP TABLE budgets")
         connection.executescript(SCHEMA)
+        # Report tables always exist (empty without reports), so one schema_version fits.
+        connection.executescript(REPORT_SCHEMA_DROP)
+        connection.executescript(REPORT_SCHEMA)
         _ensure_generated_columns(connection)
         for table in CATEGORY_LINKED_TABLES:
             connection.execute(
@@ -912,7 +911,7 @@ def write_transactions(
         connection.executemany(
             "INSERT INTO metadata(key, value) VALUES (?, ?)",
             [
-                ("schema_version", "45"),
+                ("schema_version", "46"),
                 ("export_date", export_date),
                 # Older name for export_date, still read by existing consumers.
                 ("extract_date", export_date),

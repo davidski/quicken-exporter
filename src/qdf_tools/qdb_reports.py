@@ -1095,10 +1095,6 @@ def write_qdb_reports_to_sqlite(
             "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
             (str(len(reports)),),
         )
-        connection.execute(
-            "UPDATE metadata SET value = '46' WHERE key = 'schema_version' "
-            "AND CAST(value AS INTEGER) < 46"
-        )
     return len(reports)
 
 
