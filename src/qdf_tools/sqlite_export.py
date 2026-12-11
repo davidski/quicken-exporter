@@ -186,6 +186,7 @@ CREATE TABLE IF NOT EXISTS transaction_splits (
     category_id INTEGER REFERENCES categories(id) ON DELETE SET NULL,
     transfer_account TEXT,
     memo TEXT,
+    tag TEXT,
     amount TEXT,
     amount_numeric REAL GENERATED ALWAYS AS (CAST(amount AS REAL)) VIRTUAL,
     UNIQUE(transaction_id, line_number)
@@ -759,6 +760,8 @@ def write_transactions(
         }
         if "raw_json" in split_columns:
             connection.execute("ALTER TABLE transaction_splits DROP COLUMN raw_json")
+        if "tag" not in split_columns:
+            connection.execute("ALTER TABLE transaction_splits ADD COLUMN tag TEXT")
         if "downloaded_payee" not in transaction_columns:
             connection.execute("ALTER TABLE transactions ADD COLUMN downloaded_payee TEXT")
         if "payee_source" not in transaction_columns:
@@ -878,6 +881,7 @@ def write_transactions(
                 )
             for split in transaction.splits:
                 _category(connection, split.category)
+                _tag(connection, split.tag)
                 if _transfer_account(split.category):
                     _account_id_with_metadata(
                         connection, _transfer_account(split.category), "Transfer"
@@ -930,14 +934,15 @@ def write_transactions(
             for line_number, split in enumerate(transaction.splits, 1):
                 connection.execute(
                     """INSERT INTO transaction_splits(
-                        transaction_id, line_number, category, transfer_account, memo, amount
-                    ) VALUES (?, ?, ?, ?, ?, ?)""",
+                        transaction_id, line_number, category, transfer_account, memo, tag, amount
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?)""",
                     (
                         transaction_id,
                         line_number,
                         split.category,
                         _transfer_account(split.category),
                         split.memo,
+                        split.tag,
                         _decimal(split.amount),
                     ),
                 )

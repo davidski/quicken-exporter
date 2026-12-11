@@ -97,6 +97,52 @@ def test_qdb_register_clear_status_is_decoded(tmp_path):
         ).fetchall() == [("R",), (None,), ("c",)]
 
 
+def test_qdb_register_and_split_tags_are_exported(tmp_path):
+    catalog = bytearray(850)
+    struct.pack_into("<I", catalog, 0, 42)
+    catalog[4] = 3
+    catalog[5 : 5 + len(b"Checking\x00")] = b"Checking\x00"
+    groceries = bytearray(850)
+    struct.pack_into("<I", groceries, 0, 5)
+    groceries[5 : 5 + len(b"Groceries\x00")] = b"Groceries\x00"
+    (tmp_path / "qdb-type-080.bin").write_bytes(struct.pack("<II", 850, 2) + catalog + groceries)
+    tag = bytearray(135)
+    struct.pack_into("<I", tag, 0, 7)
+    tag[4 : 4 + len(b"Vacation\x00")] = b"Vacation\x00"
+    (tmp_path / "qdb-type-07f.bin").write_bytes(struct.pack("<II", 135, 1) + bytes(tag))
+
+    tagged = bytearray(211)
+    struct.pack_into("<I", tagged, 0, 1001)
+    struct.pack_into("<H", tagged, 4, 42)
+    tagged[6:9] = bytes((15, 8, 126))
+    struct.pack_into("<I", tagged, 0x52, 7)
+    split_parent = bytearray(211)
+    struct.pack_into("<I", split_parent, 0, 1002)
+    struct.pack_into("<H", split_parent, 4, 42)
+    split_parent[6:9] = bytes((16, 8, 126))
+    (tmp_path / "qdb-type-0f7.bin").write_bytes(
+        struct.pack("<II", 211, 2) + bytes(tagged) + bytes(split_parent)
+    )
+    (tmp_path / "qdb-register-splits.tsv").write_text(
+        "register_ref\tsplit_index\tcategory_handle\ttransfer_handle\tmemo_ref\tamount_cents\traw_hex\taccount\tkey\n"
+        "1002\t0\t5\t7\t0\t500\t00\t42\t2\n",
+        encoding="utf-8",
+    )
+
+    destination = tmp_path / "financial.sqlite"
+    write_transactions(
+        destination, parse_qdb_register_transactions(tmp_path), source_format="test-qdb"
+    )
+
+    with sqlite3.connect(destination) as connection:
+        assert connection.execute(
+            "SELECT qdb_register_ref, tag FROM transactions ORDER BY qdb_register_ref"
+        ).fetchall() == [(1001, "Vacation"), (1002, None)]
+        assert connection.execute("SELECT category, tag FROM transaction_splits").fetchall() == [
+            ("Groceries", "Vacation")
+        ]
+
+
 def test_qdb_register_commission_is_decoded(tmp_path):
     catalog = bytearray(850)
     struct.pack_into("<I", catalog, 0, 42)

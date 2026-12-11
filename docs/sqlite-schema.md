@@ -138,7 +138,7 @@ and `transfer_transaction_id`.
 
 Split lines of a transaction. `transaction_id` → `transactions.id`,
 `line_number` (unique per transaction), `category`, `category_id`
-(→ `categories.id`), `transfer_account`, `memo`, `amount` / `amount_numeric`. Use split amounts, not the parent,
+(→ `categories.id`), `transfer_account`, `memo`, `tag` (name, as `transactions.tag`), `amount` / `amount_numeric`. Use split amounts, not the parent,
 when grouping by category.
 
 ### `fi_transactions`
