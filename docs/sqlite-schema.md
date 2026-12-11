@@ -293,7 +293,8 @@ settings.
 
 ## Example queries
 
-Spending by category for a month, using splits where present:
+Spending by category for a month, using splits where present and excluding
+transfers (including transfer lines inside a split):
 
 ```sql
 SELECT COALESCE(s.category, t.category) AS category,
@@ -301,7 +302,7 @@ SELECT COALESCE(s.category, t.category) AS category,
 FROM transactions t
 LEFT JOIN transaction_splits s ON s.transaction_id = t.id
 WHERE t.transaction_date BETWEEN '2026-09-01' AND '2026-09-30'
-  AND t.transfer_account IS NULL
+  AND COALESCE(s.transfer_account, t.transfer_account) IS NULL
 GROUP BY 1
 ORDER BY total;
 ```
