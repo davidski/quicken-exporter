@@ -635,6 +635,9 @@ def _qdb_native_split_overrides(
             transfer_ref = struct.unpack_from("<I", record, 0x56)[0]
             if transfer_ref in (0, register_ref, 0xFFFFFFFF):
                 transfer_ref = None
+            # Investment trade commission/fee, int64 cents at 0xAB; zero
+            # on every non-trade row.
+            commission_cents = struct.unpack_from("<q", record, 0xAB)[0]
             register_only.append(
                 QifTransaction(
                     account=catalog_names.get(
@@ -651,6 +654,9 @@ def _qdb_native_split_overrides(
                     fit_id=fit_id,
                     category="--Split--" if register_ref in by_register else category,
                     splits=by_register.get(register_ref, []),
+                    commission=Decimal(commission_cents) / Decimal(100)
+                    if commission_cents
+                    else None,
                     raw={
                         "qdb_type": "0xf7 register split",
                         "qdb_register_ref": register_ref,
