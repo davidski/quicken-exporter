@@ -1,6 +1,6 @@
 ---
 name: quicken-sqlite-query
-description: Query user-selected SQLite databases containing Quicken extracts for transactions, accounts, budgets, reports, and related ledger data. Use for read-only inspection or financial analysis of an existing extract; do not use for editing Quicken files or reverse-engineering protected QDF files.
+description: Query user-selected SQLite databases containing Quicken extracts for transactions, accounts, budgets, reports, and related ledger data. Use for read-only inspection or financial analysis of an existing extract; never query a network-share extract directly (cache it first). Do not use for editing Quicken files or reverse-engineering protected QDF files.
 ---
 
 # Quicken SQLite Query
@@ -12,10 +12,12 @@ description: Query user-selected SQLite databases containing Quicken extracts fo
    `REINDEX`, or a write-capable pragma. Open SQLite with
    `file:/absolute/path/export.sqlite?mode=ro&immutable=1` or `sqlite3 -readonly`.
    Refuse database changes and offer a read-only alternative.
-2. **Resolve the database first.** Prefer a user-provided path, then
+2. **Resolve and cache the database first.** Prefer a user-provided path, then
    `QUICKEN_DB_PATH`. If neither exists, ask for a path or search only an
    explicitly agreed scope; never search broad personal storage. Confirm the
-   selected file is the intended SQLite extract before querying it.
+   selected file is the intended SQLite extract before querying it. Never query
+   the published or network-share file directly: run `scripts/cache_sqlite.py`
+   on it and query only the printed local path (see Network snapshot).
 3. **Validate the extract.** On one read-only connection, inspect
    `PRAGMA database_list`, `PRAGMA quick_check` (or `integrity_check`),
    `sqlite_master`, relevant schemas, and `metadata`. Record the SQLite/schema
@@ -27,11 +29,13 @@ description: Query user-selected SQLite databases containing Quicken extracts fo
    for ordinary analysis and `transactions.payee` for displayed payees. Use
    `fi_transactions` only for download-specific data or explicit reconciliation
    through `register_transaction_id`; use `investment_transactions` for native
-   shares, prices, investment/cash amounts, types, and transfer metadata. Never
-   union or deduplicate these families by date and amount.
+   shares, prices, types, and transfer metadata, and `transactions.amount` for the
+   cash effect of investment rows. Never union or deduplicate these families by
+   date and amount.
 5. **Keep identifiers distinct.** Join ordinary foreign keys through
    `accounts.id`. Use native `accounts.qdb_handle` for QDB references, report
-   filters, and budget/category references; it is not stable across exports.
+   filters, budget/category references, and `investment_transactions.transfer_account`;
+   it is not stable across exports.
 6. **Respect account and transaction semantics.** Exclude closed and separate
    accounts with `a.is_closed = 0 AND a.is_separate = 0` by default. Remove only
    the requested predicate when the user opts into one class. Interpret `is_*`
@@ -73,7 +77,7 @@ description: Query user-selected SQLite databases containing Quicken extracts fo
 The extract normally contains these table families; inspect the actual schema
 before using them and report deliberate differences:
 
-- Core: `accounts`, `transactions`, `transaction_splits`, `categories`,
+- Core: `accounts`, `transactions`, `transaction_splits`, `categories`, `tags`,
   `metadata`
 - FI and investment: `fi_transactions`, `investment_transactions`,
   `securities`, `security_prices`
@@ -87,7 +91,13 @@ before using them and report deliberate differences:
 - Optional convenience views: `banking_account_balance_intervals`,
   `investment_account_balance_intervals`,
   `investment_position_balance_intervals`, `budget_analytics`,
-  `unpaired_transfers` (transfer rows with no linked other leg; normally empty)
+  `unpaired_transfers` (transfer rows with no linked other leg; may hold a
+  residue of historical or zero-amount rows, so compare against a prior extract
+  rather than expecting zero)
+
+Base exports write `schema_version` 38; 40 adds the saved-report tables. Tag
+reports use `transactions.tag` and `transaction_splits.tag`, which native exports
+fill through the `tags` catalog.
 
 Read [references/schema-and-semantics.md](references/schema-and-semantics.md)
 for the column map and focused query patterns.
@@ -100,6 +110,10 @@ if no effective row exists, report that the extract has no balance for that
 account/date. See the reference for the SQL pattern and position lookup.
 
 ## Investment flows and performance
+
+For cash effects, use `transactions.amount` on investment rows: `Bought`, `SoldX`,
+and `Removed` are negative. `investment_transactions.transaction_amount` is not
+the cash effect for `SoldX`, `Removed`, `Added`, or `BoughtX`.
 
 `investment_transactions` may not contain every cash movement in an investment
 account. Income, fees and some transfers can exist only in `transactions`. For
@@ -127,7 +141,8 @@ start and end dates. Also check for:
 3. Choose the narrowest ledger/table query, applying account, split, transfer,
    date, and source-family rules.
 4. Validate the result with an independent grouping or reconciliation (for
-   transfer-sensitive totals, check `unpaired_transfers` when present); state
+   transfer-sensitive totals, check `unpaired_transfers` when present and compare
+   its count with a prior extract); state
    date coverage, exclusions, assumptions, and optional-data limits.
 5. Return only the needed rows or aggregates, enough evidence to reproduce any
    non-obvious classification, and clear distinctions between facts and
@@ -135,8 +150,8 @@ start and end dates. Also check for:
 
 ## Network snapshot
 
-When the selected SQLite file is network-mounted, resolve the bundled helper
-and run it once with the exact path to the found database:
+For the published or network-mounted extract, resolve the bundled helper and
+run it once with the exact path to the found database:
 
 ```sh
 python3 /path/to/quicken-sqlite-query/scripts/cache_sqlite.py \
