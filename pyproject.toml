@@ -1,6 +1,6 @@
 [project]
 name = "quicken-exporter"
-version = "0.2.0"
+version = "0.1.0"
 requires-python = ">=3.11"
 dependencies = [
     "olefile==0.47",
