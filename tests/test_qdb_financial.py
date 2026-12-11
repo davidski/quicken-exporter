@@ -93,7 +93,7 @@ def test_qdb_register_clear_status_is_decoded(tmp_path):
     assert [transaction.raw["qdb_clear_status"] for transaction in transactions] == [2, 0, 1]
 
     destination = tmp_path / "financial.sqlite"
-    write_transactions(destination, transactions, source_format="test-qdb")
+    write_transactions(destination, transactions)
     with sqlite3.connect(destination) as connection:
         assert connection.execute(
             "SELECT cleared FROM transactions ORDER BY transaction_date"
@@ -134,9 +134,7 @@ def test_qdb_register_and_split_tags_are_exported(tmp_path):
     )
 
     destination = tmp_path / "financial.sqlite"
-    write_transactions(
-        destination, parse_qdb_register_transactions(tmp_path), source_format="test-qdb"
-    )
+    write_transactions(destination, parse_qdb_register_transactions(tmp_path))
 
     with sqlite3.connect(destination) as connection:
         assert connection.execute(
@@ -175,7 +173,7 @@ def test_qdb_register_commission_is_decoded(tmp_path):
 
     assert [transaction.commission for transaction in transactions] == [Decimal("19.95"), None]
     destination = tmp_path / "financial.sqlite"
-    write_transactions(destination, transactions, source_format="test-qdb")
+    write_transactions(destination, transactions)
     with sqlite3.connect(destination) as connection:
         assert connection.execute(
             "SELECT commission FROM transactions ORDER BY qdb_register_ref"
@@ -291,15 +289,15 @@ def test_read_qdb_native_investment_balances(tmp_path):
 
 def test_write_qdb_account_status_to_sqlite(tmp_path):
     destination = tmp_path / "export.sqlite"
-    write_transactions(destination, [], source_format="test-qdb")
+    write_transactions(destination, [])
     with sqlite3.connect(destination) as db:
         db.execute(
             "INSERT INTO accounts(name, account_type, qdb_handle) VALUES (?, ?, ?)",
             ("Checking", "Banking", 7),
         )
     (tmp_path / "qdb-account-status.tsv").write_text(
-        "qdb_handle\taccount_type\tis_house\tis_closed\tis_separate\tis_hidden_in_bar\tis_hidden_in_list\n"
-        "7\t2\t1\t1\t1\t0\t1\n",
+        "qdb_handle\taccount_type\taccount_subtype\tis_closed\tis_separate\tis_hidden_in_bar\tis_hidden_in_list\n"
+        "7\t2\t3\t1\t1\t0\t1\n",
         encoding="utf-8",
     )
 
@@ -313,7 +311,7 @@ def test_write_qdb_account_status_to_sqlite(tmp_path):
 
 def test_write_qdb_account_status_materializes_native_catalog_accounts(tmp_path):
     destination = tmp_path / "export.sqlite"
-    write_transactions(destination, [], source_format="test-qdb")
+    write_transactions(destination, [])
     record = bytearray(850)
     struct.pack_into("<I", record, 0, 9)
     record[4] = 6
@@ -324,8 +322,8 @@ def test_write_qdb_account_status_materializes_native_catalog_accounts(tmp_path)
     asset[5 : 5 + len(b"Car One") + 1] = b"Car One\x00"
     (tmp_path / "qdb-type-080.bin").write_bytes(struct.pack("<II", 850, 2) + record + asset)
     (tmp_path / "qdb-account-status.tsv").write_text(
-        "qdb_handle\taccount_type\tis_house\tis_closed\tis_separate\tis_hidden_in_bar\tis_hidden_in_list\n"
-        "9\t2\t1\t0\t0\t0\t0\n"
+        "qdb_handle\taccount_type\taccount_subtype\tis_closed\tis_separate\tis_hidden_in_bar\tis_hidden_in_list\n"
+        "9\t2\t3\t0\t0\t0\t0\n"
         "10\t2\t0\t0\t0\t0\t0\n",
         encoding="utf-8",
     )
@@ -339,7 +337,7 @@ def test_write_qdb_account_status_materializes_native_catalog_accounts(tmp_path)
 
 def test_write_qdb_account_status_classifies_asset_subtypes(tmp_path):
     destination = tmp_path / "export.sqlite"
-    write_transactions(destination, [], source_format="test-qdb")
+    write_transactions(destination, [])
     catalog = bytearray(850 * 2)
     for offset, handle, name in (
         (0, 9, "Main Home"),
@@ -363,9 +361,20 @@ def test_write_qdb_account_status_classifies_asset_subtypes(tmp_path):
         assert db.execute(
             "SELECT name, account_type FROM accounts ORDER BY qdb_handle"
         ).fetchall() == [("Main Home", "House"), ("Car One", "Vehicle")]
-        assert db.execute(
-            'SELECT value FROM metadata WHERE key = "account_subtype_source"'
-        ).fetchone() == ("qdb-access-native-account-subtype",)
+
+
+def test_write_qdb_account_status_rejects_old_header(tmp_path):
+    destination = tmp_path / "export.sqlite"
+    write_transactions(destination, [])
+    (tmp_path / "qdb-account-status.tsv").write_text(
+        "qdb_handle\taccount_type\tis_house\tis_closed\tis_separate\t"
+        "is_hidden_in_bar\tis_hidden_in_list\n"
+        "7\t2\t1\t0\t0\t0\t0\n",
+        encoding="utf-8",
+    )
+
+    with pytest.raises(ValueError, match="unexpected"):
+        write_qdb_account_status_to_sqlite(tmp_path, destination)
 
 
 def test_export_qdb_financial_always_excludes_internal_accounts(tmp_path):
@@ -385,7 +394,7 @@ def test_export_qdb_financial_always_excludes_internal_accounts(tmp_path):
     (source / "qdb-type-134.bin").write_bytes(struct.pack("<II", 211, 0))
     (source / "qdb-account-map-134.bin").write_bytes(struct.pack("<4sIII", b"QATM", 1, 211, 0))
     (source / "qdb-account-status.tsv").write_text(
-        "qdb_handle\taccount_type\tis_house\tis_closed\tis_separate\t"
+        "qdb_handle\taccount_type\taccount_subtype\tis_closed\tis_separate\t"
         "is_hidden_in_bar\tis_hidden_in_list\n"
         "1\t0\t0\t0\t0\t0\t0\n"
         "2\t0\t0\t0\t0\t0\t0\n",
@@ -438,7 +447,7 @@ def test_export_metadata_investment_counts_exclude_internal_account_rows(tmp_pat
 
 def test_write_qdb_security_prices_to_sqlite(tmp_path):
     destination = tmp_path / "export.sqlite"
-    write_transactions(destination, [], source_format="test-qdb")
+    write_transactions(destination, [])
     (tmp_path / "qdb-securities.tsv").write_text(
         "qdb_security_ref\tname\tsymbol\n7\tVanguard Example\tVEX\n9\tPrivate Holding\t\n",
         encoding="utf-8",
@@ -506,7 +515,7 @@ def test_security_names_recover_full_name_from_type_0xf2(tmp_path):
         encoding="utf-8",
     )
     destination = tmp_path / "export.sqlite"
-    write_transactions(destination, [], source_format="test-qdb")
+    write_transactions(destination, [])
 
     assert write_qdb_security_prices_to_sqlite(tmp_path, destination) == (2, 0)
     with sqlite3.connect(destination) as db:
@@ -532,7 +541,6 @@ def test_write_qdb_investment_transactions_to_sqlite(tmp_path):
                 raw={"qdb_account_handle": 77, "qdb_internal_id": 123},
             )
         ],
-        source_format="test-qdb",
     )
     (tmp_path / "qdb-securities.tsv").write_text(
         "qdb_security_ref\tname\tsymbol\n7\tExample Fund\tEXF\n",
@@ -632,7 +640,6 @@ def test_investment_rows_do_not_join_by_account_key_ordinal(tmp_path):
                 raw={"qdb_account_handle": 77, "qdb_internal_id": 123},
             )
         ],
-        source_format="test-qdb",
     )
     record = bytearray(211)
     struct.pack_into("<I", record, 0, 123)
@@ -691,7 +698,6 @@ def test_investment_transfer_names_come_from_other_account_only(tmp_path):
                 raw={"qdb_account_handle": 77, "qdb_register_ref": 700},
             ),
         ],
-        source_format="test-qdb",
     )
     (tmp_path / "qdb-investment-transactions.tsv").write_text(
         "register_ref\taccount\tkey\tsecurity_ref\tshares\tprice\tinvestment_amount\t"
@@ -726,7 +732,6 @@ def test_write_qdb_register_balance_periods_uses_register_amounts(tmp_path):
                 raw={"qdb_account_handle": 42},
             )
         ],
-        source_format="test-qdb",
     )
 
     records = []
@@ -883,7 +888,7 @@ def test_parse_qdb_financial_extract_prefers_normalized_pending_payee(tmp_path):
     assert "qdb_payee_source" not in transaction.raw
 
     destination = tmp_path / "financial.sqlite"
-    write_transactions(destination, [transaction], source_format="test-qdb")
+    write_transactions(destination, [transaction])
     with sqlite3.connect(destination) as connection:
         payee_row = connection.execute(
             "SELECT payee, downloaded_payee, payee_source FROM transactions"
@@ -997,7 +1002,7 @@ def test_parse_qdb_financial_extract_uses_native_register_splits(tmp_path):
         raw={"qdb_register_ref": 900001, "qdb_transfer_register_ref": 142662},
     )
     destination = tmp_path / "export.sqlite"
-    write_transactions(destination, [transaction, leg], source_format="test-native")
+    write_transactions(destination, [transaction, leg])
     with sqlite3.connect(destination) as db:
         line_links = db.execute(
             "SELECT s.line_number, leg.qdb_register_ref, leg.transfer_transaction_id = s.transaction_id "
@@ -1092,7 +1097,7 @@ def test_parse_qdb_financial_extract_uses_fitid_register_category_and_transfer(t
     ]
 
     destination = tmp_path / "financial.sqlite"
-    write_transactions(destination, transactions, source_format="test-qdb")
+    write_transactions(destination, transactions)
     with sqlite3.connect(destination) as connection:
         assert connection.execute(
             "SELECT category, transfer_account FROM transactions ORDER BY id"
@@ -1104,7 +1109,6 @@ def test_write_transactions_materializes_tags_table(tmp_path):
     write_transactions(
         destination,
         [QifTransaction(account="Checking", payee="Airline", tag="Vacation")],
-        source_format="test",
     )
 
     with sqlite3.connect(destination) as connection:
@@ -1114,7 +1118,7 @@ def test_write_transactions_materializes_tags_table(tmp_path):
 
 def test_write_qdb_scheduled_transactions_to_sqlite(tmp_path):
     destination = tmp_path / "out.sqlite"
-    write_transactions(destination, [], source_format="test", source_name="test")
+    write_transactions(destination, [], source_name="test")
     with sqlite3.connect(destination) as connection:
         connection.execute(
             "INSERT INTO accounts(name, qdb_handle) VALUES ('Checking', 8), ('Visa', 816), ('Loan', 1032)"
@@ -1188,7 +1192,7 @@ def test_export_records_source_as_of(tmp_path, monkeypatch, explicit):
 
 def test_investment_value_is_the_sum_of_rounded_positions(tmp_path):
     destination = tmp_path / "export.sqlite"
-    write_transactions(destination, [], source_format="test", accounts=[("Brokerage", None)])
+    write_transactions(destination, [], accounts=[("Brokerage", None)])
     with sqlite3.connect(destination) as db:
         for security in (1, 2):
             db.execute(

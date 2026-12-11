@@ -79,7 +79,7 @@ Before relying on a result, inspect the export metadata:
 SELECT key, value
 FROM metadata
 WHERE key IN (
-  'schema_version', 'source_format', 'source_name', 'source',
+  'schema_version', 'source_name', 'source',
   'export_date', 'extract_date', 'source_as_of',
   'balance_source', 'saved_report_count', 'budget_count',
   'account_count', 'transaction_count', 'fi_transaction_count',
@@ -96,8 +96,8 @@ latest transaction date or the database file timestamp as a substitute.
 `source_as_of` (schema 41+) is the source QDF's modification time: use it to say
 how fresh the data is, and report it as unavailable when absent.
 
-`source_format` and `schema_version` identify the export. A base export is
-schema 43; a native export that includes saved reports is schema 44. Schema 43+
+`schema_version` identifies the export. A base export is schema 45; a native
+export that includes saved reports is schema 46. Schema 43+
 tables are `STRICT`; a `malformed database schema` error means the reader's
 SQLite is older than 3.37. Saved
 reports and native account handles appear only when the QDF extraction contains

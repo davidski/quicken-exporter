@@ -6,7 +6,7 @@ What the export database contains. The source of truth is `SCHEMA` in
 The home inventory export is a separate database; see
 [qhi-sqlite-schema.md](qhi-sqlite-schema.md).
 
-Current `schema_version`: **44**. The base export writes 43; adding the saved-report tables raises it to 44.
+Current `schema_version`: **46**. The base export writes 45; adding the saved-report tables raises it to 46.
 Version 37 added `transaction_splits.transfer_transaction_id`.
 Version 38 added `budget_analytics.category_status`.
 Version 41 fixed the decimal scale of money, shares and prices; added the
@@ -15,6 +15,8 @@ Version 41 fixed the decimal scale of money, shares and prices; added the
 Version 43 made every table `STRICT` and `transactions.account_id` `NOT NULL`,
 and added `*_numeric` and `*_cents` columns for `fi_transactions.amount` and
 `scheduled_transactions.stored_amount`.
+Version 45 removed the constant `source_format`, `security_price_source` and
+`account_*_source` metadata keys.
 
 **Reading the file requires SQLite 3.37 or later** (2021-11). Older libraries
 cannot open a database with `STRICT` tables and report a malformed schema.
@@ -97,10 +99,9 @@ are names stored as text, not foreign keys.
 ### `metadata`
 
 Key/value facts about the export (`key` primary key, `value` text).
-Common keys: `schema_version`, `source_format`, `export_date`, `source_as_of`,
+Common keys: `schema_version`, `source_name`, `export_date`, `source_as_of`,
 `transaction_count`, `security_count`, `security_price_count`,
-`budget_count`, `budget_year_count`, `saved_report_count`, and
-`account_*_source` keys naming where account attributes were read from.
+`budget_count`, `budget_year_count`, `saved_report_count`.
 
 - `export_date`: the day the database was written. `extract_date` holds the
   same value under its older name.

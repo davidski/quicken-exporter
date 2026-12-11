@@ -228,23 +228,7 @@ def write_qdb_account_status_to_sqlite(
         sidecar.open(encoding="utf-8-sig", newline="") as source_file,
     ):
         reader = csv.DictReader(source_file, delimiter="\t")
-        legacy_expected = [
-            "qdb_handle",
-            "is_closed",
-            "is_separate",
-            "is_hidden_in_bar",
-            "is_hidden_in_list",
-        ]
-        native_expected = [
-            "qdb_handle",
-            "account_type",
-            "is_house",
-            "is_closed",
-            "is_separate",
-            "is_hidden_in_bar",
-            "is_hidden_in_list",
-        ]
-        native_subtype_expected = [
+        expected = [
             "qdb_handle",
             "account_type",
             "account_subtype",
@@ -253,59 +237,29 @@ def write_qdb_account_status_to_sqlite(
             "is_hidden_in_bar",
             "is_hidden_in_list",
         ]
-        native_legacy_expected = [
-            "qdb_handle",
-            "account_type",
-            "is_closed",
-            "is_separate",
-            "is_hidden_in_bar",
-            "is_hidden_in_list",
-        ]
-        if reader.fieldnames not in (
-            legacy_expected,
-            native_legacy_expected,
-            native_expected,
-            native_subtype_expected,
-        ):
+        if reader.fieldnames != expected:
             raise ValueError(f"unexpected {ACCOUNT_STATUS_NAME} header: {reader.fieldnames}")
-        has_native_type = reader.fieldnames in (
-            native_legacy_expected,
-            native_expected,
-            native_subtype_expected,
-        )
-        has_house_predicate = reader.fieldnames == native_expected
-        has_native_subtype = reader.fieldnames == native_subtype_expected
-        catalog_names = (
-            parse_qdb_account_names(Path(source) / "qdb-type-080.bin")
-            if has_native_type and (Path(source) / "qdb-type-080.bin").is_file()
-            else {}
-        )
+        catalog_path = Path(source) / "qdb-type-080.bin"
+        catalog_names = parse_qdb_account_names(catalog_path) if catalog_path.is_file() else {}
         for row in reader:
             handle = int(row["qdb_handle"])
-            account_type = None
-            if has_native_type:
-                native_code = int(row["account_type"])
-                account_type = NATIVE_ACCOUNT_TYPE_NAMES.get(native_code, f"QDB:{native_code}")
-                if has_native_subtype:
-                    account_subtype = int(row["account_subtype"])
-                    if not 0 <= account_subtype <= 255:
-                        raise ValueError(f"invalid account subtype for handle {handle}")
-                    if native_code == 2:
-                        if account_subtype == 3:
-                            account_type = "House"
-                        elif account_subtype == 5:
-                            account_type = "Vehicle"
-                elif has_house_predicate and int(row["is_house"]) not in (0, 1):
-                    raise ValueError(f"invalid house predicate for handle {handle}")
-                elif has_house_predicate and native_code == 2 and int(row["is_house"]):
+            native_code = int(row["account_type"])
+            account_type = NATIVE_ACCOUNT_TYPE_NAMES.get(native_code, f"QDB:{native_code}")
+            account_subtype = int(row["account_subtype"])
+            if not 0 <= account_subtype <= 255:
+                raise ValueError(f"invalid account subtype for handle {handle}")
+            if native_code == 2:
+                if account_subtype == 3:
                     account_type = "House"
+                elif account_subtype == 5:
+                    account_type = "Vehicle"
             closed = int(row["is_closed"])
             separate = int(row["is_separate"])
             hidden_bar = int(row["is_hidden_in_bar"])
             hidden_list = int(row["is_hidden_in_list"])
             if any(value not in (0, 1) for value in (closed, separate, hidden_bar, hidden_list)):
                 raise ValueError(f"invalid account status for handle {handle}")
-            if account_type is not None and handle in catalog_names:
+            if handle in catalog_names:
                 if catalog_names[handle] in exclude_names:
                     continue
                 connection.execute(
@@ -317,7 +271,7 @@ def write_qdb_account_status_to_sqlite(
                 )
             cursor = connection.execute(
                 "UPDATE accounts SET "
-                "account_type = COALESCE(?, account_type), "
+                "account_type = ?, "
                 "is_closed = ?, is_separate = ?, is_hidden = ?, "
                 "is_hidden_in_bar = ?, is_hidden_in_list = ? WHERE qdb_handle = ?",
                 (
@@ -331,29 +285,6 @@ def write_qdb_account_status_to_sqlite(
                 ),
             )
             updated += cursor.rowcount
-        connection.execute(
-            "INSERT INTO metadata(key, value) VALUES (?, ?) "
-            "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-            ("account_status_source", "qdb-access-native-status-bits"),
-        )
-        if has_native_type:
-            connection.execute(
-                "INSERT INTO metadata(key, value) VALUES (?, ?) "
-                "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-                ("account_type_source", "qdb-access-native-account-type"),
-            )
-        if has_house_predicate:
-            connection.execute(
-                "INSERT INTO metadata(key, value) VALUES (?, ?) "
-                "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-                ("account_house_source", "qdb-access-native-is-house-account"),
-            )
-        if has_native_subtype:
-            connection.execute(
-                "INSERT INTO metadata(key, value) VALUES (?, ?) "
-                "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-                ("account_subtype_source", "qdb-access-native-account-subtype"),
-            )
     return updated
 
 
@@ -1455,7 +1386,6 @@ def write_qph_security_prices_to_sqlite(qdf_path: str | Path, destination: str |
             [
                 ("security_price_count", str(total)),
                 ("security_price_qph_count", str(len(values))),
-                ("security_price_source", "qaccess+embedded-qph"),
             ],
         )
     return len(values)
@@ -2354,7 +2284,6 @@ def export_qdb_financial_to_sqlite(
     count = write_transactions(
         destination,
         transactions,
-        source_format="qdb-api-register-0xf7-with-fi-transactions",
         source_name=directory.name,
         source_as_of=source_as_of,
     )
