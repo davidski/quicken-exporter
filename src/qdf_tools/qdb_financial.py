@@ -777,22 +777,35 @@ def write_qdb_category_catalog_to_sqlite(source: str | Path, destination: str | 
     QIF carries a standalone ``!Type:Cat`` catalog.  The equivalent QDF
     catalog is stored in type 0x80 beside account names.  ``:ZZZZZ`` entries
     are Quicken's internal category-group sentinels and are not emitted by a
-    QIF export, so they are intentionally excluded.
+    QIF export, so they are intentionally excluded.  Their handles are kept in
+    ``category_group_sentinels`` so budget lines that target them can be
+    attributed to the parent category.
     """
     directory = Path(source)
     names_path = directory / "qdb-type-080.bin"
     if not names_path.is_file():
         return 0
     account_handles = set(parse_qdb_accounts(names_path))
+    names = parse_qdb_account_names(names_path)
     category_rows = sorted(
         (
             qdb_handle,
             name,
         )
-        for qdb_handle, name in parse_qdb_account_names(names_path).items()
+        for qdb_handle, name in names.items()
         if (qdb_handle not in account_handles or name == "Cash") and not name.endswith(":ZZZZZ")
     )
+    sentinel_rows = sorted(
+        (qdb_handle, name, name.removesuffix(":ZZZZZ"))
+        for qdb_handle, name in names.items()
+        if name.endswith(":ZZZZZ")
+    )
     with sqlite3.connect(destination) as connection:
+        connection.execute("DELETE FROM category_group_sentinels")
+        connection.executemany(
+            "INSERT INTO category_group_sentinels(qdb_handle, name, parent_name) VALUES (?, ?, ?)",
+            sentinel_rows,
+        )
         connection.executemany(
             "INSERT INTO categories(name, qdb_handle) VALUES (?, ?) "
             "ON CONFLICT(name) DO UPDATE SET "

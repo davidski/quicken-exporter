@@ -97,6 +97,13 @@ Name lists. `id`, unique `name`, `qdb_handle`. Category names use Quicken's
 appears only inside a child's name is added as its own row, with no
 `qdb_handle`.
 
+`category_group_sentinels` (native exports only) holds Quicken's hidden
+`Parent:ZZZZZ` group-remainder entries: `qdb_handle`, `name` (the sentinel,
+e.g. `Food:ZZZZZ`) and `parent_name` (the name minus `:ZZZZZ`, e.g. `Food`;
+nested sentinels keep their full parent, e.g. `A:B:ZZZZZ` → `A:B`). Sentinels
+are never in `categories`, matching QIF. Budget lines that target one are
+attributed to the parent through `budget_analytics`.
+
 ### `transactions`
 
 The register: one row per transaction in banking, credit, and asset
@@ -236,7 +243,7 @@ Monthly budget amounts. Primary key `(budget_qid, year, item_index, month)`.
 | `budget_qid`, `budget_name`, `budget_date` | Which budget. |
 | `year`, `month` | Budget month (1–12). |
 | `item_count`, `item_index` | Line position within the budget. |
-| `category_qid` | → `categories.qdb_handle`. |
+| `category_qid` | → `categories.qdb_handle`, or → `category_group_sentinels.qdb_handle` for a `:ZZZZZ` group line. Account-target lines match neither. |
 | `flags` | Raw flags; bit `0x0800` = rollover enabled. |
 | `budget_amount` | Budgeted amount. |
 | `secondary_amount` | Manual rollover amount, if set. |
@@ -266,7 +273,7 @@ settings.
 | `banking_account_balance_intervals` | Banking balance periods with `account_name`, `account_type`, and `balance` in dollars. |
 | `investment_account_balance_intervals` | Investment account periods with account name/type and REAL value columns. |
 | `investment_position_balance_intervals` | Position periods with account and security name/symbol and REAL values. |
-| `budget_analytics` | Budgets joined to `category_name`, with `rollover_enabled` and `has_manual_rollover_amount` flags. |
+| `budget_analytics` | Budgets joined to category. `category_name` and `category_id` (→ `categories.id`; join `categories` for the parent's `qdb_handle`) come from `categories`, or from the parent for a `:ZZZZZ` sentinel. `is_parent_remainder` is 1 for a sentinel line, else 0. Account-target lines have NULL `category_name`/`category_id`. Also `rollover_enabled` and `has_manual_rollover_amount` flags. |
 | `report_readable` | Reports flattened with their components. |
 | `unpaired_transfers` | Transfer rows with no linked other leg (opening balances excluded), plus `account_name`. Should be empty; rows here point to a decoding gap or a missing leg. |
 
