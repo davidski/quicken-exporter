@@ -1,0 +1,98 @@
+name: Release
+
+on:
+  push:
+    branches: [main]
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+permissions: {}
+
+jobs:
+  release-please:
+    runs-on: ubuntu-latest
+    permissions: {} # uses the GitHub App token, so release PRs trigger CI
+    outputs:
+      release_created: ${{ steps.release.outputs.release_created }}
+      tag_name: ${{ steps.release.outputs.tag_name }}
+    steps:
+      - name: Mint app token
+        id: app-token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.RENOVATE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.RENOVATE_APP_PRIVATE_KEY }}
+          repositories: ${{ github.event.repository.name }}
+          permission-contents: write
+          permission-issues: write # release-please labels its PRs
+          permission-pull-requests: write
+
+      - name: Run release-please
+        id: release
+        uses: googleapis/release-please-action@45996ed1f6d02564a971a2fa1b5860e934307cf7 # v5.0.0
+        with:
+          token: ${{ steps.app-token.outputs.token }}
+
+      - name: Check out history
+        if: steps.release.outputs.pr
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      # release-please also reads the PR title in each merge commit's body, which
+      # duplicates the branch commits. Drop entries that link to a merge commit.
+      - name: Drop merge-commit duplicates from the release PR
+        if: steps.release.outputs.pr
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          PR: ${{ fromJSON(steps.release.outputs.pr || '{}').number }}
+          BRANCH: ${{ fromJSON(steps.release.outputs.pr || '{}').headBranchName }}
+        run: |
+          git log --merges --format='/\/commit\/%H)/d' > "$RUNNER_TEMP/merges.sed"
+
+          gh pr view "$PR" --json body --jq .body |
+            sed -f "$RUNNER_TEMP/merges.sed" > "$RUNNER_TEMP/body.md"
+          gh pr edit "$PR" --body-file "$RUNNER_TEMP/body.md"
+
+          file="repos/$GITHUB_REPOSITORY/contents/CHANGELOG.md"
+          gh api "$file?ref=$BRANCH" -H 'Accept: application/vnd.github.raw' > "$RUNNER_TEMP/old.md"
+          sed -f "$RUNNER_TEMP/merges.sed" "$RUNNER_TEMP/old.md" > "$RUNNER_TEMP/new.md"
+          if ! cmp -s "$RUNNER_TEMP/old.md" "$RUNNER_TEMP/new.md"; then
+            base64 -w0 "$RUNNER_TEMP/new.md" > "$RUNNER_TEMP/new.b64"
+            gh api -X PUT "$file" \
+              -f message='chore: drop merge-commit changelog duplicates' \
+              -f branch="$BRANCH" \
+              -f sha="$(gh api "$file?ref=$BRANCH" --jq .sha)" \
+              -F content=@"$RUNNER_TEMP/new.b64" --silent
+          fi
+
+  # Same workflow rather than `on: release`, so it works whatever token made the release.
+  bundle:
+    needs: release-please
+    if: needs.release-please.outputs.release_created == 'true'
+    runs-on: windows-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Check out the release tag
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.release-please.outputs.tag_name }}
+          persist-credentials: false
+
+      - name: Build and upload the export bundle
+        shell: powershell
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.release-please.outputs.tag_name }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $zip = '.\output\qdf-export-bundle.zip'
+          .\scripts\windows\Package-QdfExport.ps1 -OutputPath $zip
+          $hash = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant()
+          Set-Content -LiteralPath "$zip.sha256" -Value "$hash  qdf-export-bundle.zip" -Encoding Ascii
+          gh release upload $env:TAG $zip "$zip.sha256" --clobber
+          exit $LASTEXITCODE
