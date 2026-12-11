@@ -176,3 +176,37 @@ def test_category_catalog_uses_handles_for_account_exclusion(tmp_path):
         assert connection.execute(
             "SELECT name, qdb_handle FROM categories ORDER BY qdb_handle"
         ).fetchall() == [("Checking", 4172)]
+
+
+def test_budget_only_nested_category_gets_parent_and_resolves_in_budget_analytics(tmp_path):
+    # Synthetic: the child is referenced only by a budget row, and its parent is
+    # not in the native catalog at all.  The parent must still be materialized.
+    catalog = bytearray(850 * 3)
+    for offset, (qid, type_code, name) in enumerate(
+        ((11, 1, "Food:Groceries"), (12, 1, "Food:ZZZZZ"), (13, 3, "Checking"))
+    ):
+        record = catalog[offset * 850 : (offset + 1) * 850]
+        struct.pack_into("<I", record, 0, qid)
+        record[4] = type_code
+        encoded = name.encode() + b"\0"
+        record[5 : 5 + len(encoded)] = encoded
+        catalog[offset * 850 : (offset + 1) * 850] = record
+    (tmp_path / "qdb-type-080.bin").write_bytes(struct.pack("<II", 850, 3) + bytes(catalog))
+
+    destination = tmp_path / "budget-only.sqlite"
+    write_transactions(destination, [], source_format="test-qdb")
+    # Group sentinel and account rows are excluded; only the child is a category.
+    assert write_qdb_category_catalog_to_sqlite(tmp_path, destination) == 1
+
+    with sqlite3.connect(destination) as connection:
+        connection.execute(
+            "INSERT INTO budgets(budget_qid, budget_name, budget_date, year, month, item_count, "
+            "item_index, category_qid, flags, budget_amount, secondary_amount) "
+            "VALUES (1, 'Plan', '2026-01-01', 2026, 1, 1, 0, 11, 0, '100', '0')"
+        )
+        assert connection.execute(
+            "SELECT name, depth, parent_id IS NOT NULL FROM categories ORDER BY depth"
+        ).fetchall() == [("Food", 0, 0), ("Food:Groceries", 1, 1)]
+        assert connection.execute(
+            "SELECT category_name FROM budget_analytics WHERE category_qid = 11"
+        ).fetchone() == ("Food:Groceries",)
