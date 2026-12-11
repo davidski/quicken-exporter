@@ -64,8 +64,9 @@ description: Query user-selected SQLite databases containing Quicken extracts fo
    rollup rows before summing (see the reference). Saved reports may lack date, grouping, subtotal, or
    filter semantics; reproduce them only when the requested semantics are
    confirmed.
-9. **Preserve precision and unknowns.** Prefer integer cents or exact decimal
-   text for totals; numeric generated columns are query conveniences. Do not
+9. **Preserve precision and unknowns.** Prefer integer cents (`*_cents`, e.g.
+   `amount_cents`, schema 41+) or exact decimal text for totals; `*_numeric`
+   generated columns are query conveniences. Do not
    place undated rows into as-of calculations or turn missing dates, prices,
    categories, or cleared values into false/zero.
 10. **Reuse the connection.** Keep one persistent read-only SQLite connection

@@ -15,10 +15,20 @@ Version 38 added `budget_analytics.category_status`.
 - **Money, prices, shares are `TEXT`** holding fixed-scale decimal strings:
   money always has two decimal places (`-42.10`, `0.00`); shares and prices
   always have eight (`12.50000000`). Derived values (market and investment
-  values) are rounded half-even to that scale. Most such columns have a `*_numeric` `REAL` generated
-  column (`CAST(x AS REAL)`) for arithmetic and sorting. Sum the text column
-  through `CAST`/`*_numeric` for quick work; parse the text for exact cents.
-  Exception: `banking_account_balance_periods.balance_cents` is an integer.
+  values) are rounded half-even to that scale. Most such columns have a
+  `*_numeric` `REAL` generated column (`CAST(x AS REAL)`) for comparing and
+  sorting.
+- **Exact money arithmetic uses `*_cents`**, `INTEGER` generated columns
+  (`NULL` when the source is `NULL`): `amount_cents` on `transactions`,
+  `transaction_splits`, `scheduled_transactions` and
+  `scheduled_transaction_splits`; `transactions.commission_cents`;
+  `budget_amount_cents` and `secondary_amount_cents` on `budgets`;
+  `investment_amount_cents`, `transaction_amount_cents` and
+  `native_cash_balance_cents` on `investment_transactions`;
+  `cash_balance_cents`, `investment_value_cents` and `total_value_cents` on
+  `investment_account_balance_periods`; and
+  `investment_position_balance_periods.market_value_cents`.
+  `banking_account_balance_periods.balance_cents` is a stored integer.
 - **Dates are `TEXT`**, ISO `YYYY-MM-DD`.
 - **Booleans are `INTEGER`** 0/1 (`is_*` columns).
 - **`qdb_*` columns** are raw Quicken database (QDB) identifiers: handles,
@@ -300,7 +310,7 @@ transfers (including transfer lines inside a split):
 
 ```sql
 SELECT COALESCE(s.category, t.category) AS category,
-       SUM(COALESCE(s.amount_numeric, t.amount_numeric)) AS total
+       SUM(COALESCE(s.amount_cents, t.amount_cents)) / 100.0 AS total
 FROM transactions t
 LEFT JOIN transaction_splits s ON s.transaction_id = t.id
 WHERE t.transaction_date BETWEEN '2026-09-01' AND '2026-09-30'

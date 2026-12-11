@@ -394,6 +394,19 @@ NUMERIC_GENERATED_COLUMNS = {
     "transaction_splits": {"amount_numeric": "amount"},
 }
 
+# Money columns that also get an exact INTEGER ``*_cents`` shadow. These are
+# not declared in SCHEMA; new and existing files both get them by ALTER TABLE.
+CENTS_SOURCE_COLUMNS = {
+    "budgets": ("budget_amount", "secondary_amount"),
+    "investment_transactions": ("investment_amount", "transaction_amount", "native_cash_balance"),
+    "investment_account_balance_periods": ("cash_balance", "investment_value", "total_value"),
+    "investment_position_balance_periods": ("market_value",),
+    "transactions": ("amount", "commission"),
+    "transaction_splits": ("amount",),
+    "scheduled_transactions": ("amount",),
+    "scheduled_transaction_splits": ("amount",),
+}
+
 
 # Table -> text present only in its current CREATE statement (a constraint).
 CONSTRAINED_TABLES = {
@@ -410,15 +423,27 @@ CATEGORY_LINKED_TABLES = (
 )
 
 
-def _ensure_numeric_generated_columns(connection: sqlite3.Connection) -> None:
-    for table, generated_columns in NUMERIC_GENERATED_COLUMNS.items():
-        columns = {row[1] for row in connection.execute(f"PRAGMA table_xinfo({table})")}
-        for name, source_column in generated_columns.items():
-            if name not in columns:
-                connection.execute(
-                    f"ALTER TABLE {table} ADD COLUMN {name} REAL GENERATED ALWAYS AS "
-                    f"(CAST({source_column} AS REAL)) VIRTUAL"
-                )
+def _ensure_generated_columns(connection: sqlite3.Connection) -> None:
+    wanted = [
+        (table, name, "REAL", f"CAST({source} AS REAL)")
+        for table, generated_columns in NUMERIC_GENERATED_COLUMNS.items()
+        for name, source in generated_columns.items()
+    ] + [
+        (
+            table,
+            f"{source}_cents",
+            "INTEGER",
+            f"CAST(ROUND(CAST({source} AS REAL) * 100) AS INTEGER)",
+        )
+        for table, sources in CENTS_SOURCE_COLUMNS.items()
+        for source in sources
+    ]
+    for table, name, column_type, expression in wanted:
+        if name not in {row[1] for row in connection.execute(f"PRAGMA table_xinfo({table})")}:
+            connection.execute(
+                f"ALTER TABLE {table} ADD COLUMN {name} {column_type} "
+                f"GENERATED ALWAYS AS ({expression}) VIRTUAL"
+            )
 
 
 BALANCE_PERIODS_SQL = """
@@ -737,7 +762,7 @@ def write_transactions(
             if budgets_exists:
                 connection.execute("DROP TABLE budgets")
         connection.executescript(SCHEMA)
-        _ensure_numeric_generated_columns(connection)
+        _ensure_generated_columns(connection)
         for table in CATEGORY_LINKED_TABLES:
             connection.execute(
                 f"CREATE INDEX IF NOT EXISTS ix_{table}_category_id ON {table}(category_id)"

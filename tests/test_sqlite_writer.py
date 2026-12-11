@@ -3,7 +3,7 @@ import sqlite3
 from decimal import Decimal
 
 from qdf_tools.qif import QifCategory, QifSplit, QifTransaction
-from qdf_tools.sqlite_export import write_transactions
+from qdf_tools.sqlite_export import CENTS_SOURCE_COLUMNS, write_transactions
 
 
 def test_records_export_with_splits_accounts_and_schema_metadata(tmp_path):
@@ -585,6 +585,13 @@ def test_money_and_quantities_have_fixed_scale(tmp_path):
             "SELECT amount, commission, price, quantity FROM transactions"
         ).fetchone() == ("42.10", "0.00", "10.00000000", "2.50000000")
         assert db.execute("SELECT amount FROM transaction_splits").fetchone() == ("42.00",)
+        assert db.execute(
+            "SELECT amount_cents, commission_cents, typeof(amount_cents) FROM transactions"
+        ).fetchone() == (4210, 0, "integer")
+        assert db.execute("SELECT amount_cents FROM transaction_splits").fetchone() == (4200,)
+        for table, sources in CENTS_SOURCE_COLUMNS.items():
+            columns = {row[1] for row in db.execute(f"PRAGMA table_xinfo({table})")}
+            assert {f"{source}_cents" for source in sources} <= columns
 
 
 def test_old_cleared_check_is_rebuilt(tmp_path):

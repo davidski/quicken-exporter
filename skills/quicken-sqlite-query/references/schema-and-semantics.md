@@ -187,7 +187,7 @@ WITH RECURSIVE lineage(id, top_id) AS (
 ),
 lines AS (
   SELECT t.transaction_date, COALESCE(s.category_id, t.category_id) AS category_id,
-         COALESCE(s.amount_numeric, t.amount_numeric) AS amount
+         COALESCE(s.amount_numeric, t.amount_numeric) AS amount  -- schema 41+: amount_cents
   FROM transactions t
   LEFT JOIN transaction_splits s ON s.transaction_id = t.id
 )
