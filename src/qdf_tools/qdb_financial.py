@@ -1789,22 +1789,19 @@ def write_qdb_investment_transactions_to_sqlite(
                        AND security_id IS NOT NULL
                  )"""
             )
-            # Name transfers only from a leg in a different account; a self-referencing
-            # sidecar handle (Quicken reuses the field on non-transfer rows) yields NULL.
+            # A self-referencing sidecar handle (Quicken reuses the field on
+            # non-transfer rows) yields NULL. The linked-leg fallback runs after
+            # link_transfers in export_qdb_financial_to_sqlite.
             connection.execute(
                 """UPDATE transactions
-                   SET transfer_account = COALESCE(
-                           (SELECT a.name FROM transactions o JOIN accounts a ON a.id = o.account_id
-                            WHERE o.id = transactions.transfer_transaction_id
-                              AND o.account_id <> transactions.account_id),
-                           (SELECT a.name FROM investment_transactions i
-                            JOIN accounts a ON a.qdb_handle = i.transfer_account
-                            WHERE i.transaction_id = transactions.id
-                              AND a.id <> transactions.account_id))
+                   SET transfer_account = (
+                           SELECT a.name FROM investment_transactions i
+                           JOIN accounts a ON a.qdb_handle = i.transfer_account
+                           WHERE i.transaction_id = transactions.id
+                             AND a.id <> transactions.account_id)
                    WHERE transfer_account IS NULL
-                     AND (transfer_transaction_id IS NOT NULL
-                          OR id IN (SELECT transaction_id FROM investment_transactions
-                                    WHERE transfer_account IS NOT NULL))"""
+                     AND id IN (SELECT transaction_id FROM investment_transactions
+                                WHERE transfer_account IS NOT NULL)"""
             )
     return len(rows), linked
 
@@ -2327,7 +2324,7 @@ def export_qdb_financial_to_sqlite(
     ``source_as_of`` is the source QDF's modification time; it defaults to the
     current mtime of ``qdf_path`` and is omitted when neither is given.
     """
-    from .sqlite_export import write_transactions
+    from .sqlite_export import link_transfers, write_transactions
 
     directory = Path(source)
     if source_as_of is None and qdf_path is not None:
@@ -2374,6 +2371,18 @@ def export_qdb_financial_to_sqlite(
     if qdf_path is not None:
         write_qph_security_prices_to_sqlite(qdf_path, destination)
     write_qdb_investment_transactions_to_sqlite(directory, destination)
+    with sqlite3.connect(destination) as connection:
+        # Investment rows name their transfer account only after the sidecar
+        # write above, so link once here, then name remaining legs from the link.
+        link_transfers(connection)
+        connection.execute(
+            """UPDATE transactions
+               SET transfer_account = (
+                       SELECT a.name FROM transactions o JOIN accounts a ON a.id = o.account_id
+                       WHERE o.id = transactions.transfer_transaction_id
+                         AND o.account_id <> transactions.account_id)
+               WHERE transfer_account IS NULL AND transfer_transaction_id IS NOT NULL"""
+        )
     write_qdb_investment_balance_periods_to_sqlite(directory, destination)
     write_qdb_scheduled_transactions_to_sqlite(directory, destination)
     report_source = directory / "qdb-reports.bin"
