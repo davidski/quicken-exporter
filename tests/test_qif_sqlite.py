@@ -97,7 +97,7 @@ $-12.50
             "Weekly shop",
         )
         assert db.execute("SELECT value FROM metadata WHERE key = 'schema_version'").fetchone() == (
-            "36",
+            "37",
         )
         extract_date = db.execute(
             "SELECT value FROM metadata WHERE key = 'extract_date'"
@@ -196,7 +196,7 @@ def test_write_transactions_removes_legacy_raw_price_date_column(tmp_path):
         columns = {row[1] for row in db.execute("PRAGMA table_info(security_prices)")}
         version = db.execute("SELECT value FROM metadata WHERE key = 'schema_version'").fetchone()
     assert "qdb_date_word" not in columns
-    assert version == ("36",)
+    assert version == ("37",)
 
 
 def test_write_transactions_removes_legacy_account_raw_json_column(tmp_path):
@@ -215,7 +215,7 @@ def test_write_transactions_removes_legacy_account_raw_json_column(tmp_path):
         columns = {row[1] for row in db.execute("PRAGMA table_info(accounts)")}
         version = db.execute("SELECT value FROM metadata WHERE key = 'schema_version'").fetchone()
     assert "raw_json" not in columns
-    assert version == ("36",)
+    assert version == ("37",)
 
 
 def test_account_transaction_balances_view_is_removed(tmp_path):
@@ -387,6 +387,159 @@ def test_transfer_legs_pair_by_register_ref(tmp_path):
     assert unpaired == 0
     with sqlite3.connect(destination) as db:
         assert db.execute("SELECT name FROM categories ORDER BY name").fetchall() == [("Food",)]
+
+
+def _split_parent(account, ref, amount, lines):
+    return QifTransaction(
+        account=account,
+        date=dt.date(2024, 1, 2),
+        amount=Decimal(amount),
+        category="--Split--",
+        splits=[QifSplit(category=category, amount=Decimal(value)) for category, value in lines],
+        raw={"qdb_register_ref": ref, "qdb_transfer_register_ref": None},
+    )
+
+
+# (parent ref, line number, leg ref, leg points at line's parent) per split line.
+SPLIT_LINK_SQL = (
+    "SELECT p.qdb_register_ref, s.line_number, leg.qdb_register_ref, "
+    "leg.transfer_transaction_id = s.transaction_id "
+    "FROM transaction_splits s JOIN transactions p ON p.id = s.transaction_id "
+    "LEFT JOIN transactions leg ON leg.id = s.transfer_transaction_id "
+    "ORDER BY 1, 2"
+)
+
+
+def test_split_line_links_to_its_own_transfer_leg(tmp_path):
+    destination = tmp_path / "export.sqlite"
+    write_transactions(
+        destination,
+        [
+            _split_parent("Checking", 10, "-100", [("[Savings]", "-60"), ("[Brokerage]", "-40")]),
+            _register_row("Savings", 11, 10, "60", "[Checking]"),
+            _register_row("Brokerage", 12, 10, "40", "[Checking]"),
+        ],
+        source_format="test-qif",
+    )
+
+    with sqlite3.connect(destination) as db:
+        links = db.execute(SPLIT_LINK_SQL).fetchall()
+
+    assert links == [(10, 1, 11, 1), (10, 2, 12, 1)]
+
+
+def test_identical_split_lines_leave_line_links_null(tmp_path):
+    destination = tmp_path / "export.sqlite"
+    write_transactions(
+        destination,
+        [
+            _split_parent("Checking", 20, "-50", [("[Savings]", "-25"), ("[Savings]", "-25")]),
+            _register_row("Savings", 21, 20, "25", "[Checking]"),
+        ],
+        source_format="test-qif",
+    )
+
+    with sqlite3.connect(destination) as db:
+        links = db.execute(SPLIT_LINK_SQL).fetchall()
+        parent_link = db.execute(
+            "SELECT o.qdb_register_ref FROM transactions t "
+            "JOIN transactions o ON o.id = t.transfer_transaction_id WHERE t.qdb_register_ref = 21"
+        ).fetchall()
+
+    assert links == [(20, 1, None, None), (20, 2, None, None)]
+    assert parent_link == [(20,)]
+
+
+def test_two_legs_claiming_one_split_line_leave_line_link_null(tmp_path):
+    destination = tmp_path / "export.sqlite"
+    write_transactions(
+        destination,
+        [
+            _split_parent("Checking", 30, "-50", [("[Savings]", "-50")]),
+            _register_row("Savings", 31, 30, "50", "[Checking]"),
+            _register_row("Savings", 32, 30, "50", "[Checking]"),
+        ],
+        source_format="test-qif",
+    )
+
+    with sqlite3.connect(destination) as db:
+        links = db.execute(SPLIT_LINK_SQL).fetchall()
+        parent_links = db.execute(
+            "SELECT COUNT(*) FROM transactions t JOIN transactions o "
+            "ON o.id = t.transfer_transaction_id WHERE o.qdb_register_ref = 30"
+        ).fetchone()
+
+    assert links == [(30, 1, None, None)]
+    assert parent_links == (2,)
+
+
+def test_leg_equal_to_sum_of_same_account_lines_leaves_line_links_null(tmp_path):
+    destination = tmp_path / "export.sqlite"
+    write_transactions(
+        destination,
+        [
+            _split_parent("Checking", 40, "-50", [("[Savings]", "-25"), ("[Savings]", "-25")]),
+            _register_row("Savings", 41, 40, "50", "[Checking]"),
+        ],
+        source_format="test-qif",
+    )
+
+    with sqlite3.connect(destination) as db:
+        links = db.execute(SPLIT_LINK_SQL).fetchall()
+        parent_link = db.execute(
+            "SELECT o.qdb_register_ref FROM transactions t "
+            "JOIN transactions o ON o.id = t.transfer_transaction_id WHERE t.qdb_register_ref = 41"
+        ).fetchall()
+
+    assert links == [(40, 1, None, None), (40, 2, None, None)]
+    assert parent_link == [(40,)]
+
+
+def test_split_transfer_column_migrates_from_previous_shape(tmp_path):
+    destination = tmp_path / "export.sqlite"
+    rows = [
+        _split_parent("Checking", 10, "-100", [("[Savings]", "-60"), ("[Brokerage]", "-40")]),
+        _register_row("Savings", 11, 10, "60", "[Checking]"),
+        _register_row("Brokerage", 12, 10, "40", "[Checking]"),
+    ]
+    write_transactions(destination, rows, source_format="test-qif")
+    # Rebuild transaction_splits in the shape written before this column existed.
+    with sqlite3.connect(destination) as db:
+        db.execute("DROP INDEX IF EXISTS ix_splits_transfer")
+        db.execute("ALTER TABLE transaction_splits RENAME TO transaction_splits_current")
+        db.execute(
+            """CREATE TABLE transaction_splits (
+                id INTEGER PRIMARY KEY,
+                transaction_id INTEGER NOT NULL REFERENCES transactions(id) ON DELETE CASCADE,
+                line_number INTEGER NOT NULL,
+                category TEXT,
+                category_id INTEGER REFERENCES categories(id) ON DELETE SET NULL,
+                transfer_account TEXT,
+                memo TEXT,
+                tag TEXT,
+                amount TEXT,
+                amount_numeric REAL GENERATED ALWAYS AS (CAST(amount AS REAL)) VIRTUAL,
+                UNIQUE(transaction_id, line_number)
+            )"""
+        )
+        db.execute(
+            "INSERT INTO transaction_splits SELECT id, transaction_id, line_number, category, "
+            "category_id, transfer_account, memo, tag, amount FROM transaction_splits_current"
+        )
+        db.execute("DROP TABLE transaction_splits_current")
+
+    write_transactions(destination, rows, source_format="test-qif")
+
+    with sqlite3.connect(destination) as db:
+        columns = {row[1] for row in db.execute("PRAGMA table_info(transaction_splits)")}
+        index = db.execute(
+            "SELECT name FROM sqlite_master WHERE type = 'index' AND name = 'ix_splits_transfer'"
+        ).fetchall()
+        links = db.execute(SPLIT_LINK_SQL).fetchall()
+
+    assert "transfer_transaction_id" in columns
+    assert index == [("ix_splits_transfer",)]
+    assert links == [(10, 1, 11, 1), (10, 2, 12, 1)]
 
 
 def test_unexpected_cleared_value_is_rejected(tmp_path):

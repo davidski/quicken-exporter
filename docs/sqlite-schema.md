@@ -6,8 +6,8 @@ What the export database contains. The source of truth is `SCHEMA` in
 The home inventory export is a separate database; see
 [qhi-sqlite-schema.md](qhi-sqlite-schema.md).
 
-Current `schema_version`: **38**. The base export writes 36; adding the saved-report tables raises it to 38.
-Checked against a real extract on 2026-11-16.
+Current `schema_version`: **39**. The base export writes 37; adding the saved-report tables raises it to 39.
+Version 37 added `transaction_splits.transfer_transaction_id`.
 
 ## Conventions
 
@@ -45,6 +45,7 @@ erDiagram
     scheduled_transactions ||--o{ scheduled_transaction_splits : scheduled_transaction_id
     transactions ||--o{ transaction_splits : transaction_id
     transactions |o--o| transactions : transfer_transaction_id
+    transaction_splits |o--o| transactions : transfer_transaction_id
     categories |o--o{ categories : parent_id
     categories |o--o{ transactions : category_id
     categories |o--o{ transaction_splits : category_id
@@ -125,7 +126,7 @@ accounts (plus cash-side investment register entries).
 | `category`, `tag` | Category/tag name. A split parent has category `--Split--` and its lines in `transaction_splits` sum to its amount. |
 | `category_id` | → `categories.id`; `NULL` for transfers, splits, and uncategorized rows. |
 | `transfer_account` | Other account's name if this is a transfer. `[Own account]` on an opening-balance row is not a transfer. |
-| `transfer_transaction_id` | → `transactions.id` of the other transfer leg. Set when the legs point at each other, or when this row points at a row in its `transfer_account`. The leg that is a split parent stays `NULL`, since a split can transfer to several accounts. |
+| `transfer_transaction_id` | → `transactions.id` of the other transfer leg. Set when the legs point at each other, or when this row points at a row in its `transfer_account`. A split parent can carry a parent-level link here, since a split can transfer to several accounts; its transfer lines link through `transaction_splits.transfer_transaction_id` instead. A split parent is never used as a line-link leg. |
 | `cleared` | `R` reconciled, `c` cleared, `NULL` uncleared; QIF imports may also use `*` and `X`. |
 | `qdb_record_type` | QDB record type the row was decoded from, e.g. `QDB:0xf7` (register). |
 | `qdb_internal_id`, `qdb_register_ref` | Source identifiers. |
@@ -140,6 +141,16 @@ Split lines of a transaction. `transaction_id` → `transactions.id`,
 `line_number` (unique per transaction), `category`, `category_id`
 (→ `categories.id`), `transfer_account`, `memo`, `tag` (name, as `transactions.tag`), `amount` / `amount_numeric`. Use split amounts, not the parent,
 when grouping by category.
+
+`transfer_transaction_id` (schema 37+) → `transactions.id` of the leg in
+`transfer_account` for a transfer line. It is set only when the pair is unique
+in both directions: the line has exactly one candidate leg, and the leg has
+exactly one candidate line. A candidate leg is a non-split-parent row whose
+`transfer_transaction_id` points at this line's parent, whose account name is
+this line's `transfer_account`, and whose amount is the negative of the line's
+(within half a cent). Otherwise it is `NULL`, including two identical
+lines to one account, two legs against one line, and a leg equal to the sum of
+several lines. The parent-level link on `transactions` is unaffected.
 
 ### `fi_transactions`
 
