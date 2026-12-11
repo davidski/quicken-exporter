@@ -69,7 +69,7 @@ try {
         $old = 'unknown'
         $versionFile = Join-Path $current 'VERSION'
         if (Test-Path -LiteralPath $versionFile) { $old = (Get-Content -LiteralPath $versionFile -Raw).Trim() }
-        $name = 'rollback-qdf-export-{0}-{1:yyyyMMdd-HHmmss}' -f $old, (Get-Date)
+        $name = 'rollback-qdf-export-{0}-{1:yyyyMMdd-HHmmss-fff}' -f $old, (Get-Date)
         $backup = Join-Path (Split-Path -Parent $BundleRoot) $name
         New-Item -ItemType Directory -Path $backup | Out-Null
         # Directory.Move is a same-volume rename: it moves everything or nothing.
