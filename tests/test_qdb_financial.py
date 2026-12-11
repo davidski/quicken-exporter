@@ -6,6 +6,7 @@ from decimal import Decimal
 from qdf_tools.qdb_financial import (
     _investment_cash_delta,
     _read_qdb_investment_native_balances,
+    _read_qdb_investment_register_rows,
     export_qdb_financial_to_sqlite,
     parse_qdb_financial_extract,
     parse_qdb_register_transactions,
@@ -255,6 +256,42 @@ def test_write_qdb_security_prices_to_sqlite(tmp_path):
         (9, "Private Holding", None, "2024-01-03", "1", None, None, None),
     ]
     assert metadata == {"security_count": "2", "security_price_count": "2"}
+
+
+def test_security_names_recover_full_name_from_type_0xf2(tmp_path):
+    truncated = "Synthetic Fund Name Cut Off Here"  # exactly 32 characters
+    full = truncated + " Institutional Class"
+    (tmp_path / "qdb-securities.tsv").write_text(
+        f"qdb_security_ref\tname\tsymbol\n7\t{truncated}\tSYN\n9\tShort\t\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "qdb-price-history.tsv").write_text(
+        "qdb_security_ref\tprice_date\tprice\thigh\tlow\tvolume\n", encoding="utf-8"
+    )
+    long_record = bytearray(390)
+    struct.pack_into("<I", long_record, 0, 7)
+    long_record[4 : 4 + len(full)] = full.encode("cp1252")
+    short_record = bytearray(390)
+    struct.pack_into("<I", short_record, 0, 9)
+    short_record[4:9] = b"Other"  # not a prefix of the TSV name: keep the TSV value
+    (tmp_path / "qdb-type-0f2.bin").write_bytes(
+        struct.pack("<II", 390, 2) + bytes(long_record) + bytes(short_record)
+    )
+    (tmp_path / "qdb-investment-transactions.tsv").write_text(
+        "register_ref\tsecurity_ref\tinv_txn_type_name\n1\t7\tBuy\n2\t9\tBuy\n",
+        encoding="utf-8",
+    )
+    destination = tmp_path / "export.sqlite"
+    write_transactions(destination, [], source_format="test-qdb")
+
+    assert write_qdb_security_prices_to_sqlite(tmp_path, destination) == (2, 0)
+    with sqlite3.connect(destination) as db:
+        names = dict(db.execute("SELECT qdb_security_ref, name FROM securities"))
+    assert names == {7: full, 9: "Short"}
+
+    rows = _read_qdb_investment_register_rows(tmp_path)
+    assert rows[1]["security_name"] == full
+    assert rows[2]["security_name"] == "Short"
 
 
 def test_write_qdb_investment_transactions_to_sqlite(tmp_path):
