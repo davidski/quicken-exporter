@@ -21,8 +21,8 @@ from qdf_tools.qdb_financial import (
     write_qdb_scheduled_transactions_to_sqlite,
     write_qdb_security_prices_to_sqlite,
 )
-from qdf_tools.qif import QifTransaction
-from qdf_tools.sqlite_export import write_transactions
+from qdf_tools.qif import QifSplit, QifTransaction
+from qdf_tools.sqlite_export import link_transfers, write_transactions
 
 
 def test_investment_cash_delta_ignores_security_only_legs():
@@ -999,6 +999,7 @@ def test_parse_qdb_financial_extract_uses_native_register_splits(tmp_path):
     destination = tmp_path / "export.sqlite"
     write_transactions(destination, [transaction, leg], source_format="test-native")
     with sqlite3.connect(destination) as db:
+        link_transfers(db)
         line_links = db.execute(
             "SELECT s.line_number, leg.qdb_register_ref, leg.transfer_transaction_id = s.transaction_id "
             "FROM transaction_splits s JOIN transactions p ON p.id = s.transaction_id "
@@ -1215,3 +1216,66 @@ def test_investment_value_is_the_sum_of_rounded_positions(tmp_path):
             "SELECT cash_balance_cents, investment_value_cents, total_value_cents "
             "FROM investment_account_balance_periods"
         ).fetchone() == (10, 200, 210)
+
+
+def test_investment_leg_links_to_split_parent_named_only_by_sidecar(tmp_path, monkeypatch):
+    source = tmp_path / "extract"
+    source.mkdir()
+    (source / "qdb-type-13c.bin").write_bytes(struct.pack("<II", 961, 0))
+    (source / "qdb-type-080.bin").write_bytes(struct.pack("<II", 850, 0))
+    (source / "qdb-account-map-134.bin").write_bytes(struct.pack("<4sIII", b"QATM", 1, 211, 0))
+    rows = [
+        QifTransaction(
+            account="Checking",
+            account_type="Bank",
+            date=dt.date(2024, 1, 2),
+            amount=Decimal("-100.00"),
+            category="--Split--",
+            splits=[
+                QifSplit(category="[Brokerage]", amount=Decimal("-40.00")),
+                QifSplit(category="Food", amount=Decimal("-60.00")),
+            ],
+            raw={"qdb_account_handle": 88, "qdb_register_ref": 500},
+        ),
+        # The investment leg carries no category; only the sidecar names Checking.
+        QifTransaction(
+            account="Brokerage",
+            account_type="Investing",
+            date=dt.date(2024, 1, 2),
+            amount=Decimal("40.00"),
+            raw={
+                "qdb_account_handle": 77,
+                "qdb_internal_id": 123,
+                "qdb_register_ref": 600,
+                "qdb_transfer_register_ref": 500,
+            },
+        ),
+    ]
+    monkeypatch.setattr(
+        "qdf_tools.qdb_financial.parse_qdb_register_transactions", lambda directory: rows
+    )
+    (source / "qdb-investment-transactions.tsv").write_text(
+        "register_ref\taccount\tkey\tsecurity_ref\tshares\tprice\tinvestment_amount\t"
+        "transaction_amount\tbackfill_pair\tis_backfill_cash\ttransfer_qid\t"
+        "xfer_account\tstart_location\tdestination_location\tnative_cash_balance\t"
+        "inv_txn_type\tinv_txn_type_name\tis_cash\ttransaction_date\n"
+        "600\t77\t3\t0\t0\t0\t4000\t4000\t0\t0\t500\t88\t\t\t0\t0\tXIn\t1\t2024-01-02\n",
+        encoding="utf-8",
+    )
+
+    destination = tmp_path / "financial.sqlite"
+    export_qdb_financial_to_sqlite(source, destination)
+
+    with sqlite3.connect(destination) as db:
+        leg = db.execute(
+            "SELECT t.transfer_account, o.qdb_register_ref FROM transactions t "
+            "JOIN transactions o ON o.id = t.transfer_transaction_id "
+            "WHERE t.qdb_register_ref = 600"
+        ).fetchall()
+        line = db.execute(
+            "SELECT s.line_number, leg.qdb_register_ref FROM transaction_splits s "
+            "JOIN transactions leg ON leg.id = s.transfer_transaction_id"
+        ).fetchall()
+
+    assert leg == [("Checking", 500)]
+    assert line == [(1, 600)]
