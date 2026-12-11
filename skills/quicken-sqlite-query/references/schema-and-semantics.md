@@ -164,6 +164,8 @@ Split parents carry the full amount, so do not add their split lines.
 - Some accounts have no opening-balance row (e.g. assets entered by later
   revaluation, loans set up mid-life). Their computed balance is right today
   but can be wrong for early dates; say so when reporting history.
+- `*_cents` columns are schema 41+. On older extracts use
+  `CAST(ROUND(amount_numeric * 100) AS INTEGER)` instead.
 
 ```sql
 -- Balance of one account as of a date

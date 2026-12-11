@@ -1706,7 +1706,11 @@ def write_qdb_investment_transactions_to_sqlite(
                 if security_ref and security_id is None:
                     raise ValueError(f"investment row references unknown security {security_ref}")
                 transaction_date = dt.date.fromisoformat(row["transaction_date"]).isoformat()
-                shares = _quantity(row["shares"])
+                # A StkSplit's "shares" is the split ratio; 8 dp would leave share residue.
+                if row["inv_txn_type_name"].strip() == "StkSplit":
+                    shares = format(Decimal(row["shares"]), "f") if row["shares"].strip() else None
+                else:
+                    shares = _quantity(row["shares"])
                 price = _quantity(row["price"])
                 amount = _money(Decimal(int(row["investment_amount"])) / Decimal(100))
                 transaction_amount = _money(Decimal(int(row["transaction_amount"])) / Decimal(100))
