@@ -11,8 +11,15 @@ from qdf_tools.sqlite_export import (
     SCHEMA,
     _money,
     _quantity,
+    link_transfers,
     write_transactions,
 )
+
+
+def _write_linked(destination, rows):
+    write_transactions(destination, rows)
+    with sqlite3.connect(destination) as db:
+        link_transfers(db)
 
 
 def test_records_export_with_splits_accounts_and_schema_metadata(tmp_path):
@@ -327,7 +334,7 @@ def _register_row(account, ref, transfer_ref, amount, category=None):
 
 def test_transfer_legs_pair_by_register_ref(tmp_path):
     destination = tmp_path / "export.sqlite"
-    write_transactions(
+    _write_linked(
         destination,
         [
             # Reciprocal pair.
@@ -382,7 +389,7 @@ SPLIT_LINK_SQL = (
 
 def test_split_line_links_to_its_own_transfer_leg(tmp_path):
     destination = tmp_path / "export.sqlite"
-    write_transactions(
+    _write_linked(
         destination,
         [
             _split_parent("Checking", 10, "-100", [("[Savings]", "-60"), ("[Brokerage]", "-40")]),
@@ -399,7 +406,7 @@ def test_split_line_links_to_its_own_transfer_leg(tmp_path):
 
 def test_identical_split_lines_leave_line_links_null(tmp_path):
     destination = tmp_path / "export.sqlite"
-    write_transactions(
+    _write_linked(
         destination,
         [
             _split_parent("Checking", 20, "-50", [("[Savings]", "-25"), ("[Savings]", "-25")]),
@@ -420,7 +427,7 @@ def test_identical_split_lines_leave_line_links_null(tmp_path):
 
 def test_two_legs_claiming_one_split_line_leave_line_link_null(tmp_path):
     destination = tmp_path / "export.sqlite"
-    write_transactions(
+    _write_linked(
         destination,
         [
             _split_parent("Checking", 30, "-50", [("[Savings]", "-50")]),
@@ -442,7 +449,7 @@ def test_two_legs_claiming_one_split_line_leave_line_link_null(tmp_path):
 
 def test_leg_equal_to_sum_of_same_account_lines_leaves_line_links_null(tmp_path):
     destination = tmp_path / "export.sqlite"
-    write_transactions(
+    _write_linked(
         destination,
         [
             _split_parent("Checking", 40, "-50", [("[Savings]", "-25"), ("[Savings]", "-25")]),
@@ -468,7 +475,7 @@ def test_split_transfer_column_migrates_from_previous_shape(tmp_path):
         _register_row("Savings", 11, 10, "60", "[Checking]"),
         _register_row("Brokerage", 12, 10, "40", "[Checking]"),
     ]
-    write_transactions(destination, rows)
+    _write_linked(destination, rows)
     # Rebuild transaction_splits in the shape written before this column existed.
     with sqlite3.connect(destination) as db:
         db.execute("DROP INDEX IF EXISTS ix_splits_transfer")
@@ -494,7 +501,7 @@ def test_split_transfer_column_migrates_from_previous_shape(tmp_path):
         )
         db.execute("DROP TABLE transaction_splits_current")
 
-    write_transactions(destination, rows)
+    _write_linked(destination, rows)
 
     with sqlite3.connect(destination) as db:
         columns = {row[1] for row in db.execute("PRAGMA table_info(transaction_splits)")}

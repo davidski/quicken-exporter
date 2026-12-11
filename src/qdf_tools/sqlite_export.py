@@ -1038,43 +1038,47 @@ def write_transactions(
             count += 1
         _materialize_categories(connection)
         _materialize_tags(connection)
-        # Quicken's transfer-ref field is reused on non-transfer rows, so a ref is
-        # trusted only when the other leg points back, or sits in the account this
-        # row names as its transfer target (a split leg carries no ref of its own).
-        # Legs are never in the same account; an opening balance names its own.
-        connection.execute(
-            "UPDATE transactions SET transfer_transaction_id = ("
-            "SELECT other.id FROM transactions AS other "
-            "WHERE other.qdb_register_ref = transactions.transfer_qdb_register_ref "
-            "AND other.account_id IS NOT transactions.account_id "
-            "AND (other.transfer_qdb_register_ref = transactions.qdb_register_ref "
-            "OR other.account_id = "
-            "(SELECT id FROM accounts WHERE name = transactions.transfer_account))) "
-            "WHERE transfer_qdb_register_ref IS NOT NULL"
-        )
-        # A split line links to its leg only when the pair is unique in both
-        # directions: the line has one candidate leg and the leg has one candidate
-        # line. Lines with no unique pair (duplicates, sums) stay NULL.
-        # ponytail: sum-of-lines legs keep only the parent link; add many-to-one
-        # pairing when a real case needs per-line attribution.
-        connection.execute(
-            "WITH pairs AS ("
-            "SELECT s.id AS line_id, leg.id AS leg_id "
-            "FROM transaction_splits AS s "
-            "JOIN transactions AS leg ON leg.transfer_transaction_id = s.transaction_id "
-            "JOIN accounts AS a ON a.id = leg.account_id AND a.name = s.transfer_account "
-            "WHERE leg.category IS NOT '--Split--' "
-            "AND ABS(leg.amount_numeric + s.amount_numeric) < 0.005), "
-            "unique_pairs AS ("
-            "SELECT line_id, leg_id FROM pairs "
-            "WHERE line_id IN (SELECT line_id FROM pairs GROUP BY line_id HAVING COUNT(*) = 1) "
-            "AND leg_id IN (SELECT leg_id FROM pairs GROUP BY leg_id HAVING COUNT(*) = 1)) "
-            "UPDATE transaction_splits SET transfer_transaction_id = ("
-            "SELECT leg_id FROM unique_pairs WHERE unique_pairs.line_id = transaction_splits.id) "
-            "WHERE id IN (SELECT line_id FROM unique_pairs)"
-        )
         connection.execute(
             "INSERT INTO metadata(key, value) VALUES (?, ?)", ("transaction_count", str(count))
         )
         connection.execute(BALANCE_PERIODS_SQL)
     return count
+
+
+def link_transfers(connection: sqlite3.Connection) -> None:
+    """Link transfer legs and split lines once ``transfer_account`` is known."""
+    # Quicken's transfer-ref field is reused on non-transfer rows, so a ref is
+    # trusted only when the other leg points back, or sits in the account this
+    # row names as its transfer target (a split leg carries no ref of its own).
+    # Legs are never in the same account; an opening balance names its own.
+    connection.execute(
+        "UPDATE transactions SET transfer_transaction_id = ("
+        "SELECT other.id FROM transactions AS other "
+        "WHERE other.qdb_register_ref = transactions.transfer_qdb_register_ref "
+        "AND other.account_id IS NOT transactions.account_id "
+        "AND (other.transfer_qdb_register_ref = transactions.qdb_register_ref "
+        "OR other.account_id = "
+        "(SELECT id FROM accounts WHERE name = transactions.transfer_account))) "
+        "WHERE transfer_qdb_register_ref IS NOT NULL"
+    )
+    # A split line links to its leg only when the pair is unique in both
+    # directions: the line has one candidate leg and the leg has one candidate
+    # line. Lines with no unique pair (duplicates, sums) stay NULL.
+    # ponytail: sum-of-lines legs keep only the parent link; add many-to-one
+    # pairing when a real case needs per-line attribution.
+    connection.execute(
+        "WITH pairs AS ("
+        "SELECT s.id AS line_id, leg.id AS leg_id "
+        "FROM transaction_splits AS s "
+        "JOIN transactions AS leg ON leg.transfer_transaction_id = s.transaction_id "
+        "JOIN accounts AS a ON a.id = leg.account_id AND a.name = s.transfer_account "
+        "WHERE leg.category IS NOT '--Split--' "
+        "AND ABS(leg.amount_numeric + s.amount_numeric) < 0.005), "
+        "unique_pairs AS ("
+        "SELECT line_id, leg_id FROM pairs "
+        "WHERE line_id IN (SELECT line_id FROM pairs GROUP BY line_id HAVING COUNT(*) = 1) "
+        "AND leg_id IN (SELECT leg_id FROM pairs GROUP BY leg_id HAVING COUNT(*) = 1)) "
+        "UPDATE transaction_splits SET transfer_transaction_id = ("
+        "SELECT leg_id FROM unique_pairs WHERE unique_pairs.line_id = transaction_splits.id) "
+        "WHERE id IN (SELECT line_id FROM unique_pairs)"
+    )
