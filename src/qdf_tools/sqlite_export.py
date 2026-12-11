@@ -9,7 +9,7 @@ from collections.abc import Iterable
 from decimal import Decimal
 from pathlib import Path
 
-from .qdb_reports import REPORT_SCHEMA_DROP
+from .qdb_reports import REPORT_SCHEMA, REPORT_SCHEMA_DROP
 from .qif import QifCategory, QifTransaction
 
 SCHEMA = """
@@ -161,7 +161,6 @@ CREATE TABLE IF NOT EXISTS transactions (
     transfer_account TEXT,
     transfer_transaction_id INTEGER REFERENCES transactions(id) ON DELETE SET NULL,
     cleared TEXT CHECK (cleared IS NULL OR cleared IN ('c', 'R')),
-    qdb_record_type TEXT NOT NULL,
     qdb_internal_id INTEGER,
     qdb_register_ref INTEGER,
     transfer_qdb_register_ref INTEGER
@@ -175,7 +174,6 @@ CREATE TABLE IF NOT EXISTS fi_transactions (
     payee TEXT,
     fit_id TEXT,
     cleared TEXT CHECK (cleared IS NULL OR cleared IN ('c', 'R')),
-    qdb_record_type TEXT NOT NULL,
     qdb_internal_id INTEGER NOT NULL UNIQUE,
     qdb_register_ref INTEGER,
     link_method TEXT CHECK (link_method IS NULL OR link_method IN ('0x096', 'FITID/0x086')),
@@ -532,10 +530,6 @@ def _drop_outdated_tables(connection: sqlite3.Connection) -> None:
             connection.execute(f"DROP VIEW IF EXISTS {view}")
         for table in outdated:
             connection.execute(f"DROP TABLE {table}")
-    # The report writer recreates its tables, but only when the source has reports.
-    report_tables = re.findall(r"DROP TABLE IF EXISTS (\w+)", REPORT_SCHEMA_DROP)
-    if any(") STRICT" not in existing[table] for table in report_tables if table in existing):
-        connection.executescript(REPORT_SCHEMA_DROP)
 
 
 def _date(value: dt.date | None) -> str | None:
@@ -672,7 +666,6 @@ def write_transactions(
     destination: str | Path,
     transactions: Iterable[QifTransaction],
     *,
-    source_format: str,
     source_name: str | None = None,
     source_as_of: str | None = None,
     accounts: Iterable[tuple[str, str | None]] = (),
@@ -791,6 +784,9 @@ def write_transactions(
             if budgets_exists:
                 connection.execute("DROP TABLE budgets")
         connection.executescript(SCHEMA)
+        # Report tables always exist (empty without reports), so one schema_version fits.
+        connection.executescript(REPORT_SCHEMA_DROP)
+        connection.executescript(REPORT_SCHEMA)
         _ensure_generated_columns(connection)
         for table in CATEGORY_LINKED_TABLES:
             connection.execute(
@@ -815,15 +811,12 @@ def write_transactions(
         transaction_columns = {
             row[1] for row in connection.execute("PRAGMA table_info(transactions)")
         }
-        if "section" in transaction_columns and "qdb_record_type" not in transaction_columns:
-            connection.execute("ALTER TABLE transactions RENAME COLUMN section TO qdb_record_type")
-            transaction_columns = {
-                row[1] for row in connection.execute("PRAGMA table_info(transactions)")
-            }
-        if "qdb_record_type" not in transaction_columns:
-            connection.execute(
-                "ALTER TABLE transactions ADD COLUMN qdb_record_type TEXT NOT NULL DEFAULT 'unknown'"
-            )
+        for column in ("section", "qdb_record_type"):
+            if column in transaction_columns:
+                connection.execute(f"ALTER TABLE transactions DROP COLUMN {column}")
+        fi_columns = {row[1] for row in connection.execute("PRAGMA table_info(fi_transactions)")}
+        if "qdb_record_type" in fi_columns:
+            connection.execute("ALTER TABLE fi_transactions DROP COLUMN qdb_record_type")
         if "qdb_register_ref" not in transaction_columns:
             connection.execute("ALTER TABLE transactions ADD COLUMN qdb_register_ref INTEGER")
         if "qdb_internal_id" not in transaction_columns:
@@ -918,8 +911,7 @@ def write_transactions(
         connection.executemany(
             "INSERT INTO metadata(key, value) VALUES (?, ?)",
             [
-                ("schema_version", "43"),
-                ("source_format", source_format),
+                ("schema_version", "46"),
                 ("export_date", export_date),
                 # Older name for export_date, still read by existing consumers.
                 ("extract_date", export_date),
@@ -981,10 +973,10 @@ def write_transactions(
                 """INSERT INTO transactions(
                     account_id, transaction_date, amount, payee, downloaded_payee,
                     payee_source, memo, number, fit_id,
-                    category, tag, transfer_account, cleared, qdb_record_type,
+                    category, tag, transfer_account, cleared,
                     security, price, quantity, commission, qdb_internal_id, qdb_register_ref,
                     transfer_qdb_register_ref
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                 (
                     account_id,
                     _date(transaction.date),
@@ -999,7 +991,6 @@ def write_transactions(
                     transaction.tag,
                     _transfer_account(transaction.category),
                     transaction.cleared,
-                    transaction.section,
                     transaction.security,
                     _quantity(transaction.price),
                     _quantity(transaction.quantity),

@@ -6,7 +6,8 @@ What the export database contains. The source of truth is `SCHEMA` in
 The home inventory export is a separate database; see
 [qhi-sqlite-schema.md](qhi-sqlite-schema.md).
 
-Current `schema_version`: **44**. The base export writes 43; adding the saved-report tables raises it to 44.
+Current `schema_version`: **46**. Every export has the same tables; the saved-report tables are empty when
+the source has no saved reports.
 Version 37 added `transaction_splits.transfer_transaction_id`.
 Version 38 added `budget_analytics.category_status`.
 Version 41 fixed the decimal scale of money, shares and prices; added the
@@ -15,6 +16,13 @@ Version 41 fixed the decimal scale of money, shares and prices; added the
 Version 43 made every table `STRICT` and `transactions.account_id` `NOT NULL`,
 and added `*_numeric` and `*_cents` columns for `fi_transactions.amount` and
 `scheduled_transactions.stored_amount`.
+Version 45 removed the constant `source_format`, `security_price_source` and
+`account_*_source` metadata keys, and the constant `qdb_record_type` column
+from `transactions` and `fi_transactions`. Version 46 made the saved-report
+tables part of every export, so there is one schema version instead of a
+base/with-reports pair (earlier exports without reports wrote one less), and
+removed the undecoded `reports.format_word_04/08/0c`, `reports.record_size` and
+the always-empty `report_components.budget`.
 
 **Reading the file requires SQLite 3.37 or later** (2021-11). Older libraries
 cannot open a database with `STRICT` tables and report a malformed schema.
@@ -97,10 +105,9 @@ are names stored as text, not foreign keys.
 ### `metadata`
 
 Key/value facts about the export (`key` primary key, `value` text).
-Common keys: `schema_version`, `source_format`, `export_date`, `source_as_of`,
+Common keys: `schema_version`, `source_name`, `export_date`, `source_as_of`,
 `transaction_count`, `security_count`, `security_price_count`,
-`budget_count`, `budget_year_count`, `saved_report_count`, and
-`account_*_source` keys naming where account attributes were read from.
+`budget_count`, `budget_year_count`, `saved_report_count`.
 
 - `export_date`: the day the database was written. `extract_date` holds the
   same value under its older name.
@@ -160,7 +167,6 @@ accounts (plus cash-side investment register entries).
 | `transfer_account` | Other account's name if this is a transfer. An opening-balance row names its own account here; it is not a transfer. |
 | `transfer_transaction_id` | → `transactions.id` of the other transfer leg. Set when the legs point at each other, or when this row points at a row in its `transfer_account`. A split parent can carry a parent-level link here, since a split can transfer to several accounts; its transfer lines link through `transaction_splits.transfer_transaction_id` instead. A split parent is never used as a line-link leg. |
 | `cleared` | `R` reconciled, `c` cleared, `NULL` uncleared. |
-| `qdb_record_type` | QDB record type the row was decoded from, e.g. `QDB:0xf7` (register). |
 | `qdb_internal_id`, `qdb_register_ref` | Source identifiers. `qdb_register_ref` is unique when set; a duplicate fails the export. |
 | `transfer_qdb_register_ref` | Raw `GetTransferQid` value (register offset `0x56`). Quicken reuses it on non-transfer rows; use `transfer_transaction_id` instead. |
 
@@ -194,7 +200,7 @@ where possible.
 | `register_transaction_id` | → `transactions.id` that this download was matched to, or `NULL`. |
 | `account_id` | → `accounts.id`. |
 | `transaction_date`, `amount` / `amount_numeric`, `payee`, `fit_id`, `cleared` | As downloaded. |
-| `qdb_record_type`, `qdb_internal_id` (unique), `qdb_register_ref` | Source identifiers (`qdb_record_type` is `QDB:0x13c`). |
+| `qdb_internal_id` (unique), `qdb_register_ref` | Source identifiers. |
 | `link_method` | How the match was made: `FITID/0x086`, `0x096` (register link), or `NULL` (unmatched). |
 
 ### `securities`
@@ -307,13 +313,14 @@ Decoded Quicken saved reports. Mostly useful for reproducing a report's
 settings.
 
 - `reports`: one row per saved report (`name`, `report_type_name`,
-  `component_count`, raw format words).
+  `component_count`).
 - `report_components`: each component's settings: date range, interval,
   organization, rounding, subtotal, sort, transfer and subcategory modes,
   cleared-status filters, filter modes. Each setting has a raw `*_code` and
   a decoded text column.
 - `report_component_setting_words`, `report_filter_header_words`: raw
-  16-bit words by offset, for reverse engineering.
+  16-bit words by offset. Report reproduction rebuilds each component from
+  them; they will go once it reads the decoded columns instead.
 - `report_filter_groups`: per-component filter lists (`semantic_kind` is `account`,
   `category`, or `unknown`).
 - `report_filter_values`: selected entries in each filter group

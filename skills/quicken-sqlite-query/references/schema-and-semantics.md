@@ -28,7 +28,7 @@ Use quoted identifiers and parameterized values for user-supplied text. Avoid se
 Common extract designs include:
 
 - `transactions` with one parent row per transaction and `transaction_splits` containing category/payee/amount detail;
-- the revised native export's register-first `transactions` rows (`qdb_record_type = 'QDB:0xf7'`) with parallel FI/download rows in `fi_transactions` (`qdb_record_type = 'QDB:0x13c'`);
+- the revised native export's register-first `transactions` rows (QDB register records) with parallel FI/download rows in `fi_transactions`;
 - canonical posting tables such as `transaction_lines`;
 - `scheduled_transactions` / `scheduled_transaction_splits` for Quicken's scheduled bills, deposits, and transfers (future instances only; never add them to ledger totals);
 - specialized tables for investments, balances, or reports.
@@ -79,7 +79,7 @@ Before relying on a result, inspect the export metadata:
 SELECT key, value
 FROM metadata
 WHERE key IN (
-  'schema_version', 'source_format', 'source_name', 'source',
+  'schema_version', 'source_name', 'source',
   'export_date', 'extract_date', 'source_as_of',
   'balance_source', 'saved_report_count', 'budget_count',
   'account_count', 'transaction_count', 'fi_transaction_count',
@@ -96,12 +96,12 @@ latest transaction date or the database file timestamp as a substitute.
 `source_as_of` (schema 41+) is the source QDF's modification time: use it to say
 how fresh the data is, and report it as unavailable when absent.
 
-`source_format` and `schema_version` identify the export. A base export is
-schema 43; a native export that includes saved reports is schema 44. Schema 43+
+`schema_version` identifies the export (46; before 46, an export with saved
+reports was one higher than one without). Schema 43+
 tables are `STRICT`; a `malformed database schema` error means the reader's
-SQLite is older than 3.37. Saved
-reports and native account handles appear only when the QDF extraction contains
-them. Do not infer that a missing optional
+SQLite is older than 3.37. From schema 46 the saved-report tables always exist
+(empty without reports). Native account handles appear only when the QDF
+extraction contains them. Do not infer that a missing optional
 table means an empty Quicken feature—report it as unavailable in this export.
 
 For a quick availability check:
@@ -325,7 +325,6 @@ SELECT f.transaction_date AS fi_date,
 FROM fi_transactions AS f
 LEFT JOIN transactions AS t
   ON t.id = f.register_transaction_id
-WHERE f.qdb_record_type = 'QDB:0x13c'
 ORDER BY f.transaction_date, f.id;
 ```
 
@@ -427,10 +426,10 @@ its scope, and state when exact Quicken UI semantics are unavailable.
 
 The revised native export retains parallel representations:
 
-- `transactions.qdb_record_type = 'QDB:0xf7'`: account-register objects with
+- `transactions`: account-register objects with
   displayed payee, memo, category, transfer destination, cleared state, and
   split accessors. This is the primary analysis family.
-- `fi_transactions.qdb_record_type = 'QDB:0x13c'`: canonical FI/download
+- `fi_transactions`: canonical FI/download
   objects with downloaded payee, posted date/amount, FITID, and optional
   register links. This is the download/reconciliation family.
 

@@ -558,9 +558,6 @@ class QdbSavedReport:
 
     qdb_index: int
     qdb_qid: int
-    format_word_04: int
-    format_word_08: int
-    format_word_0c: int
     declared_size: int
     header: bytes
     components: tuple[QdbReportComponent, ...]
@@ -666,9 +663,6 @@ def _parse_report(qdb_index: int, record: bytes, base_size: int) -> QdbSavedRepo
     return QdbSavedReport(
         qdb_index=qdb_index,
         qdb_qid=struct.unpack_from("<I", record, 0)[0],
-        format_word_04=struct.unpack_from("<I", record, 0x04)[0],
-        format_word_08=struct.unpack_from("<I", record, 0x08)[0],
-        format_word_0c=struct.unpack_from("<I", record, 0x0C)[0],
         declared_size=declared_size,
         header=record[:REPORT_HEADER_SIZE],
         components=tuple(components),
@@ -733,11 +727,7 @@ CREATE TABLE reports (
     name TEXT NOT NULL,
     report_type INTEGER,
     report_type_name TEXT,
-    component_count INTEGER NOT NULL,
-    record_size INTEGER NOT NULL,
-    format_word_04 INTEGER NOT NULL,
-    format_word_08 INTEGER NOT NULL,
-    format_word_0c INTEGER NOT NULL
+    component_count INTEGER NOT NULL
 ) STRICT;
 CREATE TABLE report_components (
     id INTEGER PRIMARY KEY,
@@ -762,7 +752,6 @@ CREATE TABLE report_components (
     custom_end_date TEXT,
     interval_code INTEGER NOT NULL,
     interval TEXT,
-    budget TEXT,
     subtotal TEXT,
     sort_by TEXT,
     transfer_mode_code INTEGER NOT NULL,
@@ -844,7 +833,6 @@ SELECT
     component.custom_end_date,
     component.interval_code,
     component.interval,
-    component.budget,
     component.subtotal,
     component.sort_by,
     component.transfer_mode_code,
@@ -956,9 +944,8 @@ def write_qdb_reports_to_sqlite(
             report_cursor = connection.execute(
                 """INSERT INTO reports(
                     qdb_index, qdb_qid, name, report_type, report_type_name,
-                    component_count, record_size,
-                    format_word_04, format_word_08, format_word_0c
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                    component_count
+                ) VALUES (?, ?, ?, ?, ?, ?)""",
                 (
                     report.qdb_index,
                     report.qdb_qid,
@@ -970,10 +957,6 @@ def write_qdb_reports_to_sqlite(
                         else None
                     ),
                     len(report.components),
-                    report.declared_size,
-                    report.format_word_04,
-                    report.format_word_08,
-                    report.format_word_0c,
                 ),
             )
             for component in report.components:
@@ -987,7 +970,7 @@ def write_qdb_reports_to_sqlite(
                         rounding_code, rounding, rounding_checked,
                         date_range_code, date_range,
                         custom_start_date, custom_end_date,
-                        interval_code, interval, budget, subtotal, sort_by,
+                        interval_code, interval, subtotal, sort_by,
                         transfer_mode_code, transfer_mode,
                         subcategory_mode_code, subcategory_mode,
                         status_not_cleared, status_newly_cleared, status_newly_reconciled,
@@ -995,7 +978,7 @@ def write_qdb_reports_to_sqlite(
                         account_filter_mode,
                         category_filter_mode_code, category_filter_mode,
                         tag_filter_mode
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                     (
                         report_cursor.lastrowid,
                         component.index,
@@ -1022,7 +1005,6 @@ def write_qdb_reports_to_sqlite(
                         else None,
                         component.interval_code,
                         component.interval,
-                        component.budget,
                         component.subtotal,
                         component.sort_by,
                         component.transfer_mode_code,
@@ -1094,10 +1076,6 @@ def write_qdb_reports_to_sqlite(
             "INSERT INTO metadata(key, value) VALUES ('saved_report_count', ?) "
             "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
             (str(len(reports)),),
-        )
-        connection.execute(
-            "UPDATE metadata SET value = '44' WHERE key = 'schema_version' "
-            "AND CAST(value AS INTEGER) < 44"
         )
     return len(reports)
 

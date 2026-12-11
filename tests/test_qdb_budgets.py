@@ -87,7 +87,7 @@ def test_write_qdb_budgets_materializes_all_budgets_and_preserves_category_join(
     (tmp_path / "qdb-type-080.bin").write_bytes(struct.pack("<II", 850, 2) + catalog)
 
     destination = tmp_path / "budgets.sqlite"
-    write_transactions(destination, [], source_format="test-qdb")
+    write_transactions(destination, [])
     write_qdb_category_catalog_to_sqlite(tmp_path, destination)
     assert write_qdb_budgets_to_sqlite(tmp_path, destination) == (2, 2, 24)
 
@@ -172,7 +172,7 @@ def test_category_catalog_uses_handles_for_account_exclusion(tmp_path):
     (tmp_path / "qdb-type-080.bin").write_bytes(struct.pack("<II", 850, 2) + catalog)
 
     destination = tmp_path / "categories.sqlite"
-    write_transactions(destination, [], source_format="test-qdb")
+    write_transactions(destination, [])
     assert write_qdb_category_catalog_to_sqlite(tmp_path, destination) == 1
 
     with sqlite3.connect(destination) as connection:
@@ -197,7 +197,7 @@ def test_budget_only_nested_category_gets_parent_and_resolves_in_budget_analytic
     (tmp_path / "qdb-type-080.bin").write_bytes(struct.pack("<II", 850, 3) + bytes(catalog))
 
     destination = tmp_path / "budget-only.sqlite"
-    write_transactions(destination, [], source_format="test-qdb")
+    write_transactions(destination, [])
     # Group sentinel and account rows are excluded; only the child is a category.
     assert write_qdb_category_catalog_to_sqlite(tmp_path, destination) == 1
 
@@ -240,7 +240,7 @@ def test_group_sentinel_budget_lines_resolve_to_parent_category(tmp_path):
     )
 
     destination = tmp_path / "sentinels.sqlite"
-    write_transactions(destination, [], source_format="test-qdb")
+    write_transactions(destination, [])
     assert write_qdb_category_catalog_to_sqlite(tmp_path, destination) == 3
 
     with sqlite3.connect(destination) as connection:
@@ -288,9 +288,7 @@ def test_budget_analytics_category_status_keeps_every_budget_row(tmp_path):
     )
 
     destination = tmp_path / "status.sqlite"
-    write_transactions(
-        destination, [], source_format="test-qdb", accounts=[("Synthetic Bank", "Bank")]
-    )
+    write_transactions(destination, [], accounts=[("Synthetic Bank", "Bank")])
     with sqlite3.connect(destination) as connection:
         connection.execute("UPDATE accounts SET qdb_handle = 24 WHERE name = 'Synthetic Bank'")
     write_qdb_category_catalog_to_sqlite(tmp_path, destination)
@@ -323,13 +321,13 @@ def test_budget_analytics_category_status_keeps_every_budget_row(tmp_path):
 
 def test_budget_analytics_category_status_reaches_existing_exports(tmp_path):
     destination = tmp_path / "existing.sqlite"
-    write_transactions(destination, [], source_format="test-qdb")
+    write_transactions(destination, [])
     with sqlite3.connect(destination) as connection:
         # Simulate a file written before category_status existed.
         connection.execute("DROP VIEW budget_analytics")
         connection.execute("CREATE VIEW budget_analytics AS SELECT 1 AS budget_qid")
 
-    write_transactions(destination, [], source_format="test-qdb")
+    write_transactions(destination, [])
     with sqlite3.connect(destination) as connection:
         columns = [row[1] for row in connection.execute("PRAGMA table_info(budget_analytics)")]
         count = connection.execute("SELECT COUNT(*) FROM budget_analytics").fetchone()[0]

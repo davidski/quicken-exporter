@@ -261,8 +261,7 @@ def export_qhi_to_sqlite(source: str | Path, destination: str | Path) -> dict[st
         connection.executemany(
             "INSERT INTO metadata(key, value) VALUES (?, ?)",
             [
-                ("schema_version", "10"),
-                ("source_format", "qhi-idb"),
+                ("schema_version", "11"),
                 ("source_name", source.name),
                 ("source_size", str(len(data))),
                 ("source_sha256", hashlib.sha256(data).hexdigest()),

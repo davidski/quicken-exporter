@@ -17,7 +17,7 @@ from qdf_tools.sqlite_export import (
 
 
 def _write_linked(destination, rows):
-    write_transactions(destination, rows, source_format="test")
+    write_transactions(destination, rows)
     with sqlite3.connect(destination) as db:
         link_transfers(db)
 
@@ -42,7 +42,6 @@ def test_records_export_with_splits_accounts_and_schema_metadata(tmp_path):
                 ],
             )
         ],
-        source_format="test",
         accounts=[("Checking", "Banking")],
         categories=[QifCategory(name="Food:Groceries"), QifCategory(name="Food:Household")],
     )
@@ -65,7 +64,7 @@ def test_records_export_with_splits_accounts_and_schema_metadata(tmp_path):
             "Weekly shop",
         )
         assert db.execute("SELECT value FROM metadata WHERE key = 'schema_version'").fetchone() == (
-            "43",
+            "46",
         )
         extract_date = db.execute(
             "SELECT value FROM metadata WHERE key = 'extract_date'"
@@ -90,7 +89,6 @@ def test_transactions_are_physically_ordered_by_date_desc(tmp_path):
             QifTransaction(account="Checking", date=dt.date(2024, 1, 3), payee="New"),
             QifTransaction(account="Checking", date=dt.date(2024, 1, 2), payee="Middle"),
         ],
-        source_format="test",
     )
 
     with sqlite3.connect(destination) as db:
@@ -115,7 +113,6 @@ def test_categories_are_physically_ordered_by_name(tmp_path):
                 splits=[QifSplit(category="alpha")],
             )
         ],
-        source_format="test",
         categories=["zebra", "Apple"],
     )
 
@@ -127,7 +124,7 @@ def test_categories_are_physically_ordered_by_name(tmp_path):
 
 def test_banking_transaction_balances_view_is_removed(tmp_path):
     destination = tmp_path / "export.sqlite"
-    write_transactions(destination, [], source_format="test")
+    write_transactions(destination, [])
 
     with sqlite3.connect(destination) as db:
         view = db.execute(
@@ -140,12 +137,12 @@ def test_banking_transaction_balances_view_is_removed(tmp_path):
 
 def test_write_transactions_drops_legacy_address_column(tmp_path):
     destination = tmp_path / "export.sqlite"
-    write_transactions(destination, [], source_format="test")
+    write_transactions(destination, [])
     with sqlite3.connect(destination) as db:
         db.execute("ALTER TABLE transactions ADD COLUMN address TEXT")
         db.execute("UPDATE transactions SET address = 'discard me'")
 
-    write_transactions(destination, [], source_format="test")
+    write_transactions(destination, [])
 
     with sqlite3.connect(destination) as db:
         columns = {row[1] for row in db.execute("PRAGMA table_info(transactions)")}
@@ -154,22 +151,22 @@ def test_write_transactions_drops_legacy_address_column(tmp_path):
 
 def test_write_transactions_removes_legacy_raw_price_date_column(tmp_path):
     destination = tmp_path / "export.sqlite"
-    write_transactions(destination, [], source_format="test")
+    write_transactions(destination, [])
     with sqlite3.connect(destination) as db:
         db.execute("ALTER TABLE security_prices ADD COLUMN qdb_date_word INTEGER")
 
-    write_transactions(destination, [], source_format="test")
+    write_transactions(destination, [])
 
     with sqlite3.connect(destination) as db:
         columns = {row[1] for row in db.execute("PRAGMA table_info(security_prices)")}
         version = db.execute("SELECT value FROM metadata WHERE key = 'schema_version'").fetchone()
     assert "qdb_date_word" not in columns
-    assert version == ("43",)
+    assert version == ("46",)
 
 
 def test_write_transactions_removes_legacy_account_raw_json_column(tmp_path):
     destination = tmp_path / "export.sqlite"
-    write_transactions(destination, [], source_format="test")
+    write_transactions(destination, [])
     with sqlite3.connect(destination) as db:
         db.execute("ALTER TABLE accounts ADD COLUMN raw_json TEXT")
         db.execute(
@@ -177,18 +174,18 @@ def test_write_transactions_removes_legacy_account_raw_json_column(tmp_path):
             ("Legacy", "Banking", "{}"),
         )
 
-    write_transactions(destination, [], source_format="test")
+    write_transactions(destination, [])
 
     with sqlite3.connect(destination) as db:
         columns = {row[1] for row in db.execute("PRAGMA table_info(accounts)")}
         version = db.execute("SELECT value FROM metadata WHERE key = 'schema_version'").fetchone()
     assert "raw_json" not in columns
-    assert version == ("43",)
+    assert version == ("46",)
 
 
 def test_account_transaction_balances_view_is_removed(tmp_path):
     destination = tmp_path / "export.sqlite"
-    write_transactions(destination, [], source_format="test")
+    write_transactions(destination, [])
 
     with sqlite3.connect(destination) as db:
         assert (
@@ -230,7 +227,6 @@ def test_banking_account_balance_intervals_accept_as_of_date_and_account_id(tmp_
                 amount=Decimal("999.00"),
             ),
         ],
-        source_format="test",
     )
 
     query = """
@@ -279,7 +275,6 @@ def test_category_and_tag_are_stored_in_separate_columns(tmp_path):
                 ],
             )
         ],
-        source_format="test",
     )
 
     with sqlite3.connect(destination) as db:
@@ -302,7 +297,6 @@ def test_categories_link_by_id_with_parent_hierarchy(tmp_path):
                 splits=[QifSplit(category="Auto"), QifSplit(category="[Savings]")],
             )
         ],
-        source_format="test",
     )
 
     with sqlite3.connect(destination) as db:
@@ -527,7 +521,6 @@ def test_unexpected_cleared_value_is_rejected(tmp_path):
         write_transactions(
             destination,
             [QifTransaction(account="Checking", date=dt.date(2024, 1, 1), cleared="?")],
-            source_format="test",
         )
     except sqlite3.IntegrityError as error:
         assert "CHECK constraint failed" in str(error)
@@ -540,7 +533,7 @@ def test_old_unconstrained_tables_are_recreated_with_checks(tmp_path):
     with sqlite3.connect(destination) as db:
         db.execute("CREATE TABLE fi_transactions (id INTEGER PRIMARY KEY, link_method TEXT)")
 
-    write_transactions(destination, [], source_format="test")
+    write_transactions(destination, [])
 
     with sqlite3.connect(destination) as db:
         sql = db.execute("SELECT sql FROM sqlite_master WHERE name = 'fi_transactions'").fetchone()[
@@ -562,7 +555,6 @@ def test_deleting_an_account_cascades_to_its_rows(tmp_path):
             ),
             QifTransaction(account="Checking", date=dt.date(2024, 1, 1)),
         ],
-        source_format="test",
     )
 
     with sqlite3.connect(destination) as db:
@@ -588,7 +580,6 @@ def test_money_and_quantities_have_fixed_scale(tmp_path):
                 splits=[QifSplit(category="Food", amount=Decimal(42))],
             )
         ],
-        source_format="test",
     )
 
     with sqlite3.connect(destination) as db:
@@ -614,13 +605,10 @@ def test_non_finite_values_are_rejected(formatter, value):
 
 def test_fi_and_stored_amounts_have_numeric_and_cents_columns(tmp_path):
     destination = tmp_path / "export.sqlite"
-    write_transactions(destination, [], source_format="test")
+    write_transactions(destination, [])
 
     with sqlite3.connect(destination) as db:
-        db.execute(
-            "INSERT INTO fi_transactions(amount, qdb_record_type, qdb_internal_id) "
-            "VALUES ('-42.10', 'test', 1)"
-        )
+        db.execute("INSERT INTO fi_transactions(amount, qdb_internal_id) VALUES ('-42.10', 1)")
         db.execute("INSERT INTO scheduled_transactions(qdb_qid, stored_amount) VALUES (1, '0.29')")
         assert db.execute(
             "SELECT amount_numeric, amount_cents FROM fi_transactions"
@@ -635,7 +623,7 @@ def test_fi_and_stored_amounts_have_numeric_and_cents_columns(tmp_path):
 
 def test_old_cleared_check_is_rebuilt(tmp_path):
     destination = tmp_path / "export.sqlite"
-    write_transactions(destination, [], source_format="test")
+    write_transactions(destination, [])
     with sqlite3.connect(destination) as db:
         db.execute("PRAGMA writable_schema = ON")
         db.execute(
@@ -647,7 +635,7 @@ def test_old_cleared_check_is_rebuilt(tmp_path):
     with sqlite3.connect(destination) as db:
         db.execute("ALTER TABLE investment_transactions ADD COLUMN register_ref INTEGER")
 
-    write_transactions(destination, [], source_format="test")
+    write_transactions(destination, [])
 
     with sqlite3.connect(destination) as db:
         for table in ("transactions", "fi_transactions"):
@@ -658,16 +646,14 @@ def test_old_cleared_check_is_rebuilt(tmp_path):
 
 def test_transaction_without_an_account_is_rejected(tmp_path):
     with pytest.raises(sqlite3.IntegrityError, match="transactions.account_id"):
-        write_transactions(
-            tmp_path / "export.sqlite", [QifTransaction(account=None)], source_format="test"
-        )
+        write_transactions(tmp_path / "export.sqlite", [QifTransaction(account=None)])
 
 
 def test_duplicate_register_ref_fails_the_export(tmp_path):
     rows = [_register_row("Checking", 1, None, "1", "Food") for _ in range(2)]
 
     with pytest.raises(sqlite3.IntegrityError, match="qdb_register_ref"):
-        write_transactions(tmp_path / "export.sqlite", rows, source_format="test")
+        write_transactions(tmp_path / "export.sqlite", rows)
 
 
 def test_non_strict_export_is_rebuilt_as_strict(tmp_path):
@@ -675,9 +661,7 @@ def test_non_strict_export_is_rebuilt_as_strict(tmp_path):
     with sqlite3.connect(destination) as db:
         db.executescript((SCHEMA + REPORT_SCHEMA).replace(") STRICT;", ");"))
 
-    write_transactions(
-        destination, [_register_row("Checking", 1, None, "1", "Food")], source_format="test"
-    )
+    write_transactions(destination, [_register_row("Checking", 1, None, "1", "Food")])
 
     with sqlite3.connect(destination) as db:
         tables = db.execute("SELECT name, strict FROM pragma_table_list WHERE type = 'table'")
@@ -690,4 +674,31 @@ def test_non_strict_export_is_rebuilt_as_strict(tmp_path):
         assert db.execute("SELECT amount_cents, amount_numeric FROM transactions").fetchone() == (
             100,
             1.0,
+        )
+
+
+def test_rewrite_drops_qdb_record_type(tmp_path):
+    destination = tmp_path / "export.sqlite"
+    write_transactions(destination, [])
+    with sqlite3.connect(destination) as db:
+        for table in ("transactions", "fi_transactions"):
+            db.execute(f"ALTER TABLE {table} ADD COLUMN qdb_record_type TEXT NOT NULL DEFAULT 'x'")
+
+    write_transactions(destination, [])
+
+    with sqlite3.connect(destination) as db:
+        for table in ("transactions", "fi_transactions"):
+            columns = {row[1] for row in db.execute(f"PRAGMA table_info({table})")}
+            assert "qdb_record_type" not in columns
+
+
+def test_export_without_reports_has_empty_report_tables(tmp_path):
+    destination = tmp_path / "export.sqlite"
+    write_transactions(destination, [])
+
+    with sqlite3.connect(destination) as db:
+        assert db.execute("SELECT COUNT(*) FROM reports").fetchone() == (0,)
+        assert db.execute("SELECT COUNT(*) FROM report_readable").fetchone() == (0,)
+        assert db.execute("SELECT value FROM metadata WHERE key = 'schema_version'").fetchone() == (
+            "46",
         )

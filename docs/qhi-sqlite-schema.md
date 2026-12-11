@@ -6,8 +6,9 @@ What the Quicken Home Inventory export contains. It is built from a
 update this page when it changes. This is a separate database from the
 financial export ([sqlite-schema.md](sqlite-schema.md)).
 
-Current `schema_version`: **10** (version 10 made every table `STRICT`, so
-reading the file requires SQLite 3.37 or later). Version 9 was checked against a
+Current `schema_version`: **11** (version 10 made every table `STRICT`, so
+reading the file requires SQLite 3.37 or later; version 11 removed the
+`source_format` metadata key). Version 9 was checked against a
 real export on 2026-10-26.
 
 ## Conventions
@@ -36,8 +37,7 @@ does not decode which category an item belongs to.
 
 ### `metadata`
 
-Key/value facts. Keys: `schema_version`, `source_format` (`qhi-idb`),
-`source_name`, `source_size`, `source_sha256` (hash of the source IDB), and
+Key/value facts. Keys: `schema_version`, `source_name`, `source_size`, `source_sha256` (hash of the source IDB), and
 counts: `record_count`, `room_count`, `category_count`, `item_count`,
 `item_valuation_count`.
 

@@ -114,8 +114,8 @@ def test_write_qdb_reports_to_existing_sqlite(tmp_path):
 
     with sqlite3.connect(destination) as connection:
         assert connection.execute(
-            "SELECT name, report_type, report_type_name, record_size FROM reports"
-        ).fetchone() == ("CARVINGREPORT", 13, "Cash Flow (graph)", 747)
+            "SELECT name, report_type, report_type_name FROM reports"
+        ).fetchone() == ("CARVINGREPORT", 13, "Cash Flow (graph)")
         assert connection.execute(
             """SELECT entity_ref, entity_name
                FROM report_filter_values AS value
@@ -129,7 +129,7 @@ def test_write_qdb_reports_to_existing_sqlite(tmp_path):
         ).fetchone() == ("1",)
         assert connection.execute(
             "SELECT value FROM metadata WHERE key = 'schema_version'"
-        ).fetchone() == ("44",)
+        ).fetchone() == ("2",)  # the report writer never changes the version
         for table in ("reports", "report_components", "report_filter_groups"):
             columns = {row[1] for row in connection.execute(f"PRAGMA table_info({table})")}
             assert not any("raw" in column for column in columns)
