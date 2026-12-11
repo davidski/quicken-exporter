@@ -4,11 +4,15 @@ Installs a released QdfExport bundle, keeping the previous one for rollback.
 
 .EXAMPLE
 .\Install-QdfRelease.ps1 -Version v0.1.0
+
+.EXAMPLE
+.\Install-QdfRelease.ps1 -Version dev
+Installs the latest build of main. VERSION records it as dev-<commit>.
 #>
 [CmdletBinding()]
 param(
     [Parameter(Mandatory = $true)]
-    [ValidatePattern('^v\d+\.\d+\.\d+$')]
+    [ValidatePattern('^(v\d+\.\d+\.\d+|dev)$')]
     [string]$Version,
 
     [string]$BundleRoot = 'C:\scripts\qdf-export-bundle',
@@ -46,13 +50,18 @@ try {
     if ((Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash -ne $expected) {
         throw "SHA-256 mismatch for $Version; nothing was changed."
     }
+    $installed = $Version
+    if ($Version -eq 'dev') {
+        $web.DownloadFile("$BaseUrl/dev/qdf-export-bundle.commit", "$zip.commit")
+        $installed = 'dev-' + (Get-Content -LiteralPath "$zip.commit" -Raw).Trim().Substring(0, 7)
+    }
 
     Expand-Archive -LiteralPath $zip -DestinationPath $staging
     $new = Join-Path $staging 'QdfExport'
     if (-not (Test-Path -LiteralPath (Join-Path $new 'QdfExport.psd1'))) {
         throw 'The archive does not contain a QdfExport module; nothing was changed.'
     }
-    Set-Content -LiteralPath (Join-Path $new 'VERSION') -Value $Version -Encoding Ascii
+    Set-Content -LiteralPath (Join-Path $new 'VERSION') -Value $installed -Encoding Ascii
 
     Assert-ExportIdle
     $backup = $null
@@ -60,7 +69,7 @@ try {
         $old = 'unknown'
         $versionFile = Join-Path $current 'VERSION'
         if (Test-Path -LiteralPath $versionFile) { $old = (Get-Content -LiteralPath $versionFile -Raw).Trim() }
-        $name = 'rollback-qdf-export-{0}-{1:yyyyMMdd-HHmmss}' -f $old, (Get-Date)
+        $name = 'rollback-qdf-export-{0}-{1:yyyyMMdd-HHmmss-fff}' -f $old, (Get-Date)
         $backup = Join-Path (Split-Path -Parent $BundleRoot) $name
         New-Item -ItemType Directory -Path $backup | Out-Null
         # Directory.Move is a same-volume rename: it moves everything or nothing.
@@ -74,7 +83,7 @@ try {
         throw
     }
     Copy-Item -LiteralPath (Join-Path $staging 'README.txt') -Destination $BundleRoot -Force
-    Write-Output "Installed $Version to $current"
+    Write-Output "Installed $installed to $current"
     if ($backup) { Write-Output "Previous bundle: $backup" }
 }
 finally {

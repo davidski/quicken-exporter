@@ -96,3 +96,48 @@ jobs:
           Set-Content -LiteralPath "$zip.sha256" -Value "$hash  qdf-export-bundle.zip" -Encoding Ascii
           gh release upload $env:TAG $zip "$zip.sha256" --clobber
           exit $LASTEXITCODE
+
+  # Every push to main refreshes the rolling `dev` prerelease, so a host can run
+  # unreleased code with Install-QdfRelease.ps1 -Version dev.
+  dev-bundle:
+    runs-on: windows-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Build and publish the dev bundle
+        shell: powershell
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ github.sha }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $zip = '.\output\qdf-export-bundle.zip'
+          .\scripts\windows\Package-QdfExport.ps1 -OutputPath $zip
+          $hash = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant()
+          Set-Content -LiteralPath "$zip.sha256" -Value "$hash  qdf-export-bundle.zip" -Encoding Ascii
+          Set-Content -LiteralPath '.\output\qdf-export-bundle.commit' -Value $env:SHA -Encoding Ascii
+
+          $refs = gh api "repos/$env:GITHUB_REPOSITORY/git/matching-refs/tags/dev" --jq '.[].ref'
+          if ($refs -contains 'refs/tags/dev') {
+              gh api -X PATCH "repos/$env:GITHUB_REPOSITORY/git/refs/tags/dev" -f sha=$env:SHA -F force=true --silent
+          } else {
+              gh api -X POST "repos/$env:GITHUB_REPOSITORY/git/refs" -f ref=refs/tags/dev -f sha=$env:SHA --silent
+          }
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+
+          $short = $env:SHA.Substring(0, 7)
+          $releases = gh release list --limit 100 --json tagName --jq '.[].tagName'
+          if ($releases -notcontains 'dev') {
+              gh release create dev --prerelease --latest=false --title "dev ($short)" `
+                  --notes 'Rolling build of main. Install with Install-QdfRelease.ps1 -Version dev.'
+          } else {
+              gh release edit dev --prerelease --latest=false --title "dev ($short)"
+          }
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          gh release upload dev $zip "$zip.sha256" '.\output\qdf-export-bundle.commit' --clobber
+          exit $LASTEXITCODE
