@@ -973,6 +973,26 @@ def test_parse_qdb_financial_extract_uses_native_register_splits(tmp_path):
         ("[Checking (Bank)]", Decimal("0")),
     ]
 
+    # The transfer line's leg sits in its account and points back at the split parent,
+    # which carries the register ref its split lines are keyed on.
+    transaction.raw["qdb_register_ref"] = 142662
+    leg = QifTransaction(
+        account="Checking (Bank)",
+        date=transaction.date,
+        amount=Decimal("0"),
+        category="[Pat]",
+        raw={"qdb_register_ref": 900001, "qdb_transfer_register_ref": 142662},
+    )
+    destination = tmp_path / "export.sqlite"
+    write_transactions(destination, [transaction, leg], source_format="test-native")
+    with sqlite3.connect(destination) as db:
+        line_links = db.execute(
+            "SELECT s.line_number, leg.qdb_register_ref, leg.transfer_transaction_id = s.transaction_id "
+            "FROM transaction_splits s JOIN transactions p ON p.id = s.transaction_id "
+            "LEFT JOIN transactions leg ON leg.id = s.transfer_transaction_id ORDER BY 1"
+        ).fetchall()
+    assert line_links == [(1, None, None), (2, None, None), (3, 900001, 1)]
+
 
 def test_parse_qdb_financial_extract_uses_fitid_register_category_and_transfer(tmp_path):
     records = []

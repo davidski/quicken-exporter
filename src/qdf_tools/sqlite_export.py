@@ -189,6 +189,7 @@ CREATE TABLE IF NOT EXISTS transaction_splits (
     tag TEXT,
     amount TEXT,
     amount_numeric REAL GENERATED ALWAYS AS (CAST(amount AS REAL)) VIRTUAL,
+    transfer_transaction_id INTEGER REFERENCES transactions(id) ON DELETE SET NULL,
     UNIQUE(transaction_id, line_number)
 );
 CREATE TABLE IF NOT EXISTS scheduled_transactions (
@@ -762,6 +763,17 @@ def write_transactions(
             connection.execute("ALTER TABLE transaction_splits DROP COLUMN raw_json")
         if "tag" not in split_columns:
             connection.execute("ALTER TABLE transaction_splits ADD COLUMN tag TEXT")
+        if "transfer_transaction_id" not in split_columns:
+            connection.execute(
+                "ALTER TABLE transaction_splits ADD COLUMN transfer_transaction_id INTEGER "
+                "REFERENCES transactions(id) ON DELETE SET NULL"
+            )
+        # Created here, not in SCHEMA: executescript(SCHEMA) runs before this block,
+        # so on an older file the column does not exist yet when SCHEMA runs.
+        connection.execute(
+            "CREATE INDEX IF NOT EXISTS ix_splits_transfer "
+            "ON transaction_splits(transfer_transaction_id)"
+        )
         if "downloaded_payee" not in transaction_columns:
             connection.execute("ALTER TABLE transactions ADD COLUMN downloaded_payee TEXT")
         if "payee_source" not in transaction_columns:
@@ -830,7 +842,7 @@ def write_transactions(
         connection.executemany(
             "INSERT INTO metadata(key, value) VALUES (?, ?)",
             [
-                ("schema_version", "36"),
+                ("schema_version", "37"),
                 ("source_format", source_format),
                 ("extract_date", extract_date),
             ]
@@ -962,6 +974,26 @@ def write_transactions(
             "OR other.account_id = "
             "(SELECT id FROM accounts WHERE name = transactions.transfer_account))) "
             "WHERE transfer_qdb_register_ref IS NOT NULL"
+        )
+        # A split line links to its leg only when the pair is unique in both
+        # directions: the line has one candidate leg and the leg has one candidate
+        # line. Lines with no unique pair (duplicates, sums) stay NULL.
+        # ponytail: sum-of-lines legs keep only the parent link; add many-to-one
+        # pairing when a real case needs per-line attribution.
+        connection.execute(
+            "WITH pairs AS ("
+            "SELECT s.id AS line_id, leg.id AS leg_id "
+            "FROM transaction_splits AS s "
+            "JOIN transactions AS leg ON leg.transfer_transaction_id = s.transaction_id "
+            "JOIN accounts AS a ON a.id = leg.account_id AND a.name = s.transfer_account "
+            "WHERE ABS(leg.amount_numeric + s.amount_numeric) < 0.005), "
+            "unique_pairs AS ("
+            "SELECT line_id, leg_id FROM pairs "
+            "WHERE line_id IN (SELECT line_id FROM pairs GROUP BY line_id HAVING COUNT(*) = 1) "
+            "AND leg_id IN (SELECT leg_id FROM pairs GROUP BY leg_id HAVING COUNT(*) = 1)) "
+            "UPDATE transaction_splits SET transfer_transaction_id = ("
+            "SELECT leg_id FROM unique_pairs WHERE unique_pairs.line_id = transaction_splits.id) "
+            "WHERE id IN (SELECT line_id FROM unique_pairs)"
         )
         connection.execute(
             "INSERT INTO metadata(key, value) VALUES (?, ?)", ("transaction_count", str(count))

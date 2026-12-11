@@ -1096,8 +1096,8 @@ def write_qdb_reports_to_sqlite(
             (str(len(reports)),),
         )
         connection.execute(
-            "UPDATE metadata SET value = '38' WHERE key = 'schema_version' "
-            "AND CAST(value AS INTEGER) < 38"
+            "UPDATE metadata SET value = '39' WHERE key = 'schema_version' "
+            "AND CAST(value AS INTEGER) < 39"
         )
     return len(reports)
 

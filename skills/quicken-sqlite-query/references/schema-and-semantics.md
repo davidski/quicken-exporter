@@ -162,6 +162,11 @@ Check the columns before using them; older extracts lack them.
   A split-parent leg stays `NULL` because one split can transfer to several
   accounts. `transfer_qdb_register_ref` is raw Quicken data reused on
   non-transfer rows; do not join on it.
+- `transaction_splits.transfer_transaction_id` (schema 37+) → the leg for a
+  transfer line inside a split. It is set only for a unique account-and-opposite-amount
+  pair in both directions; `NULL` otherwise, so do not read `NULL` as "no leg".
+  Use it to find the leg for one line: `SELECT * FROM transaction_splits WHERE
+  transfer_transaction_id = :leg_id`.
 - `[Own account]` in `transfer_account` marks an opening balance, not a
   transfer.
 

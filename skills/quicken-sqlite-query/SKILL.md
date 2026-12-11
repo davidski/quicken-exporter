@@ -42,7 +42,9 @@ description: Query user-selected SQLite databases containing Quicken extracts fo
    calling a category missing. When present (schema 33+), join categories
    through `category_id` and roll up through `categories.parent_id`/`depth`
    rather than matching name prefixes; when present (schema 35+), use
-   `transfer_transaction_id` to identify and pair transfer legs. Fall back to
+   `transfer_transaction_id` to identify and pair transfer legs; for a transfer
+   line inside a split, use `transaction_splits.transfer_transaction_id` (schema
+   37+), which is `NULL` when the pairing is ambiguous. Fall back to
    the text columns only on older extracts, and say so.
 7. **Use effective balances.** For an as-of date, bind `:account_name` and
    ISO `:as_of_date`, validate the date, and apply both interval boundaries.
