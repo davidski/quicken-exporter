@@ -275,7 +275,7 @@ FROM transactions
 LEFT JOIN accounts ON accounts.id = transactions.account_id
 WHERE transactions.transfer_account IS NOT NULL
     AND transactions.transfer_transaction_id IS NULL
-    -- [Own account] is Quicken's opening-balance marker, not a transfer.
+    -- An opening-balance row names its own account; it is not a transfer.
     AND transactions.transfer_account IS NOT accounts.name;
 CREATE VIEW banking_account_balance_intervals AS
 SELECT

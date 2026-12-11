@@ -147,7 +147,7 @@ accounts (plus cash-side investment register entries).
 | `commission` / `commission_numeric` | Commission or fee on an investment trade (`Bought`, `Sold`, `BoughtX`, `SoldX`), from register offset `0xAB`; `NULL` when zero or not a trade. A sale of shares to pay a fee carries the whole gross amount here. |
 | `category`, `tag` | Category/tag name. A split parent has category `--Split--` and its lines in `transaction_splits` sum to its amount. |
 | `category_id` | → `categories.id`; `NULL` for transfers, splits, and uncategorized rows. |
-| `transfer_account` | Other account's name if this is a transfer. `[Own account]` on an opening-balance row is not a transfer. |
+| `transfer_account` | Other account's name if this is a transfer. An opening-balance row names its own account here; it is not a transfer. |
 | `transfer_transaction_id` | → `transactions.id` of the other transfer leg. Set when the legs point at each other, or when this row points at a row in its `transfer_account`. A split parent can carry a parent-level link here, since a split can transfer to several accounts; its transfer lines link through `transaction_splits.transfer_transaction_id` instead. A split parent is never used as a line-link leg. |
 | `cleared` | `R` reconciled, `c` cleared, `NULL` uncleared. |
 | `qdb_record_type` | QDB record type the row was decoded from, e.g. `QDB:0xf7` (register). |
@@ -221,8 +221,11 @@ Investment register actions.
 
 ### `banking_account_balance_periods`
 
-Daily balance history for non-investment accounts. `account_id`,
-`balance_date`, `next_balance_date`, `balance_cents` (integer cents).
+Daily balance history for `Bank`, `Banking`, and `Cash` accounts only.
+`account_id`, `balance_date`, `next_balance_date`, `balance_cents` (integer
+cents). Credit card, loan, asset, house, and vehicle accounts have no stored
+series; compute their balances from `transactions` (see "Example queries").
+Periods include future-dated rows, so as-of queries must cut at the date.
 
 ### `investment_account_balance_periods`
 

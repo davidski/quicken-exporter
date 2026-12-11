@@ -151,6 +151,44 @@ valid and use a transaction-derived fallback otherwise. The canonical
 financial `0x13c` rows are in `fi_transactions`; they must not be added to a
 register-backed balance when they represent the same ledger entries.
 
+### Other non-investment accounts
+
+`banking_account_balance_periods` covers only `Bank`, `Banking`, and `Cash`.
+For credit card, loan, asset, house, and vehicle accounts, sum `transactions`
+up to the date. Opening balances are ordinary rows, so they are included.
+Split parents carry the full amount, so do not add their split lines.
+
+- Sign is the register's: money owed (cards, loans) is negative, assets are
+  positive. Summing all accounts gives net worth directly; negate only for
+  display of "amount owed".
+- Some accounts have no opening-balance row (e.g. assets entered by later
+  revaluation, loans set up mid-life). Their computed balance is right today
+  but can be wrong for early dates; say so when reporting history.
+
+```sql
+-- Balance of one account as of a date
+SELECT SUM(t.amount_cents) / 100.0 AS balance
+FROM transactions AS t
+JOIN accounts AS a ON a.id = t.account_id
+WHERE a.name = :account_name
+  AND t.transaction_date <= date(:as_of_date);
+
+-- Net worth as of a date: register sums for non-investment accounts plus
+-- investment total_value from its balance periods.
+SELECT SUM(cents) / 100.0 AS net_worth FROM (
+  SELECT SUM(t.amount_cents) AS cents
+  FROM transactions AS t
+  JOIN accounts AS a ON a.id = t.account_id
+  WHERE a.account_type <> 'Investing'
+    AND t.transaction_date <= date(:as_of_date)
+  UNION ALL
+  SELECT SUM(p.total_value_cents)
+  FROM investment_account_balance_periods AS p
+  WHERE (p.balance_date IS NULL OR p.balance_date <= date(:as_of_date))
+    AND (p.next_balance_date IS NULL OR date(:as_of_date) < p.next_balance_date)
+);
+```
+
 ## Tags
 
 `tags` is the catalog (`name`, `qdb_handle`). `transactions.tag` and
@@ -177,8 +215,8 @@ Check the columns before using them; older extracts lack them.
   pair in both directions; `NULL` otherwise, so do not read `NULL` as "no leg".
   Use it to find the leg for one line: `SELECT * FROM transaction_splits WHERE
   transfer_transaction_id = :leg_id`.
-- `[Own account]` in `transfer_account` marks an opening balance, not a
-  transfer.
+- A `transfer_account` equal to the row's own account name marks an opening
+  balance, not a transfer.
 
 Roll spending up to top-level categories:
 
