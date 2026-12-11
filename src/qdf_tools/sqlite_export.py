@@ -8,7 +8,7 @@ from collections.abc import Iterable
 from decimal import Decimal
 from pathlib import Path
 
-from .qif import QifCategory, QifTransaction, parse_qif_data
+from .qif import QifCategory, QifTransaction
 
 SCHEMA = """
 PRAGMA foreign_keys = ON;
@@ -598,7 +598,7 @@ def write_transactions(
     destination: str | Path,
     transactions: Iterable[QifTransaction],
     *,
-    source_format: str = "qif",
+    source_format: str,
     source_name: str | None = None,
     accounts: Iterable[tuple[str, str | None]] = (),
     categories: Iterable[QifCategory | str] = (),
@@ -1009,28 +1009,3 @@ def write_transactions(
         )
         connection.execute(BALANCE_PERIODS_SQL)
     return count
-
-
-def export_qif_to_sqlite(
-    source: str | Path,
-    destination: str | Path,
-    *,
-    start_date: dt.date | None = None,
-    end_date: dt.date | None = None,
-) -> int:
-    """Filter QIF transactions and write them with catalogs to SQLite."""
-    data = parse_qif_data(source)
-    transactions = [
-        transaction
-        for transaction in data.transactions
-        if transaction.date is not None
-        and (start_date is None or transaction.date >= start_date)
-        and (end_date is None or transaction.date <= end_date)
-    ]
-    return write_transactions(
-        destination,
-        transactions,
-        source_name=Path(source).name,
-        accounts=((account.name, account.account_type) for account in data.accounts),
-        categories=data.categories,
-    )

@@ -67,8 +67,8 @@ For budgets, identify the budget, period grain, category/account dimension, and 
 
 ## Export-specific provenance
 
-The supported portable inputs are a QIF export or a complete extracted QDF
-directory materialized to SQLite. A standalone transaction-only binary is not
+The supported input is a complete extracted QDF directory (produced on Windows)
+materialized to SQLite. A standalone transaction-only binary is not
 enough to establish the account, balance, budget, or report context needed by
 this skill. The Quicken Home Inventory (QHI) data family is separate from the
 financial SQLite schema and should not be treated as financial transactions.
@@ -93,12 +93,10 @@ SQLite database was materialized. Validate it with `date(value) IS NOT NULL`
 and report it as unavailable when the key is absent or invalid. Do not use the
 latest transaction date or the database file timestamp as a substitute.
 
-The project can materialize portable QIF data or a native Windows QDF
-extraction. `source_format` and `schema_version` identify which path produced
-the database. A base export is schema 38; a native export that includes saved
-reports is schema 40. A native QDF export may contain saved reports and native
-account handles; a QIF
-materialization may not. Do not infer that a missing optional
+`source_format` and `schema_version` identify the export. A base export is
+schema 38; a native export that includes saved reports is schema 40. Saved
+reports and native account handles appear only when the QDF extraction contains
+them. Do not infer that a missing optional
 table means an empty Quicken feature—report it as unavailable in this export.
 
 For a quick availability check:
@@ -153,14 +151,9 @@ register-backed balance when they represent the same ledger entries.
 ## Tags
 
 `tags` is the catalog (`name`, `qdb_handle`). `transactions.tag` and
-`transaction_splits.tag` are tag names stored as text, not foreign keys; native
-exports fill them by resolving the tag handle through the catalog, so join by
-name. QIF materializations split `Category/Tag` only on the transaction line, into
-`transactions.category` and `transactions.tag`. QIF split lines are not split: the
-tag stays in `transaction_splits.category` as `Category/Tag` text, and
-`transaction_splits.tag` is NULL. Native exports fill `transaction_splits.tag`
-from the catalog. For tag totals, apply SKILL.md rule 6 (split rows; exclude the
-`--Split--` parent).
+`transaction_splits.tag` are tag names stored as text, not foreign keys; they are
+filled by resolving the tag handle through the catalog, so join by name. For tag
+totals, apply SKILL.md rule 6 (split rows; exclude the `--Split--` parent).
 
 ## Category hierarchy and transfer pairing
 

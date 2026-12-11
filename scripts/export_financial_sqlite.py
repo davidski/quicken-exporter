@@ -7,8 +7,8 @@
 
 This script runs on macOS, Linux, and Windows.  Direct protected-QDF extraction
 is intentionally not implemented here: the current extraction boundary is
-Quicken's 32-bit Windows qdb.dll.  On macOS, provide either a Quicken QIF
-export or the complete extraction directory produced by the Windows helper.
+Quicken's 32-bit Windows qdb.dll.  On macOS, provide the complete extraction
+directory produced by the Windows helper.
 """
 
 # Purpose:
@@ -20,6 +20,12 @@ import argparse
 import datetime as dt
 import sys
 from pathlib import Path
+
+QIF_REMOVED_MESSAGE = (
+    "QIF import has been removed; only native QDF extractions are supported. "
+    "Run Export-QdfFinancial.ps1 on Windows and provide its complete extraction "
+    "directory instead of a .qif file"
+)
 
 
 def _load_project() -> None:
@@ -37,18 +43,18 @@ def _format_for(source: Path, requested: str) -> str:
     suffix = source.suffix.lower()
     if suffix in {".qdf", ".backup"} or source.name.lower().endswith(".qdf-backup"):
         return "qdf"
-    return "qif"
+    return "unknown"
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("source", type=Path, help="QIF or complete Windows extraction directory")
+    parser.add_argument("source", type=Path, help="complete Windows extraction directory")
     parser.add_argument("output", type=Path, help="destination SQLite database")
     parser.add_argument(
         "--format",
-        choices=("auto", "qif", "qdb", "qdf"),
+        choices=("auto", "qdb", "qdf"),
         default="auto",
-        help="source format (default: infer from the filename)",
+        help="source format (default: infer from the source)",
     )
     parser.add_argument("--start-date", type=dt.date.fromisoformat)
     parser.add_argument("--end-date", type=dt.date.fromisoformat)
@@ -66,10 +72,12 @@ def main() -> int:
     if qdf_path is not None and not qdf_path.is_file():
         parser.error(f"QDF path does not exist: {qdf_path}")
 
+    if source.is_file() and source.suffix.lower() == ".qif":
+        parser.error(QIF_REMOVED_MESSAGE)
     if source.is_file() and source.suffix.lower() == ".bin":
         parser.error(
-            "standalone .bin imports are not supported; provide a QIF or a "
-            "complete Windows extraction directory"
+            "standalone .bin imports are not supported; provide a complete "
+            "Windows extraction directory"
         )
 
     source_format = _format_for(source, args.format)
@@ -77,50 +85,40 @@ def main() -> int:
         parser.error(
             "direct QDF extraction is Windows-only in this project; run "
             "Export-QdfFinancial.ps1 on Windows and provide its complete "
-            "extraction directory, or export a QIF from Quicken"
+            "extraction directory"
         )
-    if qdf_path is not None and source_format != "qdb":
-        parser.error("--qdf-path is only valid with --format qdb")
-
-    if source_format == "qdb":
-        if not source.is_dir():
-            parser.error(
-                "QDB materialization requires a complete Windows extraction "
-                "directory, not a standalone file"
-            )
-        required = (
-            "qdb-type-13c.bin",
-            "qdb-type-080.bin",
-            "qdb-type-134.bin",
-            "qdb-account-map-134.bin",
-            "qdb-string-map.tsv",
-            "qdb-type-144.bin",
-            "qdb-type-14b-full.bin",
+    if source_format != "qdb":
+        parser.error(
+            f"unrecognized source: {source}; expected a complete Windows extraction directory"
         )
-        missing = [name for name in required if not (source / name).is_file()]
-        if missing:
-            parser.error("incomplete QDB extraction directory; missing: " + ", ".join(missing))
+    if not source.is_dir():
+        parser.error(
+            "QDB materialization requires a complete Windows extraction "
+            "directory, not a standalone file"
+        )
+    required = (
+        "qdb-type-13c.bin",
+        "qdb-type-080.bin",
+        "qdb-type-134.bin",
+        "qdb-account-map-134.bin",
+        "qdb-string-map.tsv",
+        "qdb-type-144.bin",
+        "qdb-type-14b-full.bin",
+    )
+    missing = [name for name in required if not (source / name).is_file()]
+    if missing:
+        parser.error("incomplete QDB extraction directory; missing: " + ", ".join(missing))
 
     _load_project()
-    if source_format == "qif":
-        from qdf_tools.sqlite_export import export_qif_to_sqlite
+    from qdf_tools.qdb_financial import export_qdb_financial_to_sqlite
 
-        count = export_qif_to_sqlite(
-            source,
-            output,
-            start_date=args.start_date,
-            end_date=args.end_date,
-        )
-    else:
-        from qdf_tools.qdb_financial import export_qdb_financial_to_sqlite
-
-        count = export_qdb_financial_to_sqlite(
-            source,
-            output,
-            start_date=args.start_date,
-            end_date=args.end_date,
-            qdf_path=qdf_path,
-        )
+    count = export_qdb_financial_to_sqlite(
+        source,
+        output,
+        start_date=args.start_date,
+        end_date=args.end_date,
+        qdf_path=qdf_path,
+    )
     print(f"SQLite export: {count:,} transactions written to {output}")
     return 0
 

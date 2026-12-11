@@ -23,8 +23,8 @@ description: Query user-selected SQLite databases containing Quicken extracts fo
    `sqlite_master`, relevant schemas, and `metadata`. Record the SQLite/schema
    version, source format/name, valid `extract_date`, row counts, optional
    tables, budget/report counts, FI/register links, and balance provenance.
-   `extract_date` is materialization date, not data-coverage end date. Distinguish
-   QIF materialization from native QDF extraction and report unavailable fields.
+   `extract_date` is materialization date, not data-coverage end date. Report
+   unavailable fields.
 4. **Use the right ledger.** Use `transactions` as the register-first surface
    for ordinary analysis and `transactions.payee` for displayed payees. Use
    `fi_transactions` only for download-specific data or explicit reconciliation

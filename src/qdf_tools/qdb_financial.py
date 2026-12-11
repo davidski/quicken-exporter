@@ -813,10 +813,9 @@ def write_qdb_tag_catalog_to_sqlite(source: str | Path, destination: str | Path)
 def write_qdb_category_catalog_to_sqlite(source: str | Path, destination: str | Path) -> int:
     """Add native categories that have no transaction in the export window.
 
-    QIF carries a standalone ``!Type:Cat`` catalog.  The equivalent QDF
-    catalog is stored in type 0x80 beside account names.  ``:ZZZZZ`` entries
-    are Quicken's internal category-group sentinels and are not emitted by a
-    QIF export, so they are intentionally excluded.  Their handles are kept in
+    The category catalog is stored in QDF type 0x80 beside account names.
+    ``:ZZZZZ`` entries are Quicken's internal category-group sentinels and are
+    excluded from the category table.  Their handles are kept in
     ``category_group_sentinels`` so budget lines that target them can be
     attributed to the parent category.
     """
@@ -1540,7 +1539,7 @@ def _read_qdb_register_clear_status(source: Path) -> dict[int, int]:
 
 
 def _decode_qdb_clear_status(value: int | None) -> str | None:
-    """Translate Quicken's register clear-status enum to QIF values."""
+    """Translate Quicken's register clear-status enum to ``transactions.cleared`` values."""
     return {
         0: None,
         1: "c",
