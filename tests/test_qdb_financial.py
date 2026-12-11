@@ -97,6 +97,40 @@ def test_qdb_register_clear_status_is_decoded(tmp_path):
         ).fetchall() == [("R",), (None,), ("c",)]
 
 
+def test_qdb_register_commission_is_decoded(tmp_path):
+    catalog = bytearray(850)
+    struct.pack_into("<I", catalog, 0, 42)
+    catalog[4] = 3
+    catalog[5 : 5 + len(b"Brokerage\x00")] = b"Brokerage\x00"
+    (tmp_path / "qdb-type-080.bin").write_bytes(struct.pack("<II", 850, 1) + catalog)
+
+    records = []
+    for register_ref, commission_cents in ((2001, 1995), (2002, 0)):
+        record = bytearray(211)
+        struct.pack_into("<I", record, 0, register_ref)
+        struct.pack_into("<H", record, 4, 42)
+        record[6:9] = bytes((1, 8, 126))
+        struct.pack_into("<q", record, 0xAB, commission_cents)
+        records.append(record)
+    (tmp_path / "qdb-type-0f7.bin").write_bytes(
+        struct.pack("<II", 211, len(records)) + b"".join(records)
+    )
+    (tmp_path / "qdb-register-splits.tsv").write_text(
+        "register_ref\tsplit_index\tcategory_handle\ttransfer_handle\tmemo_ref\tamount_cents\traw_hex\taccount\tkey\n",
+        encoding="utf-8",
+    )
+
+    transactions = parse_qdb_register_transactions(tmp_path)
+
+    assert [transaction.commission for transaction in transactions] == [Decimal("19.95"), None]
+    destination = tmp_path / "financial.sqlite"
+    write_transactions(destination, transactions, source_format="test-qdb")
+    with sqlite3.connect(destination) as connection:
+        assert connection.execute(
+            "SELECT commission FROM transactions ORDER BY qdb_register_ref"
+        ).fetchall() == [("19.95",), (None,)]
+
+
 def test_read_qdb_native_investment_balances(tmp_path):
     (tmp_path / "qdb-investment-transactions.tsv").write_text(
         "register_ref\taccount\tkey\tsecurity_ref\tshares\tprice\t"

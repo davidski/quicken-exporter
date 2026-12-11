@@ -113,7 +113,8 @@ accounts (plus cash-side investment register entries).
 | `payee_source` | Which source field `payee` came from (often `NULL`). |
 | `memo`, `number` | Memo and check number. |
 | `fit_id` | Bank's download ID (FITID), when downloaded. |
-| `security`, `price`, `quantity`, `commission` | Investment details when the row is an investment action. |
+| `security`, `price`, `quantity` | Investment details when the row is an investment action. |
+| `commission` / `commission_numeric` | Commission or fee on an investment trade (`Bought`, `Sold`, `BoughtX`, `SoldX`), from register offset `0xAB`; `NULL` when zero or not a trade. A sale of shares to pay a fee carries the whole gross amount here. |
 | `category`, `tag` | Category/tag name. A split parent has category `--Split--` and its lines in `transaction_splits` sum to its amount. |
 | `category_id` | → `categories.id`; `NULL` for transfers, splits, and uncategorized rows. |
 | `transfer_account` | Other account's name if this is a transfer. `[Own account]` on an opening-balance row is not a transfer. |
