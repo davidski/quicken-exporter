@@ -731,7 +731,11 @@ def parse_qdb_register_transactions(source: str | Path) -> list[QifTransaction]:
         transaction.security = row["security_name"]
         transaction.price = Decimal(row["price"])
         transaction.quantity = abs(Decimal(row["shares"]))
-        transaction.amount = abs(Decimal(row["transaction_amount"]) / Decimal(100))
+        # Money or shares leaving the account are negative; BoughtX keeps the
+        # positive sign of its bank-side legs.
+        magnitude = abs(Decimal(row["transaction_amount"]) / Decimal(100))
+        outflow = row["action"] in {"Bought", "SoldX", "Removed"}
+        transaction.amount = -magnitude if outflow else magnitude
         transaction.raw["qdb_investment_action"] = row["action"]
         transaction.category = None
 
