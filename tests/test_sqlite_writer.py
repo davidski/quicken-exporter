@@ -2,6 +2,8 @@ import datetime as dt
 import sqlite3
 from decimal import Decimal
 
+import pytest
+
 from qdf_tools.qif import QifCategory, QifSplit, QifTransaction
 from qdf_tools.sqlite_export import CENTS_SOURCE_COLUMNS, write_transactions
 
@@ -615,3 +617,10 @@ def test_old_cleared_check_is_rebuilt(tmp_path):
             sql = db.execute("SELECT sql FROM sqlite_master WHERE name = ?", (table,)).fetchone()[0]
             assert "cleared IN ('c', 'R')" in sql
         assert db.execute("SELECT COUNT(*) FROM unpaired_transfers").fetchone() == (0,)
+
+
+def test_duplicate_register_ref_fails_the_export(tmp_path):
+    rows = [_register_row("Checking", 1, None, "1", "Food") for _ in range(2)]
+
+    with pytest.raises(sqlite3.IntegrityError, match="qdb_register_ref"):
+        write_transactions(tmp_path / "export.sqlite", rows, source_format="test")

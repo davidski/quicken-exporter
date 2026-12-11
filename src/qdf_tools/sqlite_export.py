@@ -233,7 +233,8 @@ CREATE TABLE IF NOT EXISTS banking_account_balance_periods (
 CREATE INDEX IF NOT EXISTS ix_transactions_date ON transactions(transaction_date);
 CREATE INDEX IF NOT EXISTS ix_transactions_account_date ON transactions(account_id, transaction_date);
 CREATE INDEX IF NOT EXISTS ix_transactions_payee ON transactions(payee);
-CREATE INDEX IF NOT EXISTS ix_transactions_register_ref ON transactions(qdb_register_ref);
+-- Transfer linking matches on this ref, so a duplicate must fail the export.
+CREATE UNIQUE INDEX IF NOT EXISTS ix_transactions_register_ref ON transactions(qdb_register_ref);
 CREATE INDEX IF NOT EXISTS ix_transactions_transfer ON transactions(transfer_transaction_id);
 CREATE INDEX IF NOT EXISTS ix_fi_transactions_fit_id ON fi_transactions(fit_id);
 CREATE INDEX IF NOT EXISTS ix_fi_transactions_account_date ON fi_transactions(account_id, transaction_date);
