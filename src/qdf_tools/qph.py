@@ -3,7 +3,21 @@
 # requires-python = ">=3.11"
 # dependencies = ["olefile==0.47"]
 # ///
-"""Reader for the newer embedded Quicken price-history stream."""
+"""Reader for the embedded Quicken price-history (``/.QPH``) stream.
+
+Layout, as implemented by qdf-core's legacy price-history reader:
+
+- Prefix: u32 at 0 is 4; u32 at 4 is the offset of the first series record.
+- Series record (51 bytes): u32 at 0 is the next series offset (0 ends the list);
+  u32 at 4 is the kind (1 = ticker text at 8..47, 2 = security handle u16 at 45);
+  u32 at 47 is the offset of the first quote row of this series.
+- Quote row (54 bytes): u32 at 0 is the next quote offset (0 ends the chain);
+  date at 4..6 (day, month, year-1900); mode u16 at 16; close at 18, high at 26,
+  low at 34 (8-byte fixed point, high bit set in the upper dword); volume i32 at 42.
+
+Quotes belong to the series whose list they sit in. Series are not
+recognised by their position in the stream.
+"""
 
 from __future__ import annotations
 
@@ -15,10 +29,14 @@ from pathlib import Path
 
 import olefile
 
-QPH_HEADER = b"\x01\x00\x00\x00"
 QPH_PREFIX_SIZE = 36
-QPH_HEADER_SIZE = 51
-QPH_RECORD_SIZE = 54
+QPH_SERIES_SIZE = 51
+QPH_ROW_SIZE = 54
+QPH_SERIES_TICKER = 1
+
+# Same-date precedence used by qdf-core: manual/transaction (1), manual (3),
+# downloaded (7, 15), close-volume (9), anything else.
+_MODE_RANK = {1: 0, 3: 1, 7: 2, 15: 2, 9: 3}
 
 
 @dataclass(frozen=True)
@@ -31,7 +49,7 @@ class QphQuote:
     high: str | None
     low: str | None
     volume: int | None
-    record_type: int
+    mode: int
 
 
 def _qph_date(word: int) -> dt.date | None:
@@ -55,76 +73,82 @@ def _price_value(value: int) -> Decimal | None:
 def _price_text(value: Decimal | None, *, optional: bool = False) -> str | None:
     if value is None or (optional and value == 0):
         return None
-    text = format(value, "f").rstrip("0").rstrip(".")
+    text = format(value, "f")
+    # Trim fraction zeros only: "470" must not become "47".
+    if "." in text:
+        text = text.rstrip("0").rstrip(".")
     return text or "0"
 
 
-def _symbol_headers(data: bytes, symbols: set[str]) -> list[tuple[int, str]]:
-    headers: list[tuple[int, str]] = []
-    start = 0
-    while True:
-        position = data.find(QPH_HEADER, start)
-        if position < 0 or position + QPH_HEADER_SIZE > len(data):
-            break
-        raw_symbol = data[position + 4 : position + 36]
-        if b"\x00" in raw_symbol:
-            encoded, padding = raw_symbol.split(b"\x00", 1)
-            if not padding.strip(b"\x00"):
-                symbol = encoded.decode("cp1252", errors="replace").strip()
-                if symbol in symbols:
-                    headers.append((position, symbol))
-        start = position + 4
-    return headers
+def _ticker(series: bytes) -> str:
+    raw = series[8:47]
+    end = raw.find(b"\x00")
+    if end >= 0:
+        raw = raw[:end]
+    return raw.decode("cp1252", errors="replace").strip()
 
 
-def _parse_block(data: bytes, start: int, end: int, symbol: str) -> list[QphQuote]:
-    quotes: list[QphQuote] = []
-    length = end - start
-    for offset in range(start, start + length - QPH_RECORD_SIZE + 1, QPH_RECORD_SIZE):
-        record = data[offset : offset + QPH_RECORD_SIZE]
-        price_date = _qph_date(struct.unpack_from("<I", record, 0)[0])
-        if price_date is None:
+def _chain(data: bytes, first: int, size: int, seen: set[int]) -> list[int]:
+    """Offsets of a linked list of fixed-size records (u32 next link at +0).
+
+    The walk stops at a zero link, an offset outside the stream, or a record
+    already in ``seen``.
+    """
+    offsets: list[int] = []
+    offset = first
+    while offset != 0 and offset not in seen and offset >= 32 and offset + size <= len(data):
+        seen.add(offset)
+        offsets.append(offset)
+        offset = struct.unpack_from("<I", data, offset)[0]
+    return offsets
+
+
+def parse_qph_bytes(data: bytes, symbols: set[str]) -> list[QphQuote]:
+    """Decode quote rows for the requested ticker series.
+
+    Rows are attributed by the series record whose quote list holds them. When
+    several rows share a date, the qdf-core precedence in ``_MODE_RANK`` decides.
+    Handle-keyed series and tickers outside ``symbols`` are skipped.
+    """
+    if len(data) < QPH_PREFIX_SIZE or struct.unpack_from("<I", data, 0)[0] != 4:
+        raise ValueError("QPH stream is truncated or has an unknown header")
+
+    chosen: dict[tuple[str, dt.date], tuple[int, QphQuote]] = {}
+    seen_series: set[int] = set()
+    for series_offset in _chain(
+        data, struct.unpack_from("<I", data, 4)[0], QPH_SERIES_SIZE, seen_series
+    ):
+        series = data[series_offset : series_offset + QPH_SERIES_SIZE]
+        if struct.unpack_from("<I", series, 4)[0] != QPH_SERIES_TICKER:
             continue
-        price = _price_value(struct.unpack_from("<Q", record, 14)[0])
-        if price is None or price == 0:
+        symbol = _ticker(series)
+        if symbol not in symbols:
             continue
-        high = _price_value(struct.unpack_from("<Q", record, 22)[0])
-        low = _price_value(struct.unpack_from("<Q", record, 30)[0])
-        volume = struct.unpack_from("<i", record, 38)[0]
-        quotes.append(
-            QphQuote(
+        head = struct.unpack_from("<I", series, 47)[0]
+        for row_offset in _chain(data, head, QPH_ROW_SIZE, set()):
+            row = data[row_offset : row_offset + QPH_ROW_SIZE]
+            price_date = _qph_date(struct.unpack_from("<I", row, 4)[0])
+            price = _price_value(struct.unpack_from("<Q", row, 18)[0])
+            if price_date is None or price is None or price == 0:
+                continue
+            high = _price_value(struct.unpack_from("<Q", row, 26)[0])
+            low = _price_value(struct.unpack_from("<Q", row, 34)[0])
+            volume = struct.unpack_from("<i", row, 42)[0]
+            mode = struct.unpack_from("<H", row, 16)[0]
+            quote = QphQuote(
                 symbol=symbol,
                 price_date=price_date,
                 price=_price_text(price) or "0",
                 high=_price_text(high, optional=True),
                 low=_price_text(low, optional=True),
                 volume=volume or None,
-                record_type=struct.unpack_from("<I", record, 4)[0],
+                mode=mode,
             )
-        )
-    return quotes
-
-
-def parse_qph_bytes(data: bytes, symbols: set[str]) -> list[QphQuote]:
-    """Decode quote rows for the requested security symbols.
-
-    The symbol index record names the data block immediately before it.  The
-    first block starts after the 36-byte stream prefix; later blocks start 51
-    bytes after the preceding symbol index record.
-    """
-    if len(data) < QPH_PREFIX_SIZE:
-        raise ValueError("QPH stream is truncated")
-    headers = _symbol_headers(data, symbols)
-    if not headers:
-        return []
-
-    quotes: list[QphQuote] = []
-    block_start = QPH_PREFIX_SIZE
-    for index, (header_position, symbol) in enumerate(headers):
-        if header_position >= block_start:
-            quotes.extend(_parse_block(data, block_start, header_position, symbol))
-        block_start = header_position + QPH_HEADER_SIZE
-    return quotes
+            rank = _MODE_RANK.get(mode, 4)
+            key = (symbol, price_date)
+            if key not in chosen or rank < chosen[key][0]:
+                chosen[key] = (rank, quote)
+    return [quote for _, quote in chosen.values()]
 
 
 def read_qph_stream(path: str | Path) -> bytes:
