@@ -80,7 +80,7 @@ SELECT key, value
 FROM metadata
 WHERE key IN (
   'schema_version', 'source_format', 'source_name', 'source',
-  'extract_date',
+  'export_date', 'extract_date', 'source_as_of',
   'balance_source', 'saved_report_count', 'budget_count',
   'account_count', 'transaction_count', 'fi_transaction_count',
   'fi_linked_count'
@@ -92,9 +92,12 @@ When present, `extract_date` is the ISO (`YYYY-MM-DD`) date on which the
 SQLite database was materialized. Validate it with `date(value) IS NOT NULL`
 and report it as unavailable when the key is absent or invalid. Do not use the
 latest transaction date or the database file timestamp as a substitute.
+`export_date` (schema 41+) is the same date under a clearer name.
+`source_as_of` (schema 41+) is the source QDF's modification time: use it to say
+how fresh the data is, and report it as unavailable when absent.
 
 `source_format` and `schema_version` identify the export. A base export is
-schema 38; a native export that includes saved reports is schema 40. Saved
+schema 41; a native export that includes saved reports is schema 42. Saved
 reports and native account handles appear only when the QDF extraction contains
 them. Do not infer that a missing optional
 table means an empty Quicken feature—report it as unavailable in this export.
@@ -148,6 +151,46 @@ valid and use a transaction-derived fallback otherwise. The canonical
 financial `0x13c` rows are in `fi_transactions`; they must not be added to a
 register-backed balance when they represent the same ledger entries.
 
+### Other non-investment accounts
+
+`banking_account_balance_periods` covers only `Bank`, `Banking`, and `Cash`.
+For credit card, loan, asset, house, and vehicle accounts, sum `transactions`
+up to the date. Opening balances are ordinary rows, so they are included.
+Split parents carry the full amount, so do not add their split lines.
+
+- Sign is the register's: money owed (cards, loans) is negative, assets are
+  positive. Summing all accounts gives net worth directly; negate only for
+  display of "amount owed".
+- Some accounts have no opening-balance row (e.g. assets entered by later
+  revaluation, loans set up mid-life). Their computed balance is right today
+  but can be wrong for early dates; say so when reporting history.
+- `*_cents` columns are schema 41+. On older extracts use
+  `CAST(ROUND(amount_numeric * 100) AS INTEGER)` instead.
+
+```sql
+-- Balance of one account as of a date
+SELECT SUM(t.amount_cents) / 100.0 AS balance
+FROM transactions AS t
+JOIN accounts AS a ON a.id = t.account_id
+WHERE a.name = :account_name
+  AND t.transaction_date <= date(:as_of_date);
+
+-- Net worth as of a date: register sums for non-investment accounts plus
+-- investment total_value from its balance periods.
+SELECT SUM(cents) / 100.0 AS net_worth FROM (
+  SELECT SUM(t.amount_cents) AS cents
+  FROM transactions AS t
+  JOIN accounts AS a ON a.id = t.account_id
+  WHERE a.account_type <> 'Investing'
+    AND t.transaction_date <= date(:as_of_date)
+  UNION ALL
+  SELECT SUM(p.total_value_cents)
+  FROM investment_account_balance_periods AS p
+  WHERE (p.balance_date IS NULL OR p.balance_date <= date(:as_of_date))
+    AND (p.next_balance_date IS NULL OR date(:as_of_date) < p.next_balance_date)
+);
+```
+
 ## Tags
 
 `tags` is the catalog (`name`, `qdb_handle`). `transactions.tag` and
@@ -174,8 +217,8 @@ Check the columns before using them; older extracts lack them.
   pair in both directions; `NULL` otherwise, so do not read `NULL` as "no leg".
   Use it to find the leg for one line: `SELECT * FROM transaction_splits WHERE
   transfer_transaction_id = :leg_id`.
-- `[Own account]` in `transfer_account` marks an opening balance, not a
-  transfer.
+- A `transfer_account` equal to the row's own account name marks an opening
+  balance, not a transfer.
 
 Roll spending up to top-level categories:
 
@@ -187,7 +230,7 @@ WITH RECURSIVE lineage(id, top_id) AS (
 ),
 lines AS (
   SELECT t.transaction_date, COALESCE(s.category_id, t.category_id) AS category_id,
-         COALESCE(s.amount_numeric, t.amount_numeric) AS amount
+         COALESCE(s.amount_numeric, t.amount_numeric) AS amount  -- schema 41+: amount_cents
   FROM transactions t
   LEFT JOIN transaction_splits s ON s.transaction_id = t.id
 )

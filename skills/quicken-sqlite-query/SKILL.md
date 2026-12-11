@@ -21,10 +21,12 @@ description: Query user-selected SQLite databases containing Quicken extracts fo
 3. **Validate the extract.** On one read-only connection, inspect
    `PRAGMA database_list`, `PRAGMA quick_check` (or `integrity_check`),
    `sqlite_master`, relevant schemas, and `metadata`. Record the SQLite/schema
-   version, source format/name, valid `extract_date`, row counts, optional
+   version, source format/name, valid `export_date`/`extract_date`,
+   `source_as_of`, row counts, optional
    tables, budget/report counts, FI/register links, and balance provenance.
-   `extract_date` is materialization date, not data-coverage end date. Report
-   unavailable fields.
+   `extract_date` (same as `export_date`) is materialization date, and
+   `source_as_of` is the source QDF's modification time; neither is a
+   data-coverage end date. Report unavailable fields.
 4. **Use the right ledger.** Use `transactions` as the register-first surface
    for ordinary analysis and `transactions.payee` for displayed payees. Use
    `fi_transactions` only for download-specific data or explicit reconciliation
@@ -64,8 +66,9 @@ description: Query user-selected SQLite databases containing Quicken extracts fo
    rollup rows before summing (see the reference). Saved reports may lack date, grouping, subtotal, or
    filter semantics; reproduce them only when the requested semantics are
    confirmed.
-9. **Preserve precision and unknowns.** Prefer integer cents or exact decimal
-   text for totals; numeric generated columns are query conveniences. Do not
+9. **Preserve precision and unknowns.** Prefer integer cents (`*_cents`, e.g.
+   `amount_cents`, schema 41+) or exact decimal text for totals; `*_numeric`
+   generated columns are query conveniences. Do not
    place undated rows into as-of calculations or turn missing dates, prices,
    categories, or cleared values into false/zero.
 10. **Reuse the connection.** Keep one persistent read-only SQLite connection
@@ -95,8 +98,8 @@ before using them and report deliberate differences:
   residue of historical or zero-amount rows, so compare against a prior extract
   rather than expecting zero)
 
-Base exports write `schema_version` 38; a native export that includes saved
-reports is 40. Native exports fill `transactions.tag` and `transaction_splits.tag`
+Base exports write `schema_version` 41; a native export that includes saved
+reports is 42. Native exports fill `transactions.tag` and `transaction_splits.tag`
 from the `tags` catalog. A report's tag selection is stored in
 `report_filter_values` by native handle and name; map it to `tags` by hand and
 state the mapping used.

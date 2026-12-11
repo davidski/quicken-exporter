@@ -158,7 +158,7 @@ CREATE TABLE IF NOT EXISTS transactions (
     tag TEXT,
     transfer_account TEXT,
     transfer_transaction_id INTEGER REFERENCES transactions(id) ON DELETE SET NULL,
-    cleared TEXT CHECK (cleared IS NULL OR cleared IN ('*', 'c', 'X', 'R')),
+    cleared TEXT CHECK (cleared IS NULL OR cleared IN ('c', 'R')),
     qdb_record_type TEXT NOT NULL,
     qdb_internal_id INTEGER,
     qdb_register_ref INTEGER,
@@ -172,7 +172,7 @@ CREATE TABLE IF NOT EXISTS fi_transactions (
     amount TEXT,
     payee TEXT,
     fit_id TEXT,
-    cleared TEXT CHECK (cleared IS NULL OR cleared IN ('*', 'c', 'X', 'R')),
+    cleared TEXT CHECK (cleared IS NULL OR cleared IN ('c', 'R')),
     qdb_record_type TEXT NOT NULL,
     qdb_internal_id INTEGER NOT NULL UNIQUE,
     qdb_register_ref INTEGER,
@@ -233,7 +233,8 @@ CREATE TABLE IF NOT EXISTS banking_account_balance_periods (
 CREATE INDEX IF NOT EXISTS ix_transactions_date ON transactions(transaction_date);
 CREATE INDEX IF NOT EXISTS ix_transactions_account_date ON transactions(account_id, transaction_date);
 CREATE INDEX IF NOT EXISTS ix_transactions_payee ON transactions(payee);
-CREATE INDEX IF NOT EXISTS ix_transactions_register_ref ON transactions(qdb_register_ref);
+-- Transfer linking matches on this ref, so a duplicate must fail the export.
+CREATE UNIQUE INDEX IF NOT EXISTS ix_transactions_register_ref ON transactions(qdb_register_ref);
 CREATE INDEX IF NOT EXISTS ix_transactions_transfer ON transactions(transfer_transaction_id);
 CREATE INDEX IF NOT EXISTS ix_fi_transactions_fit_id ON fi_transactions(fit_id);
 CREATE INDEX IF NOT EXISTS ix_fi_transactions_account_date ON fi_transactions(account_id, transaction_date);
@@ -274,7 +275,7 @@ FROM transactions
 LEFT JOIN accounts ON accounts.id = transactions.account_id
 WHERE transactions.transfer_account IS NOT NULL
     AND transactions.transfer_transaction_id IS NULL
-    -- [Own account] is Quicken's opening-balance marker, not a transfer.
+    -- An opening-balance row names its own account; it is not a transfer.
     AND transactions.transfer_account IS NOT accounts.name;
 CREATE VIEW banking_account_balance_intervals AS
 SELECT
@@ -394,11 +395,24 @@ NUMERIC_GENERATED_COLUMNS = {
     "transaction_splits": {"amount_numeric": "amount"},
 }
 
+# Money columns that also get an exact INTEGER ``*_cents`` shadow. These are
+# not declared in SCHEMA; new and existing files both get them by ALTER TABLE.
+CENTS_SOURCE_COLUMNS = {
+    "budgets": ("budget_amount", "secondary_amount"),
+    "investment_transactions": ("investment_amount", "transaction_amount", "native_cash_balance"),
+    "investment_account_balance_periods": ("cash_balance", "investment_value", "total_value"),
+    "investment_position_balance_periods": ("market_value",),
+    "transactions": ("amount", "commission"),
+    "transaction_splits": ("amount",),
+    "scheduled_transactions": ("amount",),
+    "scheduled_transaction_splits": ("amount",),
+}
+
 
 # Table -> text present only in its current CREATE statement (a constraint).
 CONSTRAINED_TABLES = {
-    "transactions": "account_id INTEGER REFERENCES accounts(id) ON DELETE CASCADE",
-    "fi_transactions": "CHECK (link_method",
+    "transactions": "cleared IN ('c', 'R')",
+    "fi_transactions": "cleared IN ('c', 'R')",
     "investment_account_balance_periods": "CHECK (cash_balance_status",
 }
 
@@ -410,15 +424,27 @@ CATEGORY_LINKED_TABLES = (
 )
 
 
-def _ensure_numeric_generated_columns(connection: sqlite3.Connection) -> None:
-    for table, generated_columns in NUMERIC_GENERATED_COLUMNS.items():
-        columns = {row[1] for row in connection.execute(f"PRAGMA table_xinfo({table})")}
-        for name, source_column in generated_columns.items():
-            if name not in columns:
-                connection.execute(
-                    f"ALTER TABLE {table} ADD COLUMN {name} REAL GENERATED ALWAYS AS "
-                    f"(CAST({source_column} AS REAL)) VIRTUAL"
-                )
+def _ensure_generated_columns(connection: sqlite3.Connection) -> None:
+    wanted = [
+        (table, name, "REAL", f"CAST({source} AS REAL)")
+        for table, generated_columns in NUMERIC_GENERATED_COLUMNS.items()
+        for name, source in generated_columns.items()
+    ] + [
+        (
+            table,
+            f"{source}_cents",
+            "INTEGER",
+            f"CAST(ROUND(CAST({source} AS REAL) * 100) AS INTEGER)",
+        )
+        for table, sources in CENTS_SOURCE_COLUMNS.items()
+        for source in sources
+    ]
+    for table, name, column_type, expression in wanted:
+        if name not in {row[1] for row in connection.execute(f"PRAGMA table_xinfo({table})")}:
+            connection.execute(
+                f"ALTER TABLE {table} ADD COLUMN {name} {column_type} "
+                f"GENERATED ALWAYS AS ({expression}) VIRTUAL"
+            )
 
 
 BALANCE_PERIODS_SQL = """
@@ -487,8 +513,20 @@ def _date(value: dt.date | None) -> str | None:
     return value.isoformat() if value else None
 
 
-def _decimal(value: Decimal | None) -> str | None:
-    return format(value, "f") if value is not None else None
+def _fixed(value: Decimal | str | None, scale: Decimal) -> str | None:
+    # Fixed scale makes text equality reliable; "+ 0" turns "-0.00" into "0.00".
+    if value is None or value == "":
+        return None
+    return format(Decimal(value).quantize(scale) + 0, "f")
+
+
+def _money(value: Decimal | str | None) -> str | None:
+    return _fixed(value, Decimal("0.01"))
+
+
+def _quantity(value: Decimal | str | None) -> str | None:
+    """Format shares and prices (Quicken prices carry eight decimal places)."""
+    return _fixed(value, Decimal("0.00000001"))
 
 
 def _account_id(connection: sqlite3.Connection, name: str | None, section: str) -> int | None:
@@ -600,6 +638,7 @@ def write_transactions(
     *,
     source_format: str,
     source_name: str | None = None,
+    source_as_of: str | None = None,
     accounts: Iterable[tuple[str, str | None]] = (),
     categories: Iterable[QifCategory | str] = (),
     tags: Iterable[tuple[str, int | None] | str] = (),
@@ -615,6 +654,8 @@ def write_transactions(
                 "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = ?", (table,)
             ).fetchone()
             if sql and marker not in sql[0]:
+                # Later ALTER TABLEs fail on a view whose table is gone; SCHEMA recreates it.
+                connection.execute("DROP VIEW IF EXISTS unpaired_transfers")
                 connection.execute(f"DROP TABLE {table}")
         existing_price_columns = {
             row[1] for row in connection.execute("PRAGMA table_info(security_prices)")
@@ -723,7 +764,7 @@ def write_transactions(
             if budgets_exists:
                 connection.execute("DROP TABLE budgets")
         connection.executescript(SCHEMA)
-        _ensure_numeric_generated_columns(connection)
+        _ensure_generated_columns(connection)
         for table in CATEGORY_LINKED_TABLES:
             connection.execute(
                 f"CREATE INDEX IF NOT EXISTS ix_{table}_category_id ON {table}(category_id)"
@@ -846,15 +887,18 @@ def write_transactions(
         connection.execute("DELETE FROM tags")
         connection.execute("DELETE FROM accounts")
         connection.execute("DELETE FROM metadata")
-        extract_date = dt.date.today().isoformat()
+        export_date = dt.date.today().isoformat()
         connection.executemany(
             "INSERT INTO metadata(key, value) VALUES (?, ?)",
             [
-                ("schema_version", "38"),
+                ("schema_version", "41"),
                 ("source_format", source_format),
-                ("extract_date", extract_date),
+                ("export_date", export_date),
+                # Older name for export_date, still read by existing consumers.
+                ("extract_date", export_date),
             ]
-            + ([("source_name", source_name)] if source_name else []),
+            + ([("source_name", source_name)] if source_name else [])
+            + ([("source_as_of", source_as_of)] if source_as_of else []),
         )
         for account_name, account_type in accounts:
             _account_id_with_metadata(connection, account_name, account_type or "Account")
@@ -917,7 +961,7 @@ def write_transactions(
                 (
                     account_id,
                     _date(transaction.date),
-                    _decimal(transaction.amount),
+                    _money(transaction.amount),
                     transaction.payee,
                     transaction.downloaded_payee,
                     transaction.payee_source,
@@ -930,9 +974,9 @@ def write_transactions(
                     transaction.cleared,
                     transaction.section,
                     transaction.security,
-                    _decimal(transaction.price),
-                    _decimal(transaction.quantity),
-                    _decimal(transaction.commission),
+                    _quantity(transaction.price),
+                    _quantity(transaction.quantity),
+                    _money(transaction.commission),
                     (
                         transaction.raw.get("qdb_internal_id")
                         if isinstance(transaction.raw.get("qdb_internal_id"), int)
@@ -963,7 +1007,7 @@ def write_transactions(
                         _transfer_account(split.category),
                         split.memo,
                         split.tag,
-                        _decimal(split.amount),
+                        _money(split.amount),
                     ),
                 )
             count += 1

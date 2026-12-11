@@ -6,17 +6,32 @@ What the export database contains. The source of truth is `SCHEMA` in
 The home inventory export is a separate database; see
 [qhi-sqlite-schema.md](qhi-sqlite-schema.md).
 
-Current `schema_version`: **40**. The base export writes 38; adding the saved-report tables raises it to 40.
+Current `schema_version`: **42**. The base export writes 41; adding the saved-report tables raises it to 42.
 Version 37 added `transaction_splits.transfer_transaction_id`.
 Version 38 added `budget_analytics.category_status`.
+Version 41 fixed the decimal scale of money, shares and prices; added the
+`*_cents` columns and the `export_date` and `source_as_of` metadata keys; made
+`qdb_register_ref` unique; and limited `cleared` to `c` and `R`.
 
 ## Conventions
 
-- **Money, prices, shares are `TEXT`** holding exact decimal strings (for
-  example `-42.10`). Most such columns have a `*_numeric` `REAL` generated
-  column (`CAST(x AS REAL)`) for arithmetic and sorting. Sum the text column
-  through `CAST`/`*_numeric` for quick work; parse the text for exact cents.
-  Exception: `banking_account_balance_periods.balance_cents` is an integer.
+- **Money, prices, shares are `TEXT`** holding fixed-scale decimal strings:
+  money always has two decimal places (`-42.10`, `0.00`); shares and prices
+  always have eight (`12.50000000`). Derived values (market and investment
+  values) are rounded half-even to that scale. Most such columns have a
+  `*_numeric` `REAL` generated column (`CAST(x AS REAL)`) for comparing and
+  sorting.
+- **Exact money arithmetic uses `*_cents`**, `INTEGER` generated columns
+  (`NULL` when the source is `NULL`): `amount_cents` on `transactions`,
+  `transaction_splits`, `scheduled_transactions` and
+  `scheduled_transaction_splits`; `transactions.commission_cents`;
+  `budget_amount_cents` and `secondary_amount_cents` on `budgets`;
+  `investment_amount_cents`, `transaction_amount_cents` and
+  `native_cash_balance_cents` on `investment_transactions`;
+  `cash_balance_cents`, `investment_value_cents` and `total_value_cents` on
+  `investment_account_balance_periods`; and
+  `investment_position_balance_periods.market_value_cents`.
+  `banking_account_balance_periods.balance_cents` is a stored integer.
 - **Dates are `TEXT`**, ISO `YYYY-MM-DD`.
 - **Booleans are `INTEGER`** 0/1 (`is_*` columns).
 - **`qdb_*` columns** are raw Quicken database (QDB) identifiers: handles,
@@ -72,10 +87,16 @@ are names stored as text, not foreign keys.
 ### `metadata`
 
 Key/value facts about the export (`key` primary key, `value` text).
-Common keys: `schema_version`, `source_format`, `extract_date`,
+Common keys: `schema_version`, `source_format`, `export_date`, `source_as_of`,
 `transaction_count`, `security_count`, `security_price_count`,
 `budget_count`, `budget_year_count`, `saved_report_count`, and
 `account_*_source` keys naming where account attributes were read from.
+
+- `export_date`: the day the database was written. `extract_date` holds the
+  same value under its older name.
+- `source_as_of`: the source QDF file's modification time (ISO 8601 with UTC
+  offset), so an old source stays visible even in a new export. Absent when the
+  export ran from an extraction directory without `--qdf-path`.
 
 ### `accounts`
 
@@ -126,11 +147,11 @@ accounts (plus cash-side investment register entries).
 | `commission` / `commission_numeric` | Commission or fee on an investment trade (`Bought`, `Sold`, `BoughtX`, `SoldX`), from register offset `0xAB`; `NULL` when zero or not a trade. A sale of shares to pay a fee carries the whole gross amount here. |
 | `category`, `tag` | Category/tag name. A split parent has category `--Split--` and its lines in `transaction_splits` sum to its amount. |
 | `category_id` | → `categories.id`; `NULL` for transfers, splits, and uncategorized rows. |
-| `transfer_account` | Other account's name if this is a transfer. `[Own account]` on an opening-balance row is not a transfer. |
+| `transfer_account` | Other account's name if this is a transfer. An opening-balance row names its own account here; it is not a transfer. |
 | `transfer_transaction_id` | → `transactions.id` of the other transfer leg. Set when the legs point at each other, or when this row points at a row in its `transfer_account`. A split parent can carry a parent-level link here, since a split can transfer to several accounts; its transfer lines link through `transaction_splits.transfer_transaction_id` instead. A split parent is never used as a line-link leg. |
-| `cleared` | `R` reconciled, `c` cleared, `NULL` uncleared. The column constraint also allows `*` and `X`, which native exports never write. |
+| `cleared` | `R` reconciled, `c` cleared, `NULL` uncleared. |
 | `qdb_record_type` | QDB record type the row was decoded from, e.g. `QDB:0xf7` (register). |
-| `qdb_internal_id`, `qdb_register_ref` | Source identifiers. |
+| `qdb_internal_id`, `qdb_register_ref` | Source identifiers. `qdb_register_ref` is unique when set; a duplicate fails the export. |
 | `transfer_qdb_register_ref` | Raw `GetTransferQid` value (register offset `0x56`). Quicken reuses it on non-transfer rows; use `transfer_transaction_id` instead. |
 
 Indexed on date, (account, date), payee, `category_id`, `qdb_register_ref`,
@@ -200,8 +221,11 @@ Investment register actions.
 
 ### `banking_account_balance_periods`
 
-Daily balance history for non-investment accounts. `account_id`,
-`balance_date`, `next_balance_date`, `balance_cents` (integer cents).
+Daily balance history for `Bank`, `Banking`, and `Cash` accounts only.
+`account_id`, `balance_date`, `next_balance_date`, `balance_cents` (integer
+cents). Credit card, loan, asset, house, and vehicle accounts have no stored
+series; compute their balances from `transactions` (see "Example queries").
+Periods include future-dated rows, so as-of queries must cut at the date.
 
 ### `investment_account_balance_periods`
 
@@ -293,15 +317,16 @@ settings.
 
 ## Example queries
 
-Spending by category for a month, using splits where present:
+Spending by category for a month, using splits where present and excluding
+transfers (including transfer lines inside a split):
 
 ```sql
 SELECT COALESCE(s.category, t.category) AS category,
-       SUM(COALESCE(s.amount_numeric, t.amount_numeric)) AS total
+       SUM(COALESCE(s.amount_cents, t.amount_cents)) / 100.0 AS total
 FROM transactions t
 LEFT JOIN transaction_splits s ON s.transaction_id = t.id
 WHERE t.transaction_date BETWEEN '2026-09-01' AND '2026-09-30'
-  AND t.transfer_account IS NULL
+  AND COALESCE(s.transfer_account, t.transfer_account) IS NULL
 GROUP BY 1
 ORDER BY total;
 ```

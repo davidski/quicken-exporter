@@ -106,7 +106,7 @@ def test_write_qdb_budgets_materializes_all_budgets_and_preserves_category_join(
             "WHERE month = 1 ORDER BY budget_qid"
         ).fetchall() == [
             ("CARVE", 2026, 4172, 1, "12.34", "0.56"),
-            ("SECONDARY", 2025, 4173, 1, "-9.87", "0"),
+            ("SECONDARY", 2025, 4173, 1, "-9.87", "0.00"),
         ]
         assert connection.execute(
             "SELECT budget_name, year, category_name, budget_amount, "
@@ -114,7 +114,7 @@ def test_write_qdb_budgets_materializes_all_budgets_and_preserves_category_join(
             "FROM budget_analytics WHERE month = 1 ORDER BY budget_qid"
         ).fetchall() == [
             ("CARVE", 2026, "Groceries", "12.34", 12.34, "0.56", 0.56),
-            ("SECONDARY", 2025, "Utilities", "-9.87", -9.87, "0", 0.0),
+            ("SECONDARY", 2025, "Utilities", "-9.87", -9.87, "0.00", 0.0),
         ]
         assert connection.execute(
             "SELECT category_name, rollover_enabled, has_manual_rollover_amount "

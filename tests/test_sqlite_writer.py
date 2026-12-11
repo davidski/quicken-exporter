@@ -2,8 +2,10 @@ import datetime as dt
 import sqlite3
 from decimal import Decimal
 
+import pytest
+
 from qdf_tools.qif import QifCategory, QifSplit, QifTransaction
-from qdf_tools.sqlite_export import write_transactions
+from qdf_tools.sqlite_export import CENTS_SOURCE_COLUMNS, write_transactions
 
 
 def test_records_export_with_splits_accounts_and_schema_metadata(tmp_path):
@@ -49,7 +51,7 @@ def test_records_export_with_splits_accounts_and_schema_metadata(tmp_path):
             "Weekly shop",
         )
         assert db.execute("SELECT value FROM metadata WHERE key = 'schema_version'").fetchone() == (
-            "38",
+            "41",
         )
         extract_date = db.execute(
             "SELECT value FROM metadata WHERE key = 'extract_date'"
@@ -148,7 +150,7 @@ def test_write_transactions_removes_legacy_raw_price_date_column(tmp_path):
         columns = {row[1] for row in db.execute("PRAGMA table_info(security_prices)")}
         version = db.execute("SELECT value FROM metadata WHERE key = 'schema_version'").fetchone()
     assert "qdb_date_word" not in columns
-    assert version == ("38",)
+    assert version == ("41",)
 
 
 def test_write_transactions_removes_legacy_account_raw_json_column(tmp_path):
@@ -167,7 +169,7 @@ def test_write_transactions_removes_legacy_account_raw_json_column(tmp_path):
         columns = {row[1] for row in db.execute("PRAGMA table_info(accounts)")}
         version = db.execute("SELECT value FROM metadata WHERE key = 'schema_version'").fetchone()
     assert "raw_json" not in columns
-    assert version == ("38",)
+    assert version == ("41",)
 
 
 def test_account_transaction_balances_view_is_removed(tmp_path):
@@ -560,3 +562,65 @@ def test_deleting_an_account_cascades_to_its_rows(tmp_path):
         assert db.execute("SELECT COUNT(*) FROM transactions").fetchone()[0] == 1
         assert db.execute("SELECT COUNT(*) FROM transaction_splits").fetchone()[0] == 0
         assert db.execute("SELECT COUNT(*) FROM pragma_foreign_key_check").fetchone()[0] == 0
+
+
+def test_money_and_quantities_have_fixed_scale(tmp_path):
+    destination = tmp_path / "export.sqlite"
+    write_transactions(
+        destination,
+        [
+            QifTransaction(
+                account="Checking",
+                date=dt.date(2024, 1, 2),
+                amount=Decimal(4210) / Decimal(100),
+                commission=Decimal("-0.001"),
+                price=Decimal("1E+1"),
+                quantity=Decimal("2.5"),
+                splits=[QifSplit(category="Food", amount=Decimal(42))],
+            )
+        ],
+        source_format="test",
+    )
+
+    with sqlite3.connect(destination) as db:
+        assert db.execute(
+            "SELECT amount, commission, price, quantity FROM transactions"
+        ).fetchone() == ("42.10", "0.00", "10.00000000", "2.50000000")
+        assert db.execute("SELECT amount FROM transaction_splits").fetchone() == ("42.00",)
+        assert db.execute(
+            "SELECT amount_cents, commission_cents, typeof(amount_cents) FROM transactions"
+        ).fetchone() == (4210, 0, "integer")
+        assert db.execute("SELECT amount_cents FROM transaction_splits").fetchone() == (4200,)
+        for table, sources in CENTS_SOURCE_COLUMNS.items():
+            columns = {row[1] for row in db.execute(f"PRAGMA table_xinfo({table})")}
+            assert {f"{source}_cents" for source in sources} <= columns
+
+
+def test_old_cleared_check_is_rebuilt(tmp_path):
+    destination = tmp_path / "export.sqlite"
+    write_transactions(destination, [], source_format="test")
+    with sqlite3.connect(destination) as db:
+        db.execute("PRAGMA writable_schema = ON")
+        db.execute(
+            "UPDATE sqlite_master SET sql = REPLACE(sql, ?, ?) "
+            "WHERE name IN ('transactions', 'fi_transactions')",
+            ("IN ('c', 'R')", "IN ('*', 'c', 'X', 'R')"),
+        )
+    # A column the writer still has to drop, so an ALTER runs after the rebuild.
+    with sqlite3.connect(destination) as db:
+        db.execute("ALTER TABLE investment_transactions ADD COLUMN register_ref INTEGER")
+
+    write_transactions(destination, [], source_format="test")
+
+    with sqlite3.connect(destination) as db:
+        for table in ("transactions", "fi_transactions"):
+            sql = db.execute("SELECT sql FROM sqlite_master WHERE name = ?", (table,)).fetchone()[0]
+            assert "cleared IN ('c', 'R')" in sql
+        assert db.execute("SELECT COUNT(*) FROM unpaired_transfers").fetchone() == (0,)
+
+
+def test_duplicate_register_ref_fails_the_export(tmp_path):
+    rows = [_register_row("Checking", 1, None, "1", "Food") for _ in range(2)]
+
+    with pytest.raises(sqlite3.IntegrityError, match="qdb_register_ref"):
+        write_transactions(tmp_path / "export.sqlite", rows, source_format="test")

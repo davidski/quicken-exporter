@@ -63,6 +63,11 @@ def main() -> int:
         type=Path,
         help="original structured QDF; enables extraction from its embedded .QPH quote stream",
     )
+    parser.add_argument(
+        "--source-as-of",
+        type=dt.datetime.fromisoformat,
+        help="source QDF modification time (default: the current mtime of --qdf-path)",
+    )
     args = parser.parse_args()
     source = args.source.expanduser().resolve()
     output = args.output.expanduser().resolve()
@@ -118,6 +123,7 @@ def main() -> int:
         start_date=args.start_date,
         end_date=args.end_date,
         qdf_path=qdf_path,
+        source_as_of=args.source_as_of.isoformat(timespec="seconds") if args.source_as_of else None,
     )
     print(f"SQLite export: {count:,} transactions written to {output}")
     return 0

@@ -59,6 +59,9 @@ if (-not (Test-Path -LiteralPath $QdfPath -PathType Leaf)) {
     throw "QDF file not found: $QdfPath"
 }
 $qdf = (Resolve-Path -LiteralPath $QdfPath).Path
+# Read before extraction: qdb.dll opens the source and may update its timestamp.
+$sourceAsOf = (Get-Item -LiteralPath $qdf).LastWriteTime.ToString(
+    'yyyy-MM-ddTHH:mm:sszzz', [Globalization.CultureInfo]::InvariantCulture)
 $sqlite = [IO.Path]::GetFullPath($OutputSqlite)
 $sqliteDirectory = [IO.Path]::GetDirectoryName($sqlite)
 if ($KeepExtraction) {
@@ -301,7 +304,7 @@ try {
     if ($EndDate) { $dateArguments += @('--end-date', $EndDate) }
     Write-QdfProgress '[QDF export] Building SQLite database...'
     $sqliteStarted = Get-Date
-    & $UvPath run --quiet --script $portableScript $extractDirectory $sqlite --format qdb --qdf-path $qdf @dateArguments
+    & $UvPath run --quiet --script $portableScript $extractDirectory $sqlite --format qdb --qdf-path $qdf --source-as-of $sourceAsOf @dateArguments
     if ($LASTEXITCODE -ne 0) { throw "SQLite materialization failed" }
     Write-QdfProgress ("[QDF export] SQLite database complete ({0:0.0}s)" -f ((Get-Date) - $sqliteStarted).TotalSeconds)
 
