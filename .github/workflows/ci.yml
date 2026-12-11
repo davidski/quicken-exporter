@@ -37,3 +37,41 @@ jobs:
 
       - name: Run tests
         run: uv run --frozen --group dev python -m pytest
+
+  windows-bundle:
+    name: Build and install the Windows bundle
+    runs-on: windows-latest
+
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Package, then install from a local release
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $zip = "$env:RUNNER_TEMP\release\v0.0.0\qdf-export-bundle.zip"
+          .\scripts\windows\Package-QdfExport.ps1 -OutputPath $zip
+          $hash = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant()
+          Set-Content -LiteralPath "$zip.sha256" -Value "$hash  qdf-export-bundle.zip" -Encoding Ascii
+
+          $root = "$env:RUNNER_TEMP\host\qdf-export-bundle"
+          $install = @{
+              Version    = 'v0.0.0'
+              BundleRoot = $root
+              BaseUrl    = ([Uri]"$env:RUNNER_TEMP\release").AbsoluteUri
+          }
+          .\scripts\windows\Install-QdfRelease.ps1 @install
+          .\scripts\windows\Install-QdfRelease.ps1 @install
+          if ((Get-Content "$root\QdfExport\VERSION") -ne 'v0.0.0') { throw 'VERSION not recorded' }
+          if (-not (Test-Path "$env:RUNNER_TEMP\host\rollback-qdf-export-v0.0.0-*\QdfExport\bin\*.exe")) {
+              throw 'No rollback copy'
+          }
+
+          Set-Content -LiteralPath "$zip.sha256" -Value ('0' * 64)
+          $refused = $false
+          try { .\scripts\windows\Install-QdfRelease.ps1 @install } catch { $refused = $true }
+          if (-not $refused) { throw 'A bad hash was accepted' }
+          Import-Module "$root\QdfExport\QdfExport.psd1"
