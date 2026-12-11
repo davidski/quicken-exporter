@@ -12,7 +12,9 @@ Version 38 added `budget_analytics.category_status`.
 Version 41 fixed the decimal scale of money, shares and prices; added the
 `*_cents` columns and the `export_date` and `source_as_of` metadata keys; made
 `qdb_register_ref` unique; and limited `cleared` to `c` and `R`.
-Version 43 made every table `STRICT` and `transactions.account_id` `NOT NULL`.
+Version 43 made every table `STRICT` and `transactions.account_id` `NOT NULL`,
+and added `*_numeric` and `*_cents` columns for `fi_transactions.amount` and
+`scheduled_transactions.stored_amount`.
 
 **Reading the file requires SQLite 3.37 or later** (2021-11). Older libraries
 cannot open a database with `STRICT` tables and report a malformed schema.
@@ -32,6 +34,7 @@ cannot open a database with `STRICT` tables and report a malformed schema.
   (`NULL` when the source is `NULL`): `amount_cents` on `transactions`,
   `transaction_splits`, `scheduled_transactions` and
   `scheduled_transaction_splits`; `transactions.commission_cents`;
+  `fi_transactions.amount_cents`; `scheduled_transactions.stored_amount_cents`;
   `budget_amount_cents` and `secondary_amount_cents` on `budgets`;
   `investment_amount_cents`, `transaction_amount_cents` and
   `native_cash_balance_cents` on `investment_transactions`;
@@ -190,7 +193,7 @@ where possible.
 |---|---|
 | `register_transaction_id` | → `transactions.id` that this download was matched to, or `NULL`. |
 | `account_id` | → `accounts.id`. |
-| `transaction_date`, `amount`, `payee`, `fit_id`, `cleared` | As downloaded. |
+| `transaction_date`, `amount` / `amount_numeric`, `payee`, `fit_id`, `cleared` | As downloaded. |
 | `qdb_record_type`, `qdb_internal_id` (unique), `qdb_register_ref` | Source identifiers (`qdb_record_type` is `QDB:0x13c`). |
 | `link_method` | How the match was made: `FITID/0x086`, `0x096` (register link), or `NULL` (unmatched). |
 
@@ -264,7 +267,7 @@ schedule; past instances are ordinary rows in `transactions`.
 | `end_date` | Last scheduled date, or `NULL` if the schedule never ends. |
 | `remaining_payments` | Payments left, or `NULL` if unlimited. |
 | `amount` / `amount_numeric` | Amount Quicken shows for the next instance. |
-| `stored_amount` | Amount stored on the schedule; differs from `amount` when `amount_type` is not `fixed`. |
+| `stored_amount` / `stored_amount_numeric` | Amount stored on the schedule; differs from `amount` when `amount_type` is not `fixed`. |
 | `amount_type` | `fixed`, `estimated` (from recent payments), or `card_balance` (from the credit card balance). |
 | `payee`, `memo` | As entered on the schedule. |
 | `category`, `transfer_account` | Category name, or the other account's name for a transfer. A split schedule has its lines in `scheduled_transaction_splits`. |

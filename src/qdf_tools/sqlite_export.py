@@ -178,7 +178,8 @@ CREATE TABLE IF NOT EXISTS fi_transactions (
     qdb_record_type TEXT NOT NULL,
     qdb_internal_id INTEGER NOT NULL UNIQUE,
     qdb_register_ref INTEGER,
-    link_method TEXT CHECK (link_method IS NULL OR link_method IN ('0x096', 'FITID/0x086'))
+    link_method TEXT CHECK (link_method IS NULL OR link_method IN ('0x096', 'FITID/0x086')),
+    amount_numeric REAL GENERATED ALWAYS AS (CAST(amount AS REAL)) VIRTUAL
 ) STRICT;
 CREATE TABLE IF NOT EXISTS transaction_splits (
     id INTEGER PRIMARY KEY,
@@ -212,7 +213,8 @@ CREATE TABLE IF NOT EXISTS scheduled_transactions (
     frequency TEXT,
     method TEXT,
     reminder_lead_days INTEGER,
-    amount_numeric REAL GENERATED ALWAYS AS (CAST(amount AS REAL)) VIRTUAL
+    amount_numeric REAL GENERATED ALWAYS AS (CAST(amount AS REAL)) VIRTUAL,
+    stored_amount_numeric REAL GENERATED ALWAYS AS (CAST(stored_amount AS REAL)) VIRTUAL
 ) STRICT;
 CREATE TABLE IF NOT EXISTS scheduled_transaction_splits (
     id INTEGER PRIMARY KEY,
@@ -395,6 +397,8 @@ NUMERIC_GENERATED_COLUMNS = {
         "commission_numeric": "commission",
     },
     "transaction_splits": {"amount_numeric": "amount"},
+    "fi_transactions": {"amount_numeric": "amount"},
+    "scheduled_transactions": {"stored_amount_numeric": "stored_amount"},
 }
 
 # Money columns that also get an exact INTEGER ``*_cents`` shadow. These are
@@ -406,8 +410,9 @@ CENTS_SOURCE_COLUMNS = {
     "investment_position_balance_periods": ("market_value",),
     "transactions": ("amount", "commission"),
     "transaction_splits": ("amount",),
-    "scheduled_transactions": ("amount",),
+    "scheduled_transactions": ("amount", "stored_amount"),
     "scheduled_transaction_splits": ("amount",),
+    "fi_transactions": ("amount",),
 }
 
 

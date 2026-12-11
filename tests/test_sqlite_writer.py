@@ -610,6 +610,27 @@ def test_non_finite_values_are_rejected(formatter, value):
         formatter(Decimal(value))
 
 
+def test_fi_and_stored_amounts_have_numeric_and_cents_columns(tmp_path):
+    destination = tmp_path / "export.sqlite"
+    write_transactions(destination, [], source_format="test")
+
+    with sqlite3.connect(destination) as db:
+        db.execute(
+            "INSERT INTO fi_transactions(amount, qdb_record_type, qdb_internal_id) "
+            "VALUES ('-42.10', 'test', 1)"
+        )
+        db.execute("INSERT INTO scheduled_transactions(qdb_qid, stored_amount) VALUES (1, '0.29')")
+        assert db.execute(
+            "SELECT amount_numeric, amount_cents FROM fi_transactions"
+        ).fetchone() == (
+            -42.1,
+            -4210,
+        )
+        assert db.execute(
+            "SELECT stored_amount_numeric, stored_amount_cents FROM scheduled_transactions"
+        ).fetchone() == (0.29, 29)
+
+
 def test_old_cleared_check_is_rebuilt(tmp_path):
     destination = tmp_path / "export.sqlite"
     write_transactions(destination, [], source_format="test")
