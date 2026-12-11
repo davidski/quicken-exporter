@@ -15,7 +15,7 @@ BUDGET_ITEM_SIZE = 256
 
 
 def _dollars(cents: int) -> str:
-    return format(Decimal(cents) / Decimal(100), "f")
+    return format(Decimal(cents) / Decimal(100), ".2f")
 
 
 @dataclass(frozen=True)

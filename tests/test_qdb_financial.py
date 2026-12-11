@@ -464,8 +464,17 @@ def test_write_qdb_security_prices_to_sqlite(tmp_path):
         )
 
     assert rows == [
-        (7, "Vanguard Example", "VEX", "2024-01-02", "101.25", "102.5", "99.75", 12345),
-        (9, "Private Holding", None, "2024-01-03", "1", None, None, None),
+        (
+            7,
+            "Vanguard Example",
+            "VEX",
+            "2024-01-02",
+            "101.25000000",
+            "102.50000000",
+            "99.75000000",
+            12345,
+        ),
+        (9, "Private Holding", None, "2024-01-03", "1.00000000", None, None, None),
     ]
     assert metadata == {"security_count": "2", "security_price_count": "2"}
 
@@ -591,19 +600,20 @@ def test_write_qdb_investment_transactions_to_sqlite(tmp_path):
         "Brokerage",
         1,
         "Example Fund",
-        "-2.5",
-        "101.25",
-        "-250",
+        "-2.50000000",
+        "101.25000000",
+        "-250.00",
         "Sold",
         9002,
         1,
         9002,
         77,
-        "-250",
+        "-250.00",
     )
-    assert transaction == ("Example Fund", "101.25", "-2.5")
-    assert balance == ("-250", "-253.125", "-503.125")
-    assert position == ("-2.5", "101.25", "-253.125")
+    assert transaction == ("Example Fund", "101.25000000", "-2.50000000")
+    # -253.125 rounds half-even to -253.12.
+    assert balance == ("-250.00", "-253.12", "-503.12")
+    assert position == ("-2.50000000", "101.25000000", "-253.12")
 
 
 def test_investment_rows_do_not_join_by_account_key_ordinal(tmp_path):
@@ -1133,9 +1143,9 @@ def test_write_qdb_scheduled_transactions_to_sqlite(tmp_path):
         ).fetchall()
     assert rows == [
         (2, "Checking", "2026-10-02", "2029-10-02", 37, "-223.84", "estimated", None, "Loan"),
-        (3, "Visa", "2026-09-10", None, None, "-110", "fixed", "Utilities:Internet", None),
+        (3, "Visa", "2026-09-10", None, None, "-110.00", "fixed", "Utilities:Internet", None),
     ]
-    assert splits == [(0, None, "Loan", "-223.8"), (1, "Interest", None, "-0.04")]
+    assert splits == [(0, None, "Loan", "-223.80"), (1, "Interest", None, "-0.04")]
     with sqlite3.connect(destination) as connection:
         linked = connection.execute(
             "SELECT s.qdb_qid, c.name FROM scheduled_transactions s "

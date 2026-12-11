@@ -12,8 +12,10 @@ Version 38 added `budget_analytics.category_status`.
 
 ## Conventions
 
-- **Money, prices, shares are `TEXT`** holding exact decimal strings (for
-  example `-42.10`). Most such columns have a `*_numeric` `REAL` generated
+- **Money, prices, shares are `TEXT`** holding fixed-scale decimal strings:
+  money always has two decimal places (`-42.10`, `0.00`); shares and prices
+  always have eight (`12.50000000`). Derived values (market and investment
+  values) are rounded half-even to that scale. Most such columns have a `*_numeric` `REAL` generated
   column (`CAST(x AS REAL)`) for arithmetic and sorting. Sum the text column
   through `CAST`/`*_numeric` for quick work; parse the text for exact cents.
   Exception: `banking_account_balance_periods.balance_cents` is an integer.

@@ -487,8 +487,20 @@ def _date(value: dt.date | None) -> str | None:
     return value.isoformat() if value else None
 
 
-def _decimal(value: Decimal | None) -> str | None:
-    return format(value, "f") if value is not None else None
+def _fixed(value: Decimal | str | None, scale: Decimal) -> str | None:
+    # Fixed scale makes text equality reliable; "+ 0" turns "-0.00" into "0.00".
+    if value is None or value == "":
+        return None
+    return format(Decimal(value).quantize(scale) + 0, "f")
+
+
+def _money(value: Decimal | str | None) -> str | None:
+    return _fixed(value, Decimal("0.01"))
+
+
+def _quantity(value: Decimal | str | None) -> str | None:
+    """Format shares and prices (Quicken prices carry eight decimal places)."""
+    return _fixed(value, Decimal("0.00000001"))
 
 
 def _account_id(connection: sqlite3.Connection, name: str | None, section: str) -> int | None:
@@ -917,7 +929,7 @@ def write_transactions(
                 (
                     account_id,
                     _date(transaction.date),
-                    _decimal(transaction.amount),
+                    _money(transaction.amount),
                     transaction.payee,
                     transaction.downloaded_payee,
                     transaction.payee_source,
@@ -930,9 +942,9 @@ def write_transactions(
                     transaction.cleared,
                     transaction.section,
                     transaction.security,
-                    _decimal(transaction.price),
-                    _decimal(transaction.quantity),
-                    _decimal(transaction.commission),
+                    _quantity(transaction.price),
+                    _quantity(transaction.quantity),
+                    _money(transaction.commission),
                     (
                         transaction.raw.get("qdb_internal_id")
                         if isinstance(transaction.raw.get("qdb_internal_id"), int)
@@ -963,7 +975,7 @@ def write_transactions(
                         _transfer_account(split.category),
                         split.memo,
                         split.tag,
-                        _decimal(split.amount),
+                        _money(split.amount),
                     ),
                 )
             count += 1

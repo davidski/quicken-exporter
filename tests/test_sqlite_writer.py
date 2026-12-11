@@ -560,3 +560,28 @@ def test_deleting_an_account_cascades_to_its_rows(tmp_path):
         assert db.execute("SELECT COUNT(*) FROM transactions").fetchone()[0] == 1
         assert db.execute("SELECT COUNT(*) FROM transaction_splits").fetchone()[0] == 0
         assert db.execute("SELECT COUNT(*) FROM pragma_foreign_key_check").fetchone()[0] == 0
+
+
+def test_money_and_quantities_have_fixed_scale(tmp_path):
+    destination = tmp_path / "export.sqlite"
+    write_transactions(
+        destination,
+        [
+            QifTransaction(
+                account="Checking",
+                date=dt.date(2024, 1, 2),
+                amount=Decimal(4210) / Decimal(100),
+                commission=Decimal("-0.001"),
+                price=Decimal("1E+1"),
+                quantity=Decimal("2.5"),
+                splits=[QifSplit(category="Food", amount=Decimal(42))],
+            )
+        ],
+        source_format="test",
+    )
+
+    with sqlite3.connect(destination) as db:
+        assert db.execute(
+            "SELECT amount, commission, price, quantity FROM transactions"
+        ).fetchone() == ("42.10", "0.00", "10.00000000", "2.50000000")
+        assert db.execute("SELECT amount FROM transaction_splits").fetchone() == ("42.00",)

@@ -12,6 +12,7 @@ from decimal import Decimal
 from pathlib import Path
 
 from .qif import QifSplit, QifTransaction
+from .sqlite_export import _money, _quantity
 
 TYPE_13C = 0x13C
 TAG_CATALOG_TYPE = 0x7F
@@ -1392,9 +1393,9 @@ def write_qdb_security_prices_to_sqlite(
                     (
                         security_id,
                         price_date,
-                        price,
-                        row["high"].strip() or None,
-                        row["low"].strip() or None,
+                        _quantity(price),
+                        _quantity(row["high"].strip()),
+                        _quantity(row["low"].strip()),
                         volume,
                     ),
                 )
@@ -1430,9 +1431,9 @@ def write_qph_security_prices_to_sqlite(qdf_path: str | Path, destination: str |
                     (
                         security_id,
                         quote.price_date.isoformat(),
-                        quote.price,
-                        quote.high,
-                        quote.low,
+                        _quantity(quote.price),
+                        _quantity(quote.high),
+                        _quantity(quote.low),
                         quote.volume,
                     )
                 )
@@ -1705,10 +1706,10 @@ def write_qdb_investment_transactions_to_sqlite(
                 if security_ref and security_id is None:
                     raise ValueError(f"investment row references unknown security {security_ref}")
                 transaction_date = dt.date.fromisoformat(row["transaction_date"]).isoformat()
-                shares = str(Decimal(row["shares"]))
-                price = str(Decimal(row["price"]))
-                amount = str(Decimal(int(row["investment_amount"])) / Decimal(100))
-                transaction_amount = str(Decimal(int(row["transaction_amount"])) / Decimal(100))
+                shares = _quantity(row["shares"])
+                price = _quantity(row["price"])
+                amount = _money(Decimal(int(row["investment_amount"])) / Decimal(100))
+                transaction_amount = _money(Decimal(int(row["transaction_amount"])) / Decimal(100))
                 backfill_pair = (
                     int(row["backfill_pair"]) or None if row["backfill_pair"].strip() else None
                 )
@@ -1725,7 +1726,9 @@ def write_qdb_investment_transactions_to_sqlite(
                     raise ValueError(
                         f"investment row {account_handle}/{account_key} has no native_cash_balance"
                     )
-                native_cash_balance = str(Decimal(int(row["native_cash_balance"])) / Decimal(100))
+                native_cash_balance = _money(
+                    Decimal(int(row["native_cash_balance"])) / Decimal(100)
+                )
                 rows.append(
                     (
                         account_id,
@@ -2141,7 +2144,7 @@ def write_qdb_investment_balance_periods_to_sqlite(
                         account_id,
                         balance_date,
                         next_date,
-                        str(cash),
+                        _money(cash),
                         cash_balance_status,
                         (
                             "native_qaccess_balance_series"
@@ -2152,8 +2155,8 @@ def write_qdb_investment_balance_periods_to_sqlite(
                                 else "native_transaction_types"
                             )
                         ),
-                        str(investment_value),
-                        str(total_value),
+                        _money(investment_value),
+                        _money(total_value),
                     )
                 )
             next_dates: dict[tuple[str, int], str | None] = {}
@@ -2181,9 +2184,9 @@ def write_qdb_investment_balance_periods_to_sqlite(
                         security_id,
                         balance_date,
                         next_date,
-                        str(share_balance),
-                        str(price) if price is not None else None,
-                        str(market_value),
+                        _quantity(share_balance),
+                        _quantity(price),
+                        _money(market_value),
                     )
                 )
         connection.executemany(
@@ -2449,7 +2452,7 @@ def write_qdb_scheduled_transactions_to_sqlite(source: str | Path, destination: 
             return None if category in account_names else category_ids.get(category)
 
         def cents(value: str) -> str:
-            return str(Decimal(int(value)) / Decimal(100))
+            return _money(Decimal(int(value)) / Decimal(100))
 
         ids: dict[int, int] = {}
         for row in rows:
@@ -2531,7 +2534,7 @@ def write_qdb_fi_transactions_to_sqlite(
     transactions: list[QifTransaction],
 ) -> tuple[int, int]:
     """Materialize canonical FI rows and link them to register rows when reliable."""
-    from .sqlite_export import _account_id_with_metadata, _date, _decimal
+    from .sqlite_export import _account_id_with_metadata, _date
 
     directory = Path(source)
     canonical_to_register = {
@@ -2603,7 +2606,7 @@ def write_qdb_fi_transactions_to_sqlite(
                     register_transaction_id,
                     account_id,
                     _date(transaction.date),
-                    _decimal(transaction.amount),
+                    _money(transaction.amount),
                     transaction.payee,
                     transaction.fit_id or transaction.number,
                     transaction.cleared,
