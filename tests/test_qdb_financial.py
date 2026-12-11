@@ -300,6 +300,44 @@ def test_export_qdb_financial_always_excludes_internal_accounts(tmp_path):
         assert connection.execute("SELECT name FROM accounts").fetchall() == []
 
 
+def test_export_metadata_investment_counts_exclude_internal_account_rows(tmp_path):
+    source = tmp_path / "extract"
+    source.mkdir()
+    (source / "qdb-type-13c.bin").write_bytes(struct.pack("<II", 961, 0))
+    (source / "qdb-type-134.bin").write_bytes(struct.pack("<II", 211, 0))
+    (source / "qdb-account-map-134.bin").write_bytes(struct.pack("<4sIII", b"QATM", 1, 211, 0))
+    catalog = bytearray(850)
+    struct.pack_into("<I", catalog, 0, 1)
+    catalog[4] = 3
+    name = b"Tax Impact of 401(k) Accounts\x00"
+    catalog[5 : 5 + len(name)] = name
+    (source / "qdb-type-080.bin").write_bytes(struct.pack("<II", 850, 1) + bytes(catalog))
+    (source / "qdb-investment-transactions.tsv").write_text(
+        "register_ref\taccount\tkey\tsecurity_ref\tshares\tprice\tinvestment_amount\t"
+        "transaction_amount\tbackfill_pair\tis_backfill_cash\ttransfer_qid\t"
+        "xfer_account\tstart_location\tdestination_location\tnative_cash_balance\t"
+        "inv_txn_type\tinv_txn_type_name\tis_cash\ttransaction_date\n"
+        "9001\t1\t3\t0\t0\t0\t1000\t1000\t0\t0\t0\t0\t\t\t1000\t22\tXIn\t1\t2024-01-02\n",
+        encoding="utf-8",
+    )
+
+    destination = tmp_path / "financial.sqlite"
+    export_qdb_financial_to_sqlite(source, destination)
+    with sqlite3.connect(destination) as db:
+        table_counts = db.execute(
+            "SELECT COUNT(*), COUNT(transaction_id) FROM investment_transactions"
+        ).fetchone()
+        metadata = dict(
+            db.execute("SELECT key, value FROM metadata WHERE key LIKE 'investment_transaction%'")
+        )
+
+    assert table_counts == (0, 0)
+    assert metadata == {
+        "investment_transaction_count": "0",
+        "investment_transaction_linked_count": "0",
+    }
+
+
 def test_write_qdb_security_prices_to_sqlite(tmp_path):
     destination = tmp_path / "export.sqlite"
     write_transactions(destination, [], source_format="test-qdb")
