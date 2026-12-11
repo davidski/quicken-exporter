@@ -1764,14 +1764,6 @@ def write_qdb_investment_transactions_to_sqlite(
                        AND security_id IS NOT NULL
                  )"""
             )
-        connection.executemany(
-            "INSERT INTO metadata(key, value) VALUES (?, ?) "
-            "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-            [
-                ("investment_transaction_count", str(len(rows))),
-                ("investment_transaction_linked_count", str(linked)),
-            ],
-        )
     return len(rows), linked
 
 
@@ -2349,6 +2341,18 @@ def export_qdb_financial_to_sqlite(
         count = connection.execute("SELECT COUNT(*) FROM transactions").fetchone()[0]
         connection.execute(
             "UPDATE metadata SET value = ? WHERE key = 'transaction_count'", (str(count),)
+        )
+        # Recount after the DELETE so excluded internal-account rows are not counted.
+        investment_count, linked_count = connection.execute(
+            "SELECT COUNT(*), COUNT(transaction_id) FROM investment_transactions"
+        ).fetchone()
+        connection.executemany(
+            "INSERT INTO metadata(key, value) VALUES (?, ?) "
+            "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            [
+                ("investment_transaction_count", str(investment_count)),
+                ("investment_transaction_linked_count", str(linked_count)),
+            ],
         )
     return count
 
