@@ -24,7 +24,8 @@ cannot open a database with `STRICT` tables and report a malformed schema.
 - **Money, prices, shares are `TEXT`** holding fixed-scale decimal strings:
   money always has two decimal places (`-42.10`, `0.00`); shares and prices
   always have eight (`12.50000000`). Derived values (market and investment
-  values) are rounded half-even to that scale. Most such columns have a
+  values) are rounded half-even to that scale. `NaN` and infinite values fail
+  the export. Most such columns have a
   `*_numeric` `REAL` generated column (`CAST(x AS REAL)`) for comparing and
   sorting.
 - **Exact money arithmetic uses `*_cents`**, `INTEGER` generated columns

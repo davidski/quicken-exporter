@@ -537,11 +537,18 @@ def _date(value: dt.date | None) -> str | None:
     return value.isoformat() if value else None
 
 
+def _finite(value: Decimal | str) -> Decimal:
+    number = Decimal(value)
+    if not number.is_finite():
+        raise ValueError(f"non-finite money or quantity value: {value!r}")
+    return number
+
+
 def _fixed(value: Decimal | str | None, scale: Decimal) -> str | None:
     # Fixed scale makes text equality reliable; "+ 0" turns "-0.00" into "0.00".
     if value is None or value == "":
         return None
-    return format(Decimal(value).quantize(scale) + 0, "f")
+    return format(_finite(value).quantize(scale) + 0, "f")
 
 
 def _money(value: Decimal | str | None) -> str | None:

@@ -12,7 +12,7 @@ from decimal import Decimal
 from pathlib import Path
 
 from .qif import QifSplit, QifTransaction
-from .sqlite_export import _money, _quantity
+from .sqlite_export import _finite, _money, _quantity
 
 TYPE_13C = 0x13C
 TAG_CATALOG_TYPE = 0x7F
@@ -1708,7 +1708,7 @@ def write_qdb_investment_transactions_to_sqlite(
                 transaction_date = dt.date.fromisoformat(row["transaction_date"]).isoformat()
                 # A StkSplit's "shares" is the split ratio; 8 dp would leave share residue.
                 if row["inv_txn_type_name"].strip() == "StkSplit":
-                    shares = format(Decimal(row["shares"]), "f") if row["shares"].strip() else None
+                    shares = format(_finite(row["shares"]), "f") if row["shares"].strip() else None
                 else:
                     shares = _quantity(row["shares"])
                 price = _quantity(row["price"])

@@ -6,7 +6,13 @@ import pytest
 
 from qdf_tools.qdb_reports import REPORT_SCHEMA
 from qdf_tools.qif import QifCategory, QifSplit, QifTransaction
-from qdf_tools.sqlite_export import CENTS_SOURCE_COLUMNS, SCHEMA, write_transactions
+from qdf_tools.sqlite_export import (
+    CENTS_SOURCE_COLUMNS,
+    SCHEMA,
+    _money,
+    _quantity,
+    write_transactions,
+)
 
 
 def test_records_export_with_splits_accounts_and_schema_metadata(tmp_path):
@@ -595,6 +601,13 @@ def test_money_and_quantities_have_fixed_scale(tmp_path):
         for table, sources in CENTS_SOURCE_COLUMNS.items():
             columns = {row[1] for row in db.execute(f"PRAGMA table_xinfo({table})")}
             assert {f"{source}_cents" for source in sources} <= columns
+
+
+@pytest.mark.parametrize("value", ["NaN", "sNaN", "Infinity", "-Infinity"])
+@pytest.mark.parametrize("formatter", [_money, _quantity])
+def test_non_finite_values_are_rejected(formatter, value):
+    with pytest.raises(ValueError, match=value):
+        formatter(Decimal(value))
 
 
 def test_old_cleared_check_is_rebuilt(tmp_path):
