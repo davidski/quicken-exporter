@@ -1,6 +1,6 @@
 ---
 name: quicken-sqlite-query
-description: Query user-selected SQLite databases containing Quicken extracts for transactions, accounts, budgets, reports, and related ledger data. Use for read-only inspection or financial analysis of an existing extract; never query a network-share extract directly (cache it first). Do not use for editing Quicken files or reverse-engineering protected QDF files.
+description: Query user-selected SQLite databases containing Quicken extracts for transactions, accounts, budgets, reports, and related ledger data. Use for read-only inspection or financial analysis of an existing extract; never query a network-mounted (non-local) extract directly (cache it first). Do not use for editing Quicken files or reverse-engineering protected QDF files.
 ---
 
 # Quicken SQLite Query
@@ -16,7 +16,7 @@ description: Query user-selected SQLite databases containing Quicken extracts fo
    `QUICKEN_DB_PATH`. If neither exists, ask for a path or search only an
    explicitly agreed scope; never search broad personal storage. Confirm the
    selected file is the intended SQLite extract before querying it. Never query
-   the published or network-share file directly: run `scripts/cache_sqlite.py`
+   the network-mounted (non-local) file directly: run `scripts/cache_sqlite.py`
    on it and query only the printed local path (see Network snapshot).
 3. **Validate the extract.** On one read-only connection, inspect
    `PRAGMA database_list`, `PRAGMA quick_check` (or `integrity_check`),
@@ -95,9 +95,11 @@ before using them and report deliberate differences:
   residue of historical or zero-amount rows, so compare against a prior extract
   rather than expecting zero)
 
-Base exports write `schema_version` 38; 40 adds the saved-report tables. Tag
-reports use `transactions.tag` and `transaction_splits.tag`, which native exports
-fill through the `tags` catalog.
+Base exports write `schema_version` 38; a native export that includes saved
+reports is 40. Native exports fill `transactions.tag` and `transaction_splits.tag`
+from the `tags` catalog. A report's tag selection is stored in
+`report_filter_values` by native handle and name; map it to `tags` by hand and
+state the mapping used.
 
 Read [references/schema-and-semantics.md](references/schema-and-semantics.md)
 for the column map and focused query patterns.
@@ -111,9 +113,9 @@ account/date. See the reference for the SQL pattern and position lookup.
 
 ## Investment flows and performance
 
-For cash effects, use `transactions.amount` on investment rows: `Bought`, `SoldX`,
-and `Removed` are negative. `investment_transactions.transaction_amount` is not
-the cash effect for `SoldX`, `Removed`, `Added`, or `BoughtX`.
+For cash effects, use `transactions.amount` on investment rows: in native exports,
+`Bought`, `SoldX`, and `Removed` are negative or zero. `investment_transactions.transaction_amount`
+is not the cash effect for `SoldX`, `Removed`, `Added`, or `BoughtX`.
 
 `investment_transactions` may not contain every cash movement in an investment
 account. Income, fees and some transfers can exist only in `transactions`. For
@@ -150,7 +152,7 @@ start and end dates. Also check for:
 
 ## Network snapshot
 
-For the published or network-mounted extract, resolve the bundled helper and
+For a network-mounted (non-local) extract, resolve the bundled helper and
 run it once with the exact path to the found database:
 
 ```sh
