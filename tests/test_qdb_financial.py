@@ -179,6 +179,53 @@ def test_qdb_register_commission_is_decoded(tmp_path):
         ).fetchall() == [("19.95",), (None,)]
 
 
+def test_investment_register_amount_sign_follows_action(tmp_path):
+    catalog = bytearray(850)
+    struct.pack_into("<I", catalog, 0, 42)
+    catalog[4] = 8
+    catalog[5 : 5 + len(b"Brokerage\x00")] = b"Brokerage\x00"
+    (tmp_path / "qdb-type-080.bin").write_bytes(struct.pack("<II", 850, 1) + catalog)
+    records = []
+    for register_ref in (4001, 4002, 4003):
+        record = bytearray(211)
+        struct.pack_into("<I", record, 0, register_ref)
+        struct.pack_into("<H", record, 4, 42)
+        record[6:9] = bytes((1, 8, 126))
+        records.append(record)
+    (tmp_path / "qdb-type-0f7.bin").write_bytes(
+        struct.pack("<II", 211, len(records)) + b"".join(records)
+    )
+    (tmp_path / "qdb-register-splits.tsv").write_text(
+        "register_ref\tsplit_index\tcategory_handle\ttransfer_handle\tmemo_ref\tamount_cents\traw_hex\taccount\tkey\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "qdb-securities.tsv").write_text(
+        "qdb_security_ref\tname\tsymbol\n7\tExample Fund\tEXF\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "qdb-investment-transactions.tsv").write_text(
+        "register_ref\taccount\tkey\tsecurity_ref\tshares\tprice\tinvestment_amount\t"
+        "transaction_amount\tbackfill_pair\tis_backfill_cash\ttransfer_qid\t"
+        "xfer_account\tstart_location\tdestination_location\tnative_cash_balance\t"
+        "inv_txn_type\tinv_txn_type_name\tis_cash\ttransaction_date\n"
+        "4001\t42\t1\t7\t2.5\t101.25\t-25000\t-25000\t0\t0\t0\t0\t\t\t0\t17\tBought\t0\t2024-01-02\n"
+        "4002\t42\t2\t7\t-2.5\t101.25\t-25000\t-25000\t0\t0\t0\t0\t\t\t0\t18\tSoldX\t0\t2024-01-02\n"
+        "4003\t42\t3\t7\t2.5\t101.25\t-25000\t-25000\t0\t0\t0\t0\t\t\t0\t19\tBoughtX\t0\t2024-01-02\n",
+        encoding="utf-8",
+    )
+
+    amounts = {
+        transaction.raw["qdb_register_ref"]: transaction.amount
+        for transaction in parse_qdb_register_transactions(tmp_path)
+    }
+
+    assert amounts == {
+        4001: Decimal("-250.00"),  # Bought: cash out
+        4002: Decimal("-250.00"),  # SoldX: shares out
+        4003: Decimal("250.00"),  # BoughtX: matches its bank-side legs
+    }
+
+
 def test_qdb_register_number_falls_back_to_register_body(tmp_path):
     catalog = bytearray(850)
     struct.pack_into("<I", catalog, 0, 42)

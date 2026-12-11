@@ -114,7 +114,7 @@ accounts (plus cash-side investment register entries).
 | `id` | Primary key. |
 | `account_id` | → `accounts.id`. |
 | `transaction_date` | Posting date. |
-| `amount` / `amount_numeric` | Signed amount; negative is money out. |
+| `amount` / `amount_numeric` | Signed amount; negative is money out. For investment rows with a security, the magnitude is the cash amount and the sign is the direction: `Bought`, `SoldX` and `Removed` are negative (cash or shares leave the account); other security actions (`Sold`, `BoughtX`, `Added`, dividends, …) are non-negative. Cash-only rows keep Quicken's signed amount. |
 | `payee` | Payee as shown in the register. |
 | `downloaded_payee` | Payee as the bank sent it, when different. |
 | `payee_source` | Which source field `payee` came from (often `NULL`). |
@@ -180,7 +180,7 @@ Investment register actions.
 | `security_id` | → `securities.id`; `NULL` for cash-only actions. |
 | `shares`, `price` | Share count and price. |
 | `investment_amount` | Effect on the investment side. |
-| `transaction_amount` | Effect on cash. |
+| `transaction_amount` | Quicken's signed cash amount for the row. It is not the effect on cash for `SoldX`, `Removed`, `Added` or `BoughtX`; use `transactions.amount` for the exported sign. |
 | `backfill_pair_ref`, `is_backfill_cash` | Links the synthetic cash leg Quicken creates for some actions to its partner. |
 | `transfer_qdb_register_ref` | Other side of a cash transfer (`transactions.qdb_register_ref` of the other leg). |
 | `transfer_account` | QDB account handle of the other side, not `accounts.id`. Join `accounts.qdb_handle`. Self-referencing handles are not transfers. The name is `transactions.transfer_account`. |
