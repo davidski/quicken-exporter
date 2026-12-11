@@ -850,7 +850,7 @@ def write_transactions(
         connection.executemany(
             "INSERT INTO metadata(key, value) VALUES (?, ?)",
             [
-                ("schema_version", "37"),
+                ("schema_version", "38"),
                 ("source_format", source_format),
                 ("extract_date", extract_date),
             ]

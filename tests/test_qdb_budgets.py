@@ -308,15 +308,16 @@ def test_budget_analytics_category_status_keeps_every_budget_row(tmp_path):
                 (4, 21, "5.00"),
             ],
         )
+        category_ids = dict(connection.execute("SELECT name, id FROM categories"))
         assert connection.execute(
-            "SELECT item_index, category_qid, category_status, budget_amount "
-            "FROM budget_analytics ORDER BY item_index"
+            "SELECT item_index, category_qid, category_status, category_name, category_id, "
+            "budget_amount FROM budget_analytics ORDER BY item_index"
         ).fetchall() == [
-            (0, 22, "category", "40.00"),
-            (1, 23, "group", "250.00"),
-            (2, 24, "account", "10.00"),
-            (3, 99, "unresolved", "42.50"),
-            (4, 21, "category", "5.00"),
+            (0, 22, "category", "Food:Groceries", category_ids["Food:Groceries"], "40.00"),
+            (1, 23, "group", "Food", category_ids["Food"], "250.00"),
+            (2, 24, "account", None, None, "10.00"),
+            (3, 99, "unresolved", None, None, "42.50"),
+            (4, 21, "category", "Food", category_ids["Food"], "5.00"),
         ]
 
 
@@ -331,5 +332,8 @@ def test_budget_analytics_category_status_reaches_existing_exports(tmp_path):
     write_transactions(destination, [], source_format="test-qdb")
     with sqlite3.connect(destination) as connection:
         columns = [row[1] for row in connection.execute("PRAGMA table_info(budget_analytics)")]
+        count = connection.execute("SELECT COUNT(*) FROM budget_analytics").fetchone()[0]
     assert columns[-1] == "category_status"
-
+    # budgets is dropped and rebuilt on every export, so the view is empty here
+    # but must still be queryable.
+    assert count == 0
