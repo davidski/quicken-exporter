@@ -150,6 +150,10 @@ where possible.
 
 `id`, `qdb_security_ref` (unique), `name`, `symbol`.
 
+`name` is the full security name. The qaccess name API stops at 32 bytes, so
+when the extracted name is a prefix of the name in `qdb-type-0f2.bin`, the
+longer one is used.
+
 ### `security_prices`
 
 Price history. `security_id` → `securities.id`, `price_date`, `price`,

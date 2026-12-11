@@ -256,6 +256,7 @@ internal static class ExtractQdbFinancial
         }
         finally { Marshal.FreeHGlobal(basePointer); }
 
+        var fullNames = ReadFullSecurityNames(Path.Combine(outputDir, "qdb-type-0f2.bin"));
         var name = Marshal.AllocHGlobal(256);
         var symbol = Marshal.AllocHGlobal(64);
         var securityCount = 0;
@@ -275,9 +276,16 @@ internal static class ExtractQdbFinancial
                     for (var index = 0; index < 64; index++) Marshal.WriteByte(symbol, index, 0);
                     if (securityNameAndSymbol(IntPtr.Zero, db, name, symbol, securityRef, 255) == 0)
                         continue;
+                    // SIGetSecurityNameAndSymbol stops at 32 bytes whatever
+                    // nameLength says; take the 0xf2 name when it extends it.
+                    var securityName = Marshal.PtrToStringAnsi(name) ?? "";
+                    string fullName;
+                    if (fullNames.TryGetValue(securityRef, out fullName) &&
+                        fullName.Length > securityName.Length && fullName.StartsWith(securityName, StringComparison.Ordinal))
+                        securityName = fullName;
                     securities.WriteLine(
                         securityRef.ToString(CultureInfo.InvariantCulture) + "\t" +
-                        CleanField(Marshal.PtrToStringAnsi(name)) + "\t" +
+                        CleanField(securityName) + "\t" +
                         CleanField(Marshal.PtrToStringAnsi(symbol))
                     );
                     securityCount++;
@@ -321,6 +329,27 @@ internal static class ExtractQdbFinancial
             Marshal.FreeHGlobal(name);
         }
         Console.WriteLine("security prices: securities=" + securityCount + " quotes=" + quoteCount);
+    }
+
+    // Type 0xf2 holds one 390-byte record per security: the uint32 security
+    // ref at offset 0 and the untruncated ANSI name as a C string at offset 4.
+    private static System.Collections.Generic.Dictionary<uint, string> ReadFullSecurityNames(string source)
+    {
+        var names = new System.Collections.Generic.Dictionary<uint, string>();
+        if (!File.Exists(source)) return names;
+        var data = File.ReadAllBytes(source); if (data.Length < 8) return names;
+        var size = BitConverter.ToInt32(data, 0); var count = BitConverter.ToInt32(data, 4);
+        if (size != 390 || count < 0 || 8L + (long)size * count > data.Length) return names;
+        for (int i = 0; i < count; i++)
+        {
+            var off = 8 + i * size;
+            var end = Array.IndexOf(data, (byte)0, off + 4, size - 4);
+            if (end < 0) end = off + size;
+            var text = System.Text.Encoding.Default.GetString(data, off + 4, end - off - 4);
+            var securityRef = BitConverter.ToUInt32(data, off);
+            if (securityRef != 0 && text.Length > 0) names[securityRef] = text;
+        }
+        return names;
     }
 
     private sealed class UnsupportedRecordTypeException : Exception
