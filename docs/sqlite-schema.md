@@ -182,7 +182,8 @@ Investment register actions.
 | `investment_amount` | Effect on the investment side. |
 | `transaction_amount` | Effect on cash. |
 | `backfill_pair_ref`, `is_backfill_cash` | Links the synthetic cash leg Quicken creates for some actions to its partner. |
-| `transfer_qdb_register_ref`, `transfer_account` | Other side of a cash transfer. |
+| `transfer_qdb_register_ref` | Other side of a cash transfer (`transactions.qdb_register_ref` of the other leg). |
+| `transfer_account` | QDB account handle of the other side, not `accounts.id`. Join `accounts.qdb_handle`. Self-referencing handles are not transfers. The name is `transactions.transfer_account`. |
 | `native_cash_balance` | Quicken's own running cash balance after this row. |
 
 ### `banking_account_balance_periods`

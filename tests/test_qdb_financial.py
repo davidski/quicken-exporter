@@ -595,6 +595,64 @@ def test_investment_rows_do_not_join_by_account_key_ordinal(tmp_path):
         )
 
 
+def test_investment_transfer_names_come_from_other_account_only(tmp_path):
+    destination = tmp_path / "export.sqlite"
+    write_transactions(
+        destination,
+        [
+            QifTransaction(
+                account="Checking",
+                account_type="Bank",
+                date=dt.date(2024, 1, 2),
+                amount=Decimal("-15739.00"),
+                raw={
+                    "qdb_account_handle": 88,
+                    "qdb_register_ref": 500,
+                    "qdb_transfer_register_ref": 600,
+                },
+            ),
+            QifTransaction(
+                account="Brokerage",
+                account_type="Investing",
+                date=dt.date(2024, 1, 2),
+                amount=Decimal("15739.00"),
+                raw={
+                    "qdb_account_handle": 77,
+                    "qdb_internal_id": 123,
+                    "qdb_register_ref": 600,
+                    "qdb_transfer_register_ref": 500,
+                },
+            ),
+            QifTransaction(
+                account="Brokerage",
+                account_type="Investing",
+                date=dt.date(2024, 1, 3),
+                amount=Decimal("100.00"),
+                raw={"qdb_account_handle": 77, "qdb_register_ref": 700},
+            ),
+        ],
+        source_format="test-qdb",
+    )
+    (tmp_path / "qdb-investment-transactions.tsv").write_text(
+        "register_ref\taccount\tkey\tsecurity_ref\tshares\tprice\tinvestment_amount\t"
+        "transaction_amount\tbackfill_pair\tis_backfill_cash\ttransfer_qid\t"
+        "xfer_account\tstart_location\tdestination_location\tnative_cash_balance\t"
+        "inv_txn_type\tinv_txn_type_name\tis_cash\ttransaction_date\n"
+        "600\t77\t3\t0\t0\t0\t1573900\t1573900\t0\t0\t500\t88\t\t\t0\t0\tXOut\t1\t2024-01-02\n"
+        "700\t77\t4\t0\t0\t0\t10000\t0\t0\t0\t700\t77\t\t\t0\t0\tBoughtX\t0\t2024-01-03\n",
+        encoding="utf-8",
+    )
+
+    assert write_qdb_investment_transactions_to_sqlite(tmp_path, destination) == (2, 2)
+    with sqlite3.connect(destination) as db:
+        names = dict(
+            db.execute("SELECT qdb_register_ref, transfer_account FROM transactions").fetchall()
+        )
+
+    assert names[600] == "Checking"
+    assert names[700] is None
+
+
 def test_write_qdb_register_balance_periods_uses_register_amounts(tmp_path):
     destination = tmp_path / "export.sqlite"
     write_transactions(

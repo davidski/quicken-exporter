@@ -1779,6 +1779,23 @@ def write_qdb_investment_transactions_to_sqlite(
                        AND security_id IS NOT NULL
                  )"""
             )
+            # Name transfers only from a leg in a different account; a self-referencing
+            # sidecar handle (Quicken reuses the field on non-transfer rows) yields NULL.
+            connection.execute(
+                """UPDATE transactions
+                   SET transfer_account = COALESCE(
+                           (SELECT a.name FROM transactions o JOIN accounts a ON a.id = o.account_id
+                            WHERE o.id = transactions.transfer_transaction_id
+                              AND o.account_id <> transactions.account_id),
+                           (SELECT a.name FROM investment_transactions i
+                            JOIN accounts a ON a.qdb_handle = i.transfer_account
+                            WHERE i.transaction_id = transactions.id
+                              AND a.id <> transactions.account_id))
+                   WHERE transfer_account IS NULL
+                     AND (transfer_transaction_id IS NOT NULL
+                          OR id IN (SELECT transaction_id FROM investment_transactions
+                                    WHERE transfer_account IS NOT NULL))"""
+            )
     return len(rows), linked
 
 
