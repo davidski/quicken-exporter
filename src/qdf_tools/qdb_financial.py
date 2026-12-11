@@ -2122,7 +2122,10 @@ def write_qdb_investment_balance_periods_to_sqlite(
                         price is None or transaction_price[0] >= price_dates[price_index]
                     ):
                         price = transaction_price[1]
-                    market_value = share_balance * price if price is not None else Decimal(0)
+                    # Round per position so the stored rows add up to the stored totals.
+                    market_value = (
+                        Decimal(_money(share_balance * price)) if price is not None else Decimal(0)
+                    )
                     investment_value += market_value
                     if share_balance or price is not None:
                         position_values.append(
@@ -2134,8 +2137,9 @@ def write_qdb_investment_balance_periods_to_sqlite(
                                 market_value,
                             )
                         )
+                rounded_cash = Decimal(_money(cash))
                 account_values.append(
-                    (balance_date, cash, investment_value, cash + investment_value)
+                    (balance_date, rounded_cash, investment_value, rounded_cash + investment_value)
                 )
             for index, (balance_date, cash, investment_value, total_value) in enumerate(
                 account_values

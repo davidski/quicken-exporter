@@ -242,6 +242,11 @@ Periods include future-dated rows, so as-of queries must cut at the date.
 Account-level investment balance history: `cash_balance`,
 `investment_value`, `total_value` (+ `*_numeric`), over balance periods.
 
+Each position's `market_value` is rounded to cents first, so `investment_value`
+equals the sum of that date's positions and `total_value` equals
+`cash_balance` + `investment_value`, exactly in cents (schema 43+; earlier
+versions rounded the unrounded sum and could differ by a few cents).
+
 - `cash_balance_status`: `anchored` when the cash series starts from a known
   balance; `unanchored_opening_balance` when the starting cash is unknown, so
   cash figures may be offset by a constant.

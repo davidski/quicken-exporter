@@ -1184,3 +1184,34 @@ def test_export_records_source_as_of(tmp_path, monkeypatch, explicit):
         metadata = dict(db.execute("SELECT key, value FROM metadata"))
     assert metadata["source_as_of"] == (explicit or modified.isoformat(timespec="seconds"))
     assert metadata["export_date"] == metadata["extract_date"] == dt.date.today().isoformat()
+
+
+def test_investment_value_is_the_sum_of_rounded_positions(tmp_path):
+    destination = tmp_path / "export.sqlite"
+    write_transactions(destination, [], source_format="test", accounts=[("Brokerage", None)])
+    with sqlite3.connect(destination) as db:
+        for security in (1, 2):
+            db.execute(
+                "INSERT INTO securities(id, qdb_security_ref, name) VALUES (?, ?, 'Fund')",
+                (security, security),
+            )
+            # 1 share at 1.005 is 1.00 per position (half-even), but 2.01 summed unrounded.
+            db.execute(
+                "INSERT INTO investment_transactions(account_id, register_key, transaction_date, "
+                "transaction_type, security_id, shares, price, investment_amount, "
+                "transaction_amount, native_cash_balance) "
+                "SELECT id, ?, '2024-01-02', 'Added', ?, '1', '1.005', '0', '0', '0.10' "
+                "FROM accounts",
+                (security, security),
+            )
+
+    write_qdb_investment_balance_periods_to_sqlite(None, destination)
+
+    with sqlite3.connect(destination) as db:
+        assert db.execute(
+            "SELECT SUM(market_value_cents) FROM investment_position_balance_periods"
+        ).fetchone() == (200,)
+        assert db.execute(
+            "SELECT cash_balance_cents, investment_value_cents, total_value_cents "
+            "FROM investment_account_balance_periods"
+        ).fetchone() == (10, 200, 210)
