@@ -95,8 +95,10 @@ latest transaction date or the database file timestamp as a substitute.
 
 The project can materialize portable QIF data or a native Windows QDF
 extraction. `source_format` and `schema_version` identify which path produced
-the database. A native QDF export may contain saved reports and native account
-handles; a QIF materialization may not. Do not infer that a missing optional
+the database. A base export is schema 38; a native export that includes saved
+reports is schema 40. A native QDF export may contain saved reports and native
+account handles; a QIF
+materialization may not. Do not infer that a missing optional
 table means an empty Quicken feature—report it as unavailable in this export.
 
 For a quick availability check:
@@ -147,6 +149,18 @@ QDF exports generally use the account-register `0xf7` amount stream when it is
 valid and use a transaction-derived fallback otherwise. The canonical
 financial `0x13c` rows are in `fi_transactions`; they must not be added to a
 register-backed balance when they represent the same ledger entries.
+
+## Tags
+
+`tags` is the catalog (`name`, `qdb_handle`). `transactions.tag` and
+`transaction_splits.tag` are tag names stored as text, not foreign keys; native
+exports fill them by resolving the tag handle through the catalog, so join by
+name. QIF materializations split `Category/Tag` only on the transaction line, into
+`transactions.category` and `transactions.tag`. QIF split lines are not split: the
+tag stays in `transaction_splits.category` as `Category/Tag` text, and
+`transaction_splits.tag` is NULL. Native exports fill `transaction_splits.tag`
+from the catalog. For tag totals, apply SKILL.md rule 6 (split rows; exclude the
+`--Split--` parent).
 
 ## Category hierarchy and transfer pairing
 
@@ -221,7 +235,7 @@ There are three deliberately different transaction representations:
 
 - `investment_transactions` preserves native register rows, including rows
   with no common `transactions` match. It is the source for shares, prices,
-  investment/cash amounts, transaction types, transfer IDs, and opening or
+  native amounts, transaction types, transfer IDs, and opening or
   backfill metadata.
 
 The safe optional join is:
@@ -232,7 +246,7 @@ SELECT i.transaction_date,
        i.security_id,
        i.shares,
        i.price,
-       i.transaction_amount,
+       t.amount_numeric AS cash_amount,
        t.payee,
        t.memo,
        t.category,
@@ -242,6 +256,19 @@ LEFT JOIN transactions AS t ON t.id = i.transaction_id
 WHERE i.account_id = :account_id
 ORDER BY i.transaction_date, i.id;
 ```
+
+Investment amounts and transfer names:
+
+- `transactions.amount` on an investment row with a security is the cash
+  magnitude with its direction: in native exports, `Bought`, `SoldX`, and
+  `Removed` are negative or zero; other security actions (`Sold`, `BoughtX`,
+  `Added`, dividends) are never negative. Cash-only rows keep the register sign. Use it for cash effects.
+- `investment_transactions.transaction_amount` is Quicken's native signed
+  amount. It is not the cash effect for `SoldX`, `Removed`, `Added`, or `BoughtX`.
+- `transactions.transfer_account` names the other account on investment rows,
+  from the linked leg or the transfer handle. It is never the row's own account.
+- `investment_transactions.transfer_account` is a QDB account handle. Join
+  `accounts.qdb_handle`, not `accounts.id`.
 
 For FI/register reconciliation, join only through the recorded register link:
 
