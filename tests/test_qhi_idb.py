@@ -106,7 +106,11 @@ def test_qhi_idb_export_preserves_rooms_items_and_fields(tmp_path):
         )
         assert connection.execute(
             "SELECT value FROM metadata WHERE key = 'schema_version'"
-        ).fetchone() == ("9",)
+        ).fetchone() == ("10",)
+        assert not connection.execute(
+            "SELECT name FROM pragma_table_list "
+            "WHERE type = 'table' AND NOT strict AND name NOT LIKE 'sqlite_%'"
+        ).fetchall()
         item_columns = {row[1] for row in connection.execute("PRAGMA table_info(items)")}
         assert not {"field_3_integer", "field_4_integer"} & item_columns
         tables = {

@@ -4,8 +4,9 @@ from decimal import Decimal
 
 import pytest
 
+from qdf_tools.qdb_reports import REPORT_SCHEMA
 from qdf_tools.qif import QifCategory, QifSplit, QifTransaction
-from qdf_tools.sqlite_export import CENTS_SOURCE_COLUMNS, write_transactions
+from qdf_tools.sqlite_export import CENTS_SOURCE_COLUMNS, SCHEMA, write_transactions
 
 
 def test_records_export_with_splits_accounts_and_schema_metadata(tmp_path):
@@ -51,7 +52,7 @@ def test_records_export_with_splits_accounts_and_schema_metadata(tmp_path):
             "Weekly shop",
         )
         assert db.execute("SELECT value FROM metadata WHERE key = 'schema_version'").fetchone() == (
-            "41",
+            "43",
         )
         extract_date = db.execute(
             "SELECT value FROM metadata WHERE key = 'extract_date'"
@@ -150,7 +151,7 @@ def test_write_transactions_removes_legacy_raw_price_date_column(tmp_path):
         columns = {row[1] for row in db.execute("PRAGMA table_info(security_prices)")}
         version = db.execute("SELECT value FROM metadata WHERE key = 'schema_version'").fetchone()
     assert "qdb_date_word" not in columns
-    assert version == ("41",)
+    assert version == ("43",)
 
 
 def test_write_transactions_removes_legacy_account_raw_json_column(tmp_path):
@@ -169,7 +170,7 @@ def test_write_transactions_removes_legacy_account_raw_json_column(tmp_path):
         columns = {row[1] for row in db.execute("PRAGMA table_info(accounts)")}
         version = db.execute("SELECT value FROM metadata WHERE key = 'schema_version'").fetchone()
     assert "raw_json" not in columns
-    assert version == ("41",)
+    assert version == ("43",)
 
 
 def test_account_transaction_balances_view_is_removed(tmp_path):
@@ -624,3 +625,26 @@ def test_duplicate_register_ref_fails_the_export(tmp_path):
 
     with pytest.raises(sqlite3.IntegrityError, match="qdb_register_ref"):
         write_transactions(tmp_path / "export.sqlite", rows, source_format="test")
+
+
+def test_non_strict_export_is_rebuilt_as_strict(tmp_path):
+    destination = tmp_path / "export.sqlite"
+    with sqlite3.connect(destination) as db:
+        db.executescript((SCHEMA + REPORT_SCHEMA).replace(") STRICT;", ");"))
+
+    write_transactions(
+        destination, [_register_row("Checking", 1, None, "1", "Food")], source_format="test"
+    )
+
+    with sqlite3.connect(destination) as db:
+        tables = db.execute("SELECT name, strict FROM pragma_table_list WHERE type = 'table'")
+        assert {name for name, strict in tables if not strict} <= {
+            "sqlite_schema",
+            "sqlite_temp_schema",
+        }
+        for (view,) in db.execute("SELECT name FROM sqlite_master WHERE type = 'view'").fetchall():
+            db.execute(f"SELECT * FROM {view}").fetchall()
+        assert db.execute("SELECT amount_cents, amount_numeric FROM transactions").fetchone() == (
+            100,
+            1.0,
+        )

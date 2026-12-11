@@ -6,7 +6,9 @@ What the Quicken Home Inventory export contains. It is built from a
 update this page when it changes. This is a separate database from the
 financial export ([sqlite-schema.md](sqlite-schema.md)).
 
-Current `schema_version`: **9**. Checked against a real export on 2026-10-26.
+Current `schema_version`: **10** (version 10 made every table `STRICT`, so
+reading the file requires SQLite 3.37 or later). Version 9 was checked against a
+real export on 2026-10-26.
 
 ## Conventions
 
