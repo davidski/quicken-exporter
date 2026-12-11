@@ -141,7 +141,9 @@ def test_write_qdb_budgets_materializes_all_budgets_and_preserves_category_join(
             "month",
             "item_index",
             "category_qid",
+            "category_id",
             "category_name",
+            "is_parent_remainder",
             "budget_amount",
             "secondary_amount",
             "budget_amount_numeric",
@@ -176,3 +178,93 @@ def test_category_catalog_uses_handles_for_account_exclusion(tmp_path):
         assert connection.execute(
             "SELECT name, qdb_handle FROM categories ORDER BY qdb_handle"
         ).fetchall() == [("Checking", 4172)]
+
+
+def test_budget_only_nested_category_gets_parent_and_resolves_in_budget_analytics(tmp_path):
+    # Synthetic: the child is referenced only by a budget row, and its parent is
+    # not in the native catalog at all.  The parent must still be materialized.
+    catalog = bytearray(850 * 3)
+    for offset, (qid, type_code, name) in enumerate(
+        ((11, 1, "Food:Groceries"), (12, 1, "Food:ZZZZZ"), (13, 3, "Checking"))
+    ):
+        record = catalog[offset * 850 : (offset + 1) * 850]
+        struct.pack_into("<I", record, 0, qid)
+        record[4] = type_code
+        encoded = name.encode() + b"\0"
+        record[5 : 5 + len(encoded)] = encoded
+        catalog[offset * 850 : (offset + 1) * 850] = record
+    (tmp_path / "qdb-type-080.bin").write_bytes(struct.pack("<II", 850, 3) + bytes(catalog))
+
+    destination = tmp_path / "budget-only.sqlite"
+    write_transactions(destination, [], source_format="test-qdb")
+    # Group sentinel and account rows are excluded; only the child is a category.
+    assert write_qdb_category_catalog_to_sqlite(tmp_path, destination) == 1
+
+    with sqlite3.connect(destination) as connection:
+        connection.execute(
+            "INSERT INTO budgets(budget_qid, budget_name, budget_date, year, month, item_count, "
+            "item_index, category_qid, flags, budget_amount, secondary_amount) "
+            "VALUES (1, 'Plan', '2026-01-01', 2026, 1, 1, 0, 11, 0, '100', '0')"
+        )
+        assert connection.execute(
+            "SELECT name, depth, parent_id IS NOT NULL FROM categories ORDER BY depth"
+        ).fetchall() == [("Food", 0, 0), ("Food:Groceries", 1, 1)]
+        assert connection.execute(
+            "SELECT category_name FROM budget_analytics WHERE category_qid = 11"
+        ).fetchone() == ("Food:Groceries",)
+
+
+def test_group_sentinel_budget_lines_resolve_to_parent_category(tmp_path):
+    # Synthetic: "Food:ZZZZZ" and nested "Home:Garden:ZZZZZ" are Quicken's
+    # group-remainder sentinels.  They stay out of categories, but their budget
+    # amounts resolve to the parent with is_parent_remainder = 1.
+    records = (
+        (31, 1, "Food"),
+        (32, 1, "Food:Groceries"),
+        (33, 1, "Food:ZZZZZ"),
+        (34, 1, "Home:Garden"),
+        (35, 1, "Home:Garden:ZZZZZ"),
+        (36, 3, "Checking"),
+    )
+    catalog = bytearray(850 * len(records))
+    for offset, (qid, type_code, name) in enumerate(records):
+        record = catalog[offset * 850 : (offset + 1) * 850]
+        struct.pack_into("<I", record, 0, qid)
+        record[4] = type_code
+        encoded = name.encode() + b"\0"
+        record[5 : 5 + len(encoded)] = encoded
+        catalog[offset * 850 : (offset + 1) * 850] = record
+    (tmp_path / "qdb-type-080.bin").write_bytes(
+        struct.pack("<II", 850, len(records)) + bytes(catalog)
+    )
+
+    destination = tmp_path / "sentinels.sqlite"
+    write_transactions(destination, [], source_format="test-qdb")
+    assert write_qdb_category_catalog_to_sqlite(tmp_path, destination) == 3
+
+    with sqlite3.connect(destination) as connection:
+        connection.executemany(
+            "INSERT INTO budgets(budget_qid, budget_name, budget_date, year, month, item_count, "
+            "item_index, category_qid, flags, budget_amount, secondary_amount) "
+            "VALUES (1, 'Plan', '2026-01-01', 2026, 1, 4, ?, ?, 0, ?, '0')",
+            [(0, 33, "250.00"), (1, 32, "40.00"), (2, 36, "10.00"), (3, 35, "75.00")],
+        )
+        category_ids = dict(connection.execute("SELECT name, id FROM categories"))
+        assert connection.execute("SELECT name FROM categories ORDER BY name").fetchall() == [
+            ("Food",),
+            ("Food:Groceries",),
+            ("Home",),
+            ("Home:Garden",),
+        ]
+        assert connection.execute(
+            "SELECT qdb_handle, name, parent_name FROM category_group_sentinels ORDER BY qdb_handle"
+        ).fetchall() == [(33, "Food:ZZZZZ", "Food"), (35, "Home:Garden:ZZZZZ", "Home:Garden")]
+        assert connection.execute(
+            "SELECT item_index, category_qid, category_name, category_id, "
+            "is_parent_remainder, budget_amount FROM budget_analytics ORDER BY item_index"
+        ).fetchall() == [
+            (0, 33, "Food", category_ids["Food"], 1, "250.00"),
+            (1, 32, "Food:Groceries", category_ids["Food:Groceries"], 0, "40.00"),
+            (2, 36, None, None, 0, "10.00"),
+            (3, 35, "Home:Garden", category_ids["Home:Garden"], 1, "75.00"),
+        ]

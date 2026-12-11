@@ -34,6 +34,11 @@ CREATE TABLE IF NOT EXISTS categories (
     parent_id INTEGER REFERENCES categories(id) ON DELETE SET NULL,
     depth INTEGER NOT NULL DEFAULT 0
 );
+CREATE TABLE IF NOT EXISTS category_group_sentinels (
+    qdb_handle INTEGER PRIMARY KEY,
+    name TEXT NOT NULL,
+    parent_name TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS tags (
     id INTEGER PRIMARY KEY,
     name TEXT NOT NULL UNIQUE,
@@ -324,7 +329,11 @@ SELECT
     budgets.month,
     budgets.item_index,
     budgets.category_qid,
-    categories.name AS category_name,
+    -- A ':ZZZZZ' group sentinel resolves to its parent category; account targets stay NULL.
+    COALESCE(parents.id, categories.id) AS category_id,
+    COALESCE(sentinels.parent_name, categories.name) AS category_name,
+    CASE WHEN sentinels.qdb_handle IS NULL THEN 0 ELSE 1 END
+        AS is_parent_remainder,
     budgets.budget_amount,
     budgets.secondary_amount,
     CAST(budgets.budget_amount AS REAL) AS budget_amount_numeric,
@@ -335,7 +344,11 @@ SELECT
         AS has_manual_rollover_amount
 FROM budgets
 LEFT JOIN categories
-    ON categories.qdb_handle = budgets.category_qid;
+    ON categories.qdb_handle = budgets.category_qid
+LEFT JOIN category_group_sentinels AS sentinels
+    ON sentinels.qdb_handle = budgets.category_qid
+LEFT JOIN categories AS parents
+    ON parents.name = sentinels.parent_name;
 """
 
 NUMERIC_GENERATED_COLUMNS = {
