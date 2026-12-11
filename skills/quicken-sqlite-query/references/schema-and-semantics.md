@@ -321,8 +321,13 @@ GROUP BY category_qid;
 
 Alternatively, read only the rollup rows for top-level parents. Cross-check
 one parent: rollup = own amount + sum of children. `category_qid` can also be
-an account `qdb_handle` (a budgeted transfer), so resolve unmatched handles
-against `accounts.qdb_handle` before calling them unknown.
+an account `qdb_handle` (a budgeted transfer). Use `budget_analytics.category_status`
+to classify each line instead of guessing: `category`, `group` (a `:ZZZZZ`
+sentinel, `category_name` is its parent), `account` (`category_name` is NULL),
+or `unresolved` (`category_name` is NULL). `unresolved` rows keep their
+`budget_amount`; they are not proof of a deleted category, since some are
+non-category targets such as paycheck objects. Include or exclude them
+explicitly and say which you did.
 
 ## Saved reports
 

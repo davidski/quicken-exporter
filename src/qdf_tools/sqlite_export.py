@@ -343,7 +343,15 @@ SELECT
     CASE WHEN (budgets.flags & 0x0800) <> 0 THEN 1 ELSE 0 END
         AS rollover_enabled,
     CASE WHEN CAST(budgets.secondary_amount AS REAL) <> 0 THEN 1 ELSE 0 END
-        AS has_manual_rollover_amount
+        AS has_manual_rollover_amount,
+    -- Every budget row is kept; this says how its category_qid resolved.
+    CASE
+        WHEN sentinels.qdb_handle IS NOT NULL THEN 'group'
+        WHEN categories.id IS NOT NULL THEN 'category'
+        WHEN EXISTS (SELECT 1 FROM accounts WHERE accounts.qdb_handle = budgets.category_qid)
+            THEN 'account'
+        ELSE 'unresolved'
+    END AS category_status
 FROM budgets
 LEFT JOIN categories
     ON categories.qdb_handle = budgets.category_qid
