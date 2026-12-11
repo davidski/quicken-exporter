@@ -2352,6 +2352,8 @@ def export_qdb_financial_to_sqlite(
 
 # SchedTransaction::GetAmountType: how Quicken computes the amount it shows.
 SCHEDULED_AMOUNT_TYPES = {0: "fixed", 1: "estimated", 2: "card_balance"}
+# SchedTransaction::GetRemindType: "Remind me" or "Automatically enter".
+SCHEDULED_ENTRY_MODES = {0: "remind", 1: "auto_enter"}
 # GetRemainingPayments returns 999 for schedules with no payment limit.
 SCHEDULED_UNLIMITED_PAYMENTS = 999
 
@@ -2415,11 +2417,14 @@ def write_qdb_scheduled_transactions_to_sqlite(source: str | Path, destination: 
             category, transfer = target(int(row["category"]), int(row["transfer_account"]))
             remaining = int(row["remaining_payments"])
             amount_type = int(row["amount_type"])
+            entry_mode = SCHEDULED_ENTRY_MODES.get(int(row["remind_type"]))
+            if entry_mode is None:
+                raise ValueError(f"unknown remind type {row['remind_type']} for schedule {qid}")
             cursor = connection.execute(
                 "INSERT INTO scheduled_transactions(qdb_qid, account_id, next_date, end_date, "
                 "remaining_payments, amount, stored_amount, amount_type, payee, memo, category, "
-                "category_id, transfer_account, frequency, method, reminder_lead_days) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
+                "category_id, transfer_account, frequency, method, entry_mode, lead_days) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
                 "ON CONFLICT(qdb_qid) DO NOTHING",
                 (
                     qid,
@@ -2437,7 +2442,8 @@ def write_qdb_scheduled_transactions_to_sqlite(source: str | Path, destination: 
                     transfer,
                     row["frequency"] or None,
                     row["method"] or None,
-                    int(row["reminder_lead_days"]),
+                    entry_mode,
+                    int(row["lead_days"]),
                 ),
             )
             if cursor.rowcount:

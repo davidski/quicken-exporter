@@ -210,7 +210,8 @@ CREATE TABLE IF NOT EXISTS scheduled_transactions (
     transfer_account TEXT,
     frequency TEXT,
     method TEXT,
-    reminder_lead_days INTEGER,
+    entry_mode TEXT NOT NULL CHECK (entry_mode IN ('remind', 'auto_enter')),
+    lead_days INTEGER,
     amount_numeric REAL GENERATED ALWAYS AS (CAST(amount AS REAL)) VIRTUAL,
     stored_amount_numeric REAL GENERATED ALWAYS AS (CAST(stored_amount AS REAL)) VIRTUAL
 ) STRICT;
@@ -422,6 +423,7 @@ CONSTRAINED_TABLES = {
 CONSTRAINED_TABLES["transactions"].append("cleared IN ('c', 'R')")
 CONSTRAINED_TABLES["fi_transactions"].append("cleared IN ('c', 'R')")
 CONSTRAINED_TABLES["investment_account_balance_periods"].append("CHECK (cash_balance_status")
+CONSTRAINED_TABLES["scheduled_transactions"].append("entry_mode IN")
 
 CATEGORY_LINKED_TABLES = (
     "transactions",
@@ -911,7 +913,7 @@ def write_transactions(
         connection.executemany(
             "INSERT INTO metadata(key, value) VALUES (?, ?)",
             [
-                ("schema_version", "46"),
+                ("schema_version", "47"),
                 ("export_date", export_date),
                 # Older name for export_date, still read by existing consumers.
                 ("extract_date", export_date),

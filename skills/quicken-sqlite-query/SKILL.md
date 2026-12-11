@@ -98,7 +98,7 @@ before using them and report deliberate differences:
   residue of historical or zero-amount rows, so compare against a prior extract
   rather than expecting zero)
 
-Exports write `schema_version` 46; the saved-report tables always exist and are
+Exports write `schema_version` 47; the saved-report tables always exist and are
 empty when the source has none. Schema 43+ tables are `STRICT` and need SQLite 3.37 or later. Native exports fill `transactions.tag` and `transaction_splits.tag`
 from the `tags` catalog. A report's tag selection is stored in
 `report_filter_values` by native handle and name; map it to `tags` by hand and

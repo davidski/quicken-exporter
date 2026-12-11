@@ -64,7 +64,7 @@ def test_records_export_with_splits_accounts_and_schema_metadata(tmp_path):
             "Weekly shop",
         )
         assert db.execute("SELECT value FROM metadata WHERE key = 'schema_version'").fetchone() == (
-            "46",
+            "47",
         )
         extract_date = db.execute(
             "SELECT value FROM metadata WHERE key = 'extract_date'"
@@ -161,7 +161,7 @@ def test_write_transactions_removes_legacy_raw_price_date_column(tmp_path):
         columns = {row[1] for row in db.execute("PRAGMA table_info(security_prices)")}
         version = db.execute("SELECT value FROM metadata WHERE key = 'schema_version'").fetchone()
     assert "qdb_date_word" not in columns
-    assert version == ("46",)
+    assert version == ("47",)
 
 
 def test_write_transactions_removes_legacy_account_raw_json_column(tmp_path):
@@ -180,7 +180,7 @@ def test_write_transactions_removes_legacy_account_raw_json_column(tmp_path):
         columns = {row[1] for row in db.execute("PRAGMA table_info(accounts)")}
         version = db.execute("SELECT value FROM metadata WHERE key = 'schema_version'").fetchone()
     assert "raw_json" not in columns
-    assert version == ("46",)
+    assert version == ("47",)
 
 
 def test_account_transaction_balances_view_is_removed(tmp_path):
@@ -609,7 +609,10 @@ def test_fi_and_stored_amounts_have_numeric_and_cents_columns(tmp_path):
 
     with sqlite3.connect(destination) as db:
         db.execute("INSERT INTO fi_transactions(amount, qdb_internal_id) VALUES ('-42.10', 1)")
-        db.execute("INSERT INTO scheduled_transactions(qdb_qid, stored_amount) VALUES (1, '0.29')")
+        db.execute(
+            "INSERT INTO scheduled_transactions(qdb_qid, stored_amount, entry_mode) "
+            "VALUES (1, '0.29', 'remind')"
+        )
         assert db.execute(
             "SELECT amount_numeric, amount_cents FROM fi_transactions"
         ).fetchone() == (
@@ -700,5 +703,24 @@ def test_export_without_reports_has_empty_report_tables(tmp_path):
         assert db.execute("SELECT COUNT(*) FROM reports").fetchone() == (0,)
         assert db.execute("SELECT COUNT(*) FROM report_readable").fetchone() == (0,)
         assert db.execute("SELECT value FROM metadata WHERE key = 'schema_version'").fetchone() == (
-            "46",
+            "47",
         )
+
+
+def test_rewrite_recreates_scheduled_transactions_without_entry_mode(tmp_path):
+    destination = tmp_path / "export.sqlite"
+    write_transactions(destination, [])
+    with sqlite3.connect(destination) as db:
+        db.execute("DROP TABLE scheduled_transaction_splits")
+        db.execute("DROP TABLE scheduled_transactions")
+        db.execute(
+            "CREATE TABLE scheduled_transactions (id INTEGER PRIMARY KEY, "
+            "qdb_qid INTEGER NOT NULL UNIQUE, reminder_lead_days INTEGER) STRICT"
+        )
+
+    write_transactions(destination, [])
+
+    with sqlite3.connect(destination) as db:
+        columns = {row[1] for row in db.execute("PRAGMA table_info(scheduled_transactions)")}
+    assert {"entry_mode", "lead_days"} <= columns
+    assert "reminder_lead_days" not in columns

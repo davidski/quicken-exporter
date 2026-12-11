@@ -30,7 +30,7 @@ Common extract designs include:
 - `transactions` with one parent row per transaction and `transaction_splits` containing category/payee/amount detail;
 - the revised native export's register-first `transactions` rows (QDB register records) with parallel FI/download rows in `fi_transactions`;
 - canonical posting tables such as `transaction_lines`;
-- `scheduled_transactions` / `scheduled_transaction_splits` for Quicken's scheduled bills, deposits, and transfers (future instances only; never add them to ledger totals);
+- `scheduled_transactions` / `scheduled_transaction_splits` for Quicken's scheduled bills, deposits, and transfers (future instances only; never add them to ledger totals). `entry_mode` (schema 47+) says whether Quicken only reminds (`remind`) or enters the transaction itself (`auto_enter`), `lead_days` days before `next_date`;
 - specialized tables for investments, balances, or reports.
 
 Determine which design is present before aggregating. If splits exist, do not sum a `--Split--` parent together with its split rows. Confirm whether amounts are stored as decimal values, integer minor units such as cents, or signed values whose direction must be inferred from account type and transaction type.
@@ -96,7 +96,7 @@ latest transaction date or the database file timestamp as a substitute.
 `source_as_of` (schema 41+) is the source QDF's modification time: use it to say
 how fresh the data is, and report it as unavailable when absent.
 
-`schema_version` identifies the export (46; before 46, an export with saved
+`schema_version` identifies the export (47; before 46, an export with saved
 reports was one higher than one without). Schema 43+
 tables are `STRICT`; a `malformed database schema` error means the reader's
 SQLite is older than 3.37. From schema 46 the saved-report tables always exist

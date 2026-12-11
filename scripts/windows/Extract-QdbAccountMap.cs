@@ -387,6 +387,8 @@ internal static class ExtractQdbAccountMap
         var frequency = Load<GetText>(module, "?GetFrequencyText@SchedTransaction@@QAE_NPADH@Z");
         var method = Load<GetText>(module, "?GetSchedTransMethodText@SchedTransaction@@QAEXPADH@Z");
         var leadTime = Load<GetClearStatus>(module, "?GetLeadTime@SchedTransaction@@QAEHXZ");
+        // 0 = remind, 1 = automatically enter.
+        var remindType = Load<GetClearStatus>(module, "?GetRemindType@SchedTransaction@@QAE?AW4SCHED_TXN_REMIND_TYPE_ENUM@@XZ");
         var numSplits = Load<NumSplits>(module, "?GetNumSplits@Transaction@@QAEHXZ");
         var getSplit = Load<GetSplit>(module, "?GetSplit@Transaction@@QAEXHPAUQDB_SPLIT_Q03v1_TYPE@@@Z");
         var self = Marshal.AllocHGlobal(0x10000);
@@ -409,7 +411,7 @@ internal static class ExtractQdbAccountMap
             using (var writer = new StreamWriter(Path.Combine(directory, "qdb-scheduled-transactions.tsv"), false, new UTF8Encoding(false)))
             using (var splitWriter = new StreamWriter(Path.Combine(directory, "qdb-scheduled-transaction-splits.tsv"), false, new UTF8Encoding(false)))
             {
-                writer.WriteLine("qid\taccount\ttransfer_account\tcategory\tnext_date\tend_date\tremaining_payments\tamount_cents\tstored_amount_cents\tamount_type\tpayee\tmemo\tfrequency\tmethod\treminder_lead_days");
+                writer.WriteLine("qid\taccount\ttransfer_account\tcategory\tnext_date\tend_date\tremaining_payments\tamount_cents\tstored_amount_cents\tamount_type\tpayee\tmemo\tfrequency\tmethod\tlead_days\tremind_type");
                 splitWriter.WriteLine("qid\tline\tcategory\ttransfer\tamount_cents");
                 for (uint index = 0; index < count; index++)
                 {
@@ -422,7 +424,7 @@ internal static class ExtractQdbAccountMap
                             id, account(self), xferAccount(self, false), category(self),
                             readDate(nextDate), readDate(endDate), remaining(self),
                             amount(self), storedAmount(self), amountType(self),
-                            text(payee), text(memo), text(frequency), text(method), leadTime(self) }));
+                            text(payee), text(memo), text(frequency), text(method), leadTime(self), remindType(self) }));
                         var splits = numSplits(self);
                         for (var line = 0; line < splits; line++)
                         {
