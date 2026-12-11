@@ -150,6 +150,7 @@ def test_write_qdb_budgets_materializes_all_budgets_and_preserves_category_join(
             "secondary_amount_numeric",
             "rollover_enabled",
             "has_manual_rollover_amount",
+            "category_status",
         ]
 
 
@@ -268,3 +269,71 @@ def test_group_sentinel_budget_lines_resolve_to_parent_category(tmp_path):
             (2, 36, None, None, 0, "10.00"),
             (3, 35, "Home:Garden", category_ids["Home:Garden"], 1, "75.00"),
         ]
+
+
+def test_budget_analytics_category_status_keeps_every_budget_row(tmp_path):
+    # Synthetic: one budget line per resolution path, plus a handle that
+    # resolves to nothing.  Every line must survive with its amount.
+    records = ((21, 1, "Food"), (22, 1, "Food:Groceries"), (23, 1, "Food:ZZZZZ"))
+    catalog = bytearray(850 * len(records))
+    for offset, (qid, type_code, name) in enumerate(records):
+        record = catalog[offset * 850 : (offset + 1) * 850]
+        struct.pack_into("<I", record, 0, qid)
+        record[4] = type_code
+        encoded = name.encode() + b"\0"
+        record[5 : 5 + len(encoded)] = encoded
+        catalog[offset * 850 : (offset + 1) * 850] = record
+    (tmp_path / "qdb-type-080.bin").write_bytes(
+        struct.pack("<II", 850, len(records)) + bytes(catalog)
+    )
+
+    destination = tmp_path / "status.sqlite"
+    write_transactions(
+        destination, [], source_format="test-qdb", accounts=[("Synthetic Bank", "Bank")]
+    )
+    with sqlite3.connect(destination) as connection:
+        connection.execute("UPDATE accounts SET qdb_handle = 24 WHERE name = 'Synthetic Bank'")
+    write_qdb_category_catalog_to_sqlite(tmp_path, destination)
+
+    with sqlite3.connect(destination) as connection:
+        connection.executemany(
+            "INSERT INTO budgets(budget_qid, budget_name, budget_date, year, month, item_count, "
+            "item_index, category_qid, flags, budget_amount, secondary_amount) "
+            "VALUES (1, 'Plan', '2026-01-01', 2026, 1, 5, ?, ?, 0, ?, '0')",
+            [
+                (0, 22, "40.00"),
+                (1, 23, "250.00"),
+                (2, 24, "10.00"),
+                (3, 99, "42.50"),
+                (4, 21, "5.00"),
+            ],
+        )
+        category_ids = dict(connection.execute("SELECT name, id FROM categories"))
+        assert connection.execute(
+            "SELECT item_index, category_qid, category_status, category_name, category_id, "
+            "budget_amount FROM budget_analytics ORDER BY item_index"
+        ).fetchall() == [
+            (0, 22, "category", "Food:Groceries", category_ids["Food:Groceries"], "40.00"),
+            (1, 23, "group", "Food", category_ids["Food"], "250.00"),
+            (2, 24, "account", None, None, "10.00"),
+            (3, 99, "unresolved", None, None, "42.50"),
+            (4, 21, "category", "Food", category_ids["Food"], "5.00"),
+        ]
+
+
+def test_budget_analytics_category_status_reaches_existing_exports(tmp_path):
+    destination = tmp_path / "existing.sqlite"
+    write_transactions(destination, [], source_format="test-qdb")
+    with sqlite3.connect(destination) as connection:
+        # Simulate a file written before category_status existed.
+        connection.execute("DROP VIEW budget_analytics")
+        connection.execute("CREATE VIEW budget_analytics AS SELECT 1 AS budget_qid")
+
+    write_transactions(destination, [], source_format="test-qdb")
+    with sqlite3.connect(destination) as connection:
+        columns = [row[1] for row in connection.execute("PRAGMA table_info(budget_analytics)")]
+        count = connection.execute("SELECT COUNT(*) FROM budget_analytics").fetchone()[0]
+    assert columns[-1] == "category_status"
+    # budgets is dropped and rebuilt on every export, so the view is empty here
+    # but must still be queryable.
+    assert count == 0

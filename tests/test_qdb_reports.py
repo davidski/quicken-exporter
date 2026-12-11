@@ -129,7 +129,7 @@ def test_write_qdb_reports_to_existing_sqlite(tmp_path):
         ).fetchone() == ("1",)
         assert connection.execute(
             "SELECT value FROM metadata WHERE key = 'schema_version'"
-        ).fetchone() == ("39",)
+        ).fetchone() == ("40",)
         for table in ("reports", "report_components", "report_filter_groups"):
             columns = {row[1] for row in connection.execute(f"PRAGMA table_info({table})")}
             assert not any("raw" in column for column in columns)

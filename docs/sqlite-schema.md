@@ -6,8 +6,9 @@ What the export database contains. The source of truth is `SCHEMA` in
 The home inventory export is a separate database; see
 [qhi-sqlite-schema.md](qhi-sqlite-schema.md).
 
-Current `schema_version`: **39**. The base export writes 37; adding the saved-report tables raises it to 39.
+Current `schema_version`: **40**. The base export writes 38; adding the saved-report tables raises it to 40.
 Version 37 added `transaction_splits.transfer_transaction_id`.
+Version 38 added `budget_analytics.category_status`.
 
 ## Conventions
 
@@ -286,7 +287,7 @@ settings.
 | `banking_account_balance_intervals` | Banking balance periods with `account_name`, `account_type`, and `balance` in dollars. |
 | `investment_account_balance_intervals` | Investment account periods with account name/type and REAL value columns. |
 | `investment_position_balance_intervals` | Position periods with account and security name/symbol and REAL values. |
-| `budget_analytics` | Budgets joined to category. `category_name` and `category_id` (→ `categories.id`; join `categories` for the parent's `qdb_handle`) come from `categories`, or from the parent for a `:ZZZZZ` sentinel. `is_parent_remainder` is 1 for a sentinel line, else 0. Account-target lines have NULL `category_name`/`category_id`. Also `rollover_enabled` and `has_manual_rollover_amount` flags. |
+| `budget_analytics` | Budgets joined to category. `category_name` and `category_id` (→ `categories.id`; join `categories` for the parent's `qdb_handle`) come from `categories`, or from the parent for a `:ZZZZZ` sentinel. `is_parent_remainder` is 1 for a sentinel line, else 0. `category_status` says how `category_qid` resolved: `category` (a `categories` row), `group` (a `:ZZZZZ` sentinel, attributed to its parent; `category_id` is NULL if the parent has no `categories` row), `account` (an `accounts.qdb_handle`, a budgeted transfer; NULL `category_name`/`category_id`), or `unresolved` (none of these; NULL `category_name`/`category_id`). Every `budgets` row is kept, including unresolved ones with their amounts. Unresolved does not mean a deleted category: some are non-category targets, such as paycheck objects the exporter does not decode yet, so include or exclude them explicitly. Also `rollover_enabled` and `has_manual_rollover_amount` flags. |
 | `report_readable` | Reports flattened with their components. |
 | `unpaired_transfers` | Transfer rows with no linked other leg (opening balances excluded), plus `account_name`. Should be empty; rows here point to a decoding gap or a missing leg. |
 
