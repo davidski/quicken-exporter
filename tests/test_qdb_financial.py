@@ -125,7 +125,8 @@ def test_qdb_register_and_split_tags_are_exported(tmp_path):
     )
     (tmp_path / "qdb-register-splits.tsv").write_text(
         "register_ref\tsplit_index\tcategory_handle\ttransfer_handle\tmemo_ref\tamount_cents\traw_hex\taccount\tkey\n"
-        "1002\t0\t5\t7\t0\t500\t00\t42\t2\n",
+        "1002\t0\t5\t7\t0\t500\t00\t42\t2\n"
+        "1002\t1\t0\t7\t0\t300\t00\t42\t2\n",
         encoding="utf-8",
     )
 
@@ -138,9 +139,10 @@ def test_qdb_register_and_split_tags_are_exported(tmp_path):
         assert connection.execute(
             "SELECT qdb_register_ref, tag FROM transactions ORDER BY qdb_register_ref"
         ).fetchall() == [(1001, "Vacation"), (1002, None)]
-        assert connection.execute("SELECT category, tag FROM transaction_splits").fetchall() == [
-            ("Groceries", "Vacation")
-        ]
+        # A tag handle in the second reference is not a transfer.
+        assert connection.execute(
+            "SELECT category, transfer_account, tag FROM transaction_splits ORDER BY line_number"
+        ).fetchall() == [("Groceries", None, "Vacation"), (None, None, "Vacation")]
 
 
 def test_qdb_register_commission_is_decoded(tmp_path):

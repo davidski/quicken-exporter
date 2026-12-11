@@ -531,7 +531,9 @@ def _qdb_native_split_overrides(
             category = f"[{catalog_names.get(category_handle, str(category_handle))}]"
         elif category_name is not None:
             category = category_name
-        elif transfer_handle:
+        elif transfer_handle in account_catalog:
+            # The second reference is usually the split's tag handle; only an
+            # account handle there is a transfer.
             category = f"[{catalog_names.get(transfer_handle, str(transfer_handle))}]"
         else:
             category = None
