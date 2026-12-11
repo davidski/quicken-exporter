@@ -152,8 +152,8 @@ register-backed balance when they represent the same ledger entries.
 
 `tags` is the catalog (`name`, `qdb_handle`). `transactions.tag` and
 `transaction_splits.tag` are tag names stored as text, not foreign keys; they are
-filled by resolving the tag handle through the catalog, so join by name. For tag totals, apply SKILL.md rule 6 (split rows; exclude the
-`--Split--` parent).
+filled by resolving the tag handle through the catalog, so join by name. For tag
+totals, apply SKILL.md rule 6 (split rows; exclude the `--Split--` parent).
 
 ## Category hierarchy and transfer pairing
 
