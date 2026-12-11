@@ -2312,11 +2312,19 @@ def export_qdb_financial_to_sqlite(
     start_date: dt.date | None = None,
     end_date: dt.date | None = None,
     qdf_path: str | Path | None = None,
+    source_as_of: str | None = None,
 ) -> int:
-    """Materialize a complete extracted QDB directory as a financial SQLite export."""
+    """Materialize a complete extracted QDB directory as a financial SQLite export.
+
+    ``source_as_of`` is the source QDF's modification time; it defaults to the
+    current mtime of ``qdf_path`` and is omitted when neither is given.
+    """
     from .sqlite_export import write_transactions
 
     directory = Path(source)
+    if source_as_of is None and qdf_path is not None:
+        modified = dt.datetime.fromtimestamp(Path(qdf_path).stat().st_mtime)
+        source_as_of = modified.astimezone().isoformat(timespec="seconds")
     register_transactions = parse_qdb_register_transactions(directory)
     fi_transactions = parse_qdb_fi_transactions(directory)
     if start_date or end_date:
@@ -2340,6 +2348,7 @@ def export_qdb_financial_to_sqlite(
         transactions,
         source_format="qdb-api-register-0xf7-with-fi-transactions",
         source_name=directory.name,
+        source_as_of=source_as_of,
     )
     write_qdb_fi_transactions_to_sqlite(directory, destination, fi_transactions)
     write_qdb_category_catalog_to_sqlite(directory, destination)

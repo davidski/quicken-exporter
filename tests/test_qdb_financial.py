@@ -1,7 +1,10 @@
 import datetime as dt
+import os
 import sqlite3
 import struct
 from decimal import Decimal
+
+import pytest
 
 from qdf_tools.qdb_financial import (
     _investment_cash_delta,
@@ -1157,3 +1160,27 @@ def test_write_qdb_scheduled_transactions_to_sqlite(tmp_path):
         ).fetchall()
     assert linked == [(2, None), (3, "Utilities:Internet")]
     assert linked_splits == [(0, None), (1, "Interest")]
+
+
+@pytest.mark.parametrize("explicit", [None, "2020-05-06T07:08:09-08:00"])
+def test_export_records_source_as_of(tmp_path, monkeypatch, explicit):
+    source = tmp_path / "extract"
+    source.mkdir()
+    (source / "qdb-type-13c.bin").write_bytes(struct.pack("<II", 961, 0))
+    (source / "qdb-type-080.bin").write_bytes(struct.pack("<II", 850, 0))
+    (source / "qdb-account-map-134.bin").write_bytes(struct.pack("<4sIII", b"QATM", 1, 211, 0))
+    qdf = tmp_path / "source.QDF"
+    qdf.write_bytes(b"")
+    modified = dt.datetime(2020, 1, 2, 3, 4, 5).astimezone()
+    os.utime(qdf, (modified.timestamp(), modified.timestamp()))
+    monkeypatch.setattr(
+        "qdf_tools.qdb_financial.write_qph_security_prices_to_sqlite", lambda *args: 0
+    )
+
+    destination = tmp_path / "financial.sqlite"
+    export_qdb_financial_to_sqlite(source, destination, qdf_path=qdf, source_as_of=explicit)
+
+    with sqlite3.connect(destination) as db:
+        metadata = dict(db.execute("SELECT key, value FROM metadata"))
+    assert metadata["source_as_of"] == (explicit or modified.isoformat(timespec="seconds"))
+    assert metadata["export_date"] == metadata["extract_date"] == dt.date.today().isoformat()

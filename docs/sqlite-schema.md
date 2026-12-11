@@ -84,10 +84,16 @@ are names stored as text, not foreign keys.
 ### `metadata`
 
 Key/value facts about the export (`key` primary key, `value` text).
-Common keys: `schema_version`, `source_format`, `extract_date`,
+Common keys: `schema_version`, `source_format`, `export_date`, `source_as_of`,
 `transaction_count`, `security_count`, `security_price_count`,
 `budget_count`, `budget_year_count`, `saved_report_count`, and
 `account_*_source` keys naming where account attributes were read from.
+
+- `export_date`: the day the database was written. `extract_date` holds the
+  same value under its older name.
+- `source_as_of`: the source QDF file's modification time (ISO 8601 with UTC
+  offset), so an old source stays visible even in a new export. Absent when the
+  export ran from an extraction directory without `--qdf-path`.
 
 ### `accounts`
 

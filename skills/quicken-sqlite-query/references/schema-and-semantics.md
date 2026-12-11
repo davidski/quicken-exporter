@@ -80,7 +80,7 @@ SELECT key, value
 FROM metadata
 WHERE key IN (
   'schema_version', 'source_format', 'source_name', 'source',
-  'extract_date',
+  'export_date', 'extract_date', 'source_as_of',
   'balance_source', 'saved_report_count', 'budget_count',
   'account_count', 'transaction_count', 'fi_transaction_count',
   'fi_linked_count'
@@ -92,6 +92,9 @@ When present, `extract_date` is the ISO (`YYYY-MM-DD`) date on which the
 SQLite database was materialized. Validate it with `date(value) IS NOT NULL`
 and report it as unavailable when the key is absent or invalid. Do not use the
 latest transaction date or the database file timestamp as a substitute.
+`export_date` (schema 41+) is the same date under a clearer name.
+`source_as_of` (schema 41+) is the source QDF's modification time: use it to say
+how fresh the data is, and report it as unavailable when absent.
 
 `source_format` and `schema_version` identify the export. A base export is
 schema 38; a native export that includes saved reports is schema 40. Saved

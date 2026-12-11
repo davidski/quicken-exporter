@@ -21,10 +21,12 @@ description: Query user-selected SQLite databases containing Quicken extracts fo
 3. **Validate the extract.** On one read-only connection, inspect
    `PRAGMA database_list`, `PRAGMA quick_check` (or `integrity_check`),
    `sqlite_master`, relevant schemas, and `metadata`. Record the SQLite/schema
-   version, source format/name, valid `extract_date`, row counts, optional
+   version, source format/name, valid `export_date`/`extract_date`,
+   `source_as_of`, row counts, optional
    tables, budget/report counts, FI/register links, and balance provenance.
-   `extract_date` is materialization date, not data-coverage end date. Report
-   unavailable fields.
+   `extract_date` (same as `export_date`) is materialization date, and
+   `source_as_of` is the source QDF's modification time; neither is a
+   data-coverage end date. Report unavailable fields.
 4. **Use the right ledger.** Use `transactions` as the register-first surface
    for ordinary analysis and `transactions.payee` for displayed payees. Use
    `fi_transactions` only for download-specific data or explicit reconciliation

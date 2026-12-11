@@ -637,6 +637,7 @@ def write_transactions(
     *,
     source_format: str,
     source_name: str | None = None,
+    source_as_of: str | None = None,
     accounts: Iterable[tuple[str, str | None]] = (),
     categories: Iterable[QifCategory | str] = (),
     tags: Iterable[tuple[str, int | None] | str] = (),
@@ -885,15 +886,18 @@ def write_transactions(
         connection.execute("DELETE FROM tags")
         connection.execute("DELETE FROM accounts")
         connection.execute("DELETE FROM metadata")
-        extract_date = dt.date.today().isoformat()
+        export_date = dt.date.today().isoformat()
         connection.executemany(
             "INSERT INTO metadata(key, value) VALUES (?, ?)",
             [
                 ("schema_version", "38"),
                 ("source_format", source_format),
-                ("extract_date", extract_date),
+                ("export_date", export_date),
+                # Older name for export_date, still read by existing consumers.
+                ("extract_date", export_date),
             ]
-            + ([("source_name", source_name)] if source_name else []),
+            + ([("source_name", source_name)] if source_name else [])
+            + ([("source_as_of", source_as_of)] if source_as_of else []),
         )
         for account_name, account_type in accounts:
             _account_id_with_metadata(connection, account_name, account_type or "Account")
