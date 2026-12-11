@@ -8,7 +8,6 @@
 * **sqlite:** add numeric and cents columns for FI and stored amounts ([04bbd03](https://github.com/davidski/quicken-exporter/commit/04bbd03b80cec9eae7bce35afc3ff2957865ea85))
 * **sqlite:** make every export table STRICT ([f6944f7](https://github.com/davidski/quicken-exporter/commit/f6944f78483001781534192c0f6aa9344357dbb9))
 * **sqlite:** make transactions.account_id NOT NULL ([4d576ea](https://github.com/davidski/quicken-exporter/commit/4d576eaf3327cd4d220803193fe82d577818ceaf))
-* **sqlite:** STRICT tables, stricter values, exact investment cents ([fe58a39](https://github.com/davidski/quicken-exporter/commit/fe58a39dbed3f258124f0019e95472817b587293))
 
 
 ### Bug Fixes
@@ -19,7 +18,6 @@
 
 ### Documentation
 
-* clarify user and maintainer release flows ([80404c7](https://github.com/davidski/quicken-exporter/commit/80404c72eef093981924e2cbcfa3f5da4145b257))
 * clarify user and maintainer release flows ([8723329](https://github.com/davidski/quicken-exporter/commit/8723329477fafad74a26db1e3b60ac572b77cf91))
 
 ## 0.1.0 (2026-12-11)
