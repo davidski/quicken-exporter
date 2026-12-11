@@ -6,9 +6,12 @@ What the export database contains. The source of truth is `SCHEMA` in
 The home inventory export is a separate database; see
 [qhi-sqlite-schema.md](qhi-sqlite-schema.md).
 
-Current `schema_version`: **40**. The base export writes 38; adding the saved-report tables raises it to 40.
+Current `schema_version`: **42**. The base export writes 41; adding the saved-report tables raises it to 42.
 Version 37 added `transaction_splits.transfer_transaction_id`.
 Version 38 added `budget_analytics.category_status`.
+Version 41 fixed the decimal scale of money, shares and prices; added the
+`*_cents` columns and the `export_date` and `source_as_of` metadata keys; made
+`qdb_register_ref` unique; and limited `cleared` to `c` and `R`.
 
 ## Conventions
 

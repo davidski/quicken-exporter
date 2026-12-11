@@ -97,7 +97,7 @@ latest transaction date or the database file timestamp as a substitute.
 how fresh the data is, and report it as unavailable when absent.
 
 `source_format` and `schema_version` identify the export. A base export is
-schema 38; a native export that includes saved reports is schema 40. Saved
+schema 41; a native export that includes saved reports is schema 42. Saved
 reports and native account handles appear only when the QDF extraction contains
 them. Do not infer that a missing optional
 table means an empty Quicken feature—report it as unavailable in this export.

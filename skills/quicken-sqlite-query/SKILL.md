@@ -98,8 +98,8 @@ before using them and report deliberate differences:
   residue of historical or zero-amount rows, so compare against a prior extract
   rather than expecting zero)
 
-Base exports write `schema_version` 38; a native export that includes saved
-reports is 40. Native exports fill `transactions.tag` and `transaction_splits.tag`
+Base exports write `schema_version` 41; a native export that includes saved
+reports is 42. Native exports fill `transactions.tag` and `transaction_splits.tag`
 from the `tags` catalog. A report's tag selection is stored in
 `report_filter_values` by native handle and name; map it to `tags` by hand and
 state the mapping used.
