@@ -544,7 +544,7 @@ def _qdb_native_split_overrides(
             if memo is None:
                 memo = catalog_names.get(memo_ref)
         # GetSplit's second reference (the value read as transfer_handle above)
-        # is the split's tag handle, per qdf-ledger's format6_split_tag_references.
+        # is the split's tag handle (split tag reference).
         # Unassigned values are not catalog handles, so the lookup misses.
         by_register.setdefault(register_ref, []).append(
             QifSplit(
@@ -641,7 +641,7 @@ def _qdb_native_split_overrides(
             category = catalog_names.get(category_handle)
             if category_handle in account_catalog:
                 category = f"[{catalog_names.get(category_handle, str(category_handle))}]"
-            # Register body offset 0x52 is the tag handle (qdf-ledger's register_tag_ref).
+            # Register body offset 0x52 is the register's tag handle.
             tag = tag_names.get(struct.unpack_from("<I", record, 0x52)[0])
             fit_ids = fit_ids_by_register.get(register_ref, set())
             fit_id = next(iter(fit_ids)) if len(fit_ids) == 1 else None
