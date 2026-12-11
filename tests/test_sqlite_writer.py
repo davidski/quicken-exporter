@@ -585,3 +585,26 @@ def test_money_and_quantities_have_fixed_scale(tmp_path):
             "SELECT amount, commission, price, quantity FROM transactions"
         ).fetchone() == ("42.10", "0.00", "10.00000000", "2.50000000")
         assert db.execute("SELECT amount FROM transaction_splits").fetchone() == ("42.00",)
+
+
+def test_old_cleared_check_is_rebuilt(tmp_path):
+    destination = tmp_path / "export.sqlite"
+    write_transactions(destination, [], source_format="test")
+    with sqlite3.connect(destination) as db:
+        db.execute("PRAGMA writable_schema = ON")
+        db.execute(
+            "UPDATE sqlite_master SET sql = REPLACE(sql, ?, ?) "
+            "WHERE name IN ('transactions', 'fi_transactions')",
+            ("IN ('c', 'R')", "IN ('*', 'c', 'X', 'R')"),
+        )
+    # A column the writer still has to drop, so an ALTER runs after the rebuild.
+    with sqlite3.connect(destination) as db:
+        db.execute("ALTER TABLE investment_transactions ADD COLUMN register_ref INTEGER")
+
+    write_transactions(destination, [], source_format="test")
+
+    with sqlite3.connect(destination) as db:
+        for table in ("transactions", "fi_transactions"):
+            sql = db.execute("SELECT sql FROM sqlite_master WHERE name = ?", (table,)).fetchone()[0]
+            assert "cleared IN ('c', 'R')" in sql
+        assert db.execute("SELECT COUNT(*) FROM unpaired_transfers").fetchone() == (0,)

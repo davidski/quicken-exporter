@@ -158,7 +158,7 @@ CREATE TABLE IF NOT EXISTS transactions (
     tag TEXT,
     transfer_account TEXT,
     transfer_transaction_id INTEGER REFERENCES transactions(id) ON DELETE SET NULL,
-    cleared TEXT CHECK (cleared IS NULL OR cleared IN ('*', 'c', 'X', 'R')),
+    cleared TEXT CHECK (cleared IS NULL OR cleared IN ('c', 'R')),
     qdb_record_type TEXT NOT NULL,
     qdb_internal_id INTEGER,
     qdb_register_ref INTEGER,
@@ -172,7 +172,7 @@ CREATE TABLE IF NOT EXISTS fi_transactions (
     amount TEXT,
     payee TEXT,
     fit_id TEXT,
-    cleared TEXT CHECK (cleared IS NULL OR cleared IN ('*', 'c', 'X', 'R')),
+    cleared TEXT CHECK (cleared IS NULL OR cleared IN ('c', 'R')),
     qdb_record_type TEXT NOT NULL,
     qdb_internal_id INTEGER NOT NULL UNIQUE,
     qdb_register_ref INTEGER,
@@ -397,8 +397,8 @@ NUMERIC_GENERATED_COLUMNS = {
 
 # Table -> text present only in its current CREATE statement (a constraint).
 CONSTRAINED_TABLES = {
-    "transactions": "account_id INTEGER REFERENCES accounts(id) ON DELETE CASCADE",
-    "fi_transactions": "CHECK (link_method",
+    "transactions": "cleared IN ('c', 'R')",
+    "fi_transactions": "cleared IN ('c', 'R')",
     "investment_account_balance_periods": "CHECK (cash_balance_status",
 }
 
@@ -627,6 +627,8 @@ def write_transactions(
                 "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = ?", (table,)
             ).fetchone()
             if sql and marker not in sql[0]:
+                # Later ALTER TABLEs fail on a view whose table is gone; SCHEMA recreates it.
+                connection.execute("DROP VIEW IF EXISTS unpaired_transfers")
                 connection.execute(f"DROP TABLE {table}")
         existing_price_columns = {
             row[1] for row in connection.execute("PRAGMA table_info(security_prices)")
