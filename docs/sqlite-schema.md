@@ -20,7 +20,9 @@ Version 45 removed the constant `source_format`, `security_price_source` and
 `account_*_source` metadata keys, and the constant `qdb_record_type` column
 from `transactions` and `fi_transactions`. Version 46 made the saved-report
 tables part of every export, so there is one schema version instead of a
-base/with-reports pair (earlier exports without reports wrote one less).
+base/with-reports pair (earlier exports without reports wrote one less), and
+removed the undecoded `reports.format_word_04/08/0c`, `reports.record_size` and
+the always-empty `report_components.budget`.
 
 **Reading the file requires SQLite 3.37 or later** (2021-11). Older libraries
 cannot open a database with `STRICT` tables and report a malformed schema.
@@ -311,13 +313,14 @@ Decoded Quicken saved reports. Mostly useful for reproducing a report's
 settings.
 
 - `reports`: one row per saved report (`name`, `report_type_name`,
-  `component_count`, raw format words).
+  `component_count`).
 - `report_components`: each component's settings: date range, interval,
   organization, rounding, subtotal, sort, transfer and subcategory modes,
   cleared-status filters, filter modes. Each setting has a raw `*_code` and
   a decoded text column.
 - `report_component_setting_words`, `report_filter_header_words`: raw
-  16-bit words by offset, for reverse engineering.
+  16-bit words by offset. Report reproduction rebuilds each component from
+  them; they will go once it reads the decoded columns instead.
 - `report_filter_groups`: per-component filter lists (`semantic_kind` is `account`,
   `category`, or `unknown`).
 - `report_filter_values`: selected entries in each filter group
