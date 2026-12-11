@@ -10,8 +10,6 @@ analyze and blend with other data sources scratches my recovering data scientist
 ## Start here
 
 - **Recommended: QDF on Windows.** Reads in your QDF and outputs a SQLite DB.
-- **Fallback: QIF.** A QIF is exported from Quicken and produces a less
-  complete but useful SQLite database.
 - **Optional: QHI/Home Inventory.** If you use the deprecated Quicken Home
   Inventory program, that can also be exported into a standalone DB.
 
@@ -60,23 +58,6 @@ For a protected QDF, use `-PromptForPassword` or pass `-DatafilePassword` as a
 `SecureString`; it is sent through standard input, never the command line.
 `-KeepExtraction` preserves intermediate files; `-StartDate` and `-EndDate`
 limit the transaction window.
-
-### QIF
-
-A QIF export from Quicken can be used instead of starting from a QDF. This is
-an alternate route and lacks several things your get from the QDF reader,
-including native account metadata, balances, budgets, saved reports, and
-investment/FI relationships.
-
-Starting from a QIF file, use:
-
-```sh
-uv run --script scripts/export_financial_sqlite.py \
-  exported.qif output/transactions.sqlite --format qif
-```
-
-Like with QDF reading, date limits can be supplied with `--start-date YYYY-MM-DD` and
-`--end-date YYYY-MM-DD`.
 
 ## What is and is not supported
 

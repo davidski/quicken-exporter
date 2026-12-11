@@ -2,83 +2,35 @@ import datetime as dt
 import sqlite3
 from decimal import Decimal
 
-from qdf_tools.qif import (
-    QifSplit,
-    QifTransaction,
-    parse_amount,
-    parse_date,
-    parse_qif,
-    parse_qif_data,
-)
-from qdf_tools.sqlite_export import export_qif_to_sqlite, write_transactions
+from qdf_tools.qif import QifCategory, QifSplit, QifTransaction
+from qdf_tools.sqlite_export import write_transactions
 
 
-def test_qif_scalar_parsers():
-    assert parse_amount("(1,234.50)") == -1234.50
-    assert parse_date("12/31/2024").isoformat() == "2024-12-31"
-    assert parse_date("1/ 1'26").isoformat() == "2026-01-01"
-
-
-def test_qif_metadata_sections_are_catalogs_not_transactions(tmp_path):
-    source = tmp_path / "metadata.qif"
-    source.write_text(
-        """!Type:Tag
-NTravel
-^
-!Type:Cat
-NFood:Groceries
-DFood
-^
-!Account
-NChecking
-TBank
-^
-!Type:Bank
-D1/ 1'26
-T-5.00
-LFood:Groceries
-^
-""",
-        encoding="utf-8",
-    )
-
-    data = parse_qif_data(source)
-
-    assert [account.name for account in data.accounts] == ["Checking"]
-    assert [category.name for category in data.categories] == ["Food:Groceries"]
-    assert len(data.transactions) == 1
-    assert data.transactions[0].account_type == "Banking"
-
-
-def test_qif_to_sqlite(tmp_path):
-    source = tmp_path / "sample.qif"
-    source.write_text(
-        """!Account
-NChecking
-TBank
-^
-!Type:Bank
-D12/31/2024
-T-42.50
-PMarket
-A123 Main Street
-MWeekly shop
-LFood:Groceries
-SFood:Groceries
-EProduce
-$-30.00
-SFood:Household
-EHousehold
-$-12.50
-^
-""",
-        encoding="utf-8",
-    )
+def test_records_export_with_splits_accounts_and_schema_metadata(tmp_path):
     destination = tmp_path / "export.sqlite"
-    transactions = parse_qif(source)
-    assert len(transactions) == 1
-    assert transactions[0].account == "Checking"
-    assert export_qif_to_sqlite(source, destination) == 1
+    count = write_transactions(
+        destination,
+        [
+            QifTransaction(
+                account="Checking",
+                account_type="Banking",
+                date=dt.date(2024, 12, 31),
+                amount=Decimal("-42.50"),
+                payee="Market",
+                memo="Weekly shop",
+                address=["123 Main Street"],
+                category="Food:Groceries",
+                splits=[
+                    QifSplit(category="Food:Groceries", memo="Produce", amount=Decimal("-30.00")),
+                    QifSplit(category="Food:Household", memo="Household", amount=Decimal("-12.50")),
+                ],
+            )
+        ],
+        source_format="test",
+        accounts=[("Checking", "Banking")],
+        categories=[QifCategory(name="Food:Groceries"), QifCategory(name="Food:Household")],
+    )
+    assert count == 1
     with sqlite3.connect(destination) as db:
         assert db.execute("SELECT COUNT(*) FROM transactions").fetchone()[0] == 1
         assert db.execute("SELECT COUNT(*) FROM transaction_splits").fetchone()[0] == 2
@@ -122,7 +74,7 @@ def test_transactions_are_physically_ordered_by_date_desc(tmp_path):
             QifTransaction(account="Checking", date=dt.date(2024, 1, 3), payee="New"),
             QifTransaction(account="Checking", date=dt.date(2024, 1, 2), payee="Middle"),
         ],
-        source_format="test-qif",
+        source_format="test",
     )
 
     with sqlite3.connect(destination) as db:
@@ -147,7 +99,7 @@ def test_categories_are_physically_ordered_by_name(tmp_path):
                 splits=[QifSplit(category="alpha")],
             )
         ],
-        source_format="test-qif",
+        source_format="test",
         categories=["zebra", "Apple"],
     )
 
@@ -159,7 +111,7 @@ def test_categories_are_physically_ordered_by_name(tmp_path):
 
 def test_banking_transaction_balances_view_is_removed(tmp_path):
     destination = tmp_path / "export.sqlite"
-    write_transactions(destination, [], source_format="test-qif")
+    write_transactions(destination, [], source_format="test")
 
     with sqlite3.connect(destination) as db:
         view = db.execute(
@@ -172,12 +124,12 @@ def test_banking_transaction_balances_view_is_removed(tmp_path):
 
 def test_write_transactions_drops_legacy_address_column(tmp_path):
     destination = tmp_path / "export.sqlite"
-    write_transactions(destination, [], source_format="test-qif")
+    write_transactions(destination, [], source_format="test")
     with sqlite3.connect(destination) as db:
         db.execute("ALTER TABLE transactions ADD COLUMN address TEXT")
         db.execute("UPDATE transactions SET address = 'discard me'")
 
-    write_transactions(destination, [], source_format="test-qif")
+    write_transactions(destination, [], source_format="test")
 
     with sqlite3.connect(destination) as db:
         columns = {row[1] for row in db.execute("PRAGMA table_info(transactions)")}
@@ -186,11 +138,11 @@ def test_write_transactions_drops_legacy_address_column(tmp_path):
 
 def test_write_transactions_removes_legacy_raw_price_date_column(tmp_path):
     destination = tmp_path / "export.sqlite"
-    write_transactions(destination, [], source_format="test-qif")
+    write_transactions(destination, [], source_format="test")
     with sqlite3.connect(destination) as db:
         db.execute("ALTER TABLE security_prices ADD COLUMN qdb_date_word INTEGER")
 
-    write_transactions(destination, [], source_format="test-qif")
+    write_transactions(destination, [], source_format="test")
 
     with sqlite3.connect(destination) as db:
         columns = {row[1] for row in db.execute("PRAGMA table_info(security_prices)")}
@@ -201,7 +153,7 @@ def test_write_transactions_removes_legacy_raw_price_date_column(tmp_path):
 
 def test_write_transactions_removes_legacy_account_raw_json_column(tmp_path):
     destination = tmp_path / "export.sqlite"
-    write_transactions(destination, [], source_format="test-qif")
+    write_transactions(destination, [], source_format="test")
     with sqlite3.connect(destination) as db:
         db.execute("ALTER TABLE accounts ADD COLUMN raw_json TEXT")
         db.execute(
@@ -209,7 +161,7 @@ def test_write_transactions_removes_legacy_account_raw_json_column(tmp_path):
             ("Legacy", "Banking", "{}"),
         )
 
-    write_transactions(destination, [], source_format="test-qif")
+    write_transactions(destination, [], source_format="test")
 
     with sqlite3.connect(destination) as db:
         columns = {row[1] for row in db.execute("PRAGMA table_info(accounts)")}
@@ -220,7 +172,7 @@ def test_write_transactions_removes_legacy_account_raw_json_column(tmp_path):
 
 def test_account_transaction_balances_view_is_removed(tmp_path):
     destination = tmp_path / "export.sqlite"
-    write_transactions(destination, [], source_format="test-qif")
+    write_transactions(destination, [], source_format="test")
 
     with sqlite3.connect(destination) as db:
         assert (
@@ -262,7 +214,7 @@ def test_banking_account_balance_intervals_accept_as_of_date_and_account_id(tmp_
                 amount=Decimal("999.00"),
             ),
         ],
-        source_format="test-qif",
+        source_format="test",
     )
 
     query = """
@@ -294,16 +246,32 @@ def test_banking_account_balance_intervals_accept_as_of_date_and_account_id(tmp_
         assert db.execute(query, {"account_id": -1, "as_of_date": "2024-01-03"}).fetchone() is None
 
 
-def test_qif_transaction_category_and_tag_are_split(tmp_path):
-    source = tmp_path / "tag.qif"
-    source.write_text(
-        "!Type:Bank\nD3/14/2022\nT-30\nPAmerican Airlines\nLTravel:Air Travel/Vacation\n^\n",
-        encoding="utf-8",
+def test_category_and_tag_are_stored_in_separate_columns(tmp_path):
+    destination = tmp_path / "export.sqlite"
+    write_transactions(
+        destination,
+        [
+            QifTransaction(
+                account="Checking",
+                date=dt.date(2022, 3, 14),
+                amount=Decimal("-30"),
+                payee="American Airlines",
+                category="Travel:Air Travel",
+                tag="Vacation",
+                splits=[
+                    QifSplit(category="Travel:Air Travel", tag="Vacation", amount=Decimal("-30"))
+                ],
+            )
+        ],
+        source_format="test",
     )
 
-    transaction = parse_qif(source)[0]
-    assert transaction.category == "Travel:Air Travel"
-    assert transaction.tag == "Vacation"
+    with sqlite3.connect(destination) as db:
+        transaction = db.execute("SELECT category, tag FROM transactions").fetchone()
+        split = db.execute("SELECT category, tag FROM transaction_splits").fetchone()
+
+    assert transaction == ("Travel:Air Travel", "Vacation")
+    assert split == ("Travel:Air Travel", "Vacation")
 
 
 def test_categories_link_by_id_with_parent_hierarchy(tmp_path):
@@ -318,7 +286,7 @@ def test_categories_link_by_id_with_parent_hierarchy(tmp_path):
                 splits=[QifSplit(category="Auto"), QifSplit(category="[Savings]")],
             )
         ],
-        source_format="test-qif",
+        source_format="test",
     )
 
     with sqlite3.connect(destination) as db:
@@ -373,7 +341,7 @@ def test_transfer_legs_pair_by_register_ref(tmp_path):
             _register_row("Brokerage", 7, 8, "-0.08", "[Brokerage]"),
             _register_row("Brokerage", 8, 9, "-40", "Food"),
         ],
-        source_format="test-qif",
+        source_format="test",
     )
 
     with sqlite3.connect(destination) as db:
@@ -419,7 +387,7 @@ def test_split_line_links_to_its_own_transfer_leg(tmp_path):
             _register_row("Savings", 11, 10, "60", "[Checking]"),
             _register_row("Brokerage", 12, 10, "40", "[Checking]"),
         ],
-        source_format="test-qif",
+        source_format="test",
     )
 
     with sqlite3.connect(destination) as db:
@@ -436,7 +404,7 @@ def test_identical_split_lines_leave_line_links_null(tmp_path):
             _split_parent("Checking", 20, "-50", [("[Savings]", "-25"), ("[Savings]", "-25")]),
             _register_row("Savings", 21, 20, "25", "[Checking]"),
         ],
-        source_format="test-qif",
+        source_format="test",
     )
 
     with sqlite3.connect(destination) as db:
@@ -459,7 +427,7 @@ def test_two_legs_claiming_one_split_line_leave_line_link_null(tmp_path):
             _register_row("Savings", 31, 30, "50", "[Checking]"),
             _register_row("Savings", 32, 30, "50", "[Checking]"),
         ],
-        source_format="test-qif",
+        source_format="test",
     )
 
     with sqlite3.connect(destination) as db:
@@ -481,7 +449,7 @@ def test_leg_equal_to_sum_of_same_account_lines_leaves_line_links_null(tmp_path)
             _split_parent("Checking", 40, "-50", [("[Savings]", "-25"), ("[Savings]", "-25")]),
             _register_row("Savings", 41, 40, "50", "[Checking]"),
         ],
-        source_format="test-qif",
+        source_format="test",
     )
 
     with sqlite3.connect(destination) as db:
@@ -502,7 +470,7 @@ def test_split_transfer_column_migrates_from_previous_shape(tmp_path):
         _register_row("Savings", 11, 10, "60", "[Checking]"),
         _register_row("Brokerage", 12, 10, "40", "[Checking]"),
     ]
-    write_transactions(destination, rows, source_format="test-qif")
+    write_transactions(destination, rows, source_format="test")
     # Rebuild transaction_splits in the shape written before this column existed.
     with sqlite3.connect(destination) as db:
         db.execute("DROP INDEX IF EXISTS ix_splits_transfer")
@@ -528,7 +496,7 @@ def test_split_transfer_column_migrates_from_previous_shape(tmp_path):
         )
         db.execute("DROP TABLE transaction_splits_current")
 
-    write_transactions(destination, rows, source_format="test-qif")
+    write_transactions(destination, rows, source_format="test")
 
     with sqlite3.connect(destination) as db:
         columns = {row[1] for row in db.execute("PRAGMA table_info(transaction_splits)")}
@@ -548,7 +516,7 @@ def test_unexpected_cleared_value_is_rejected(tmp_path):
         write_transactions(
             destination,
             [QifTransaction(account="Checking", date=dt.date(2024, 1, 1), cleared="?")],
-            source_format="test-qif",
+            source_format="test",
         )
     except sqlite3.IntegrityError as error:
         assert "CHECK constraint failed" in str(error)
@@ -561,7 +529,7 @@ def test_old_unconstrained_tables_are_recreated_with_checks(tmp_path):
     with sqlite3.connect(destination) as db:
         db.execute("CREATE TABLE fi_transactions (id INTEGER PRIMARY KEY, link_method TEXT)")
 
-    write_transactions(destination, [], source_format="test-qif")
+    write_transactions(destination, [], source_format="test")
 
     with sqlite3.connect(destination) as db:
         sql = db.execute("SELECT sql FROM sqlite_master WHERE name = 'fi_transactions'").fetchone()[
@@ -583,7 +551,7 @@ def test_deleting_an_account_cascades_to_its_rows(tmp_path):
             ),
             QifTransaction(account="Checking", date=dt.date(2024, 1, 1)),
         ],
-        source_format="test-qif",
+        source_format="test",
     )
 
     with sqlite3.connect(destination) as db:

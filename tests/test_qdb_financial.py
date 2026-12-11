@@ -1091,6 +1091,7 @@ def test_write_transactions_materializes_tags_table(tmp_path):
     write_transactions(
         destination,
         [QifTransaction(account="Checking", payee="Airline", tag="Vacation")],
+        source_format="test",
     )
 
     with sqlite3.connect(destination) as connection:

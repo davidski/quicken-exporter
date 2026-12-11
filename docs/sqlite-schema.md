@@ -103,7 +103,7 @@ appears only inside a child's name is added as its own row, with no
 `Parent:ZZZZZ` group-remainder entries: `qdb_handle`, `name` (the sentinel,
 e.g. `Food:ZZZZZ`) and `parent_name` (the name minus `:ZZZZZ`, e.g. `Food`;
 nested sentinels keep their full parent, e.g. `A:B:ZZZZZ` → `A:B`). Sentinels
-are never in `categories`, matching QIF. Budget lines that target one are
+are never in `categories`. Budget lines that target one are
 attributed to the parent through `budget_analytics`.
 
 ### `transactions`
@@ -128,7 +128,7 @@ accounts (plus cash-side investment register entries).
 | `category_id` | → `categories.id`; `NULL` for transfers, splits, and uncategorized rows. |
 | `transfer_account` | Other account's name if this is a transfer. `[Own account]` on an opening-balance row is not a transfer. |
 | `transfer_transaction_id` | → `transactions.id` of the other transfer leg. Set when the legs point at each other, or when this row points at a row in its `transfer_account`. A split parent can carry a parent-level link here, since a split can transfer to several accounts; its transfer lines link through `transaction_splits.transfer_transaction_id` instead. A split parent is never used as a line-link leg. |
-| `cleared` | `R` reconciled, `c` cleared, `NULL` uncleared; QIF imports may also use `*` and `X`. |
+| `cleared` | `R` reconciled, `c` cleared, `NULL` uncleared. The column constraint also allows `*` and `X`, which native exports never write. |
 | `qdb_record_type` | QDB record type the row was decoded from, e.g. `QDB:0xf7` (register). |
 | `qdb_internal_id`, `qdb_register_ref` | Source identifiers. |
 | `transfer_qdb_register_ref` | Raw `GetTransferQid` value (register offset `0x56`). Quicken reuses it on non-transfer rows; use `transfer_transaction_id` instead. |
