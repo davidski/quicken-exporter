@@ -16,6 +16,7 @@ class QifSplit:
     category: str | None = None
     memo: str | None = None
     amount: decimal.Decimal | None = None
+    tag: str | None = None
     raw: dict[str, list[str]] = field(default_factory=dict)
 
 

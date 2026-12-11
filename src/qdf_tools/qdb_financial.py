@@ -161,6 +161,11 @@ def parse_qdb_tag_catalog(source: str | Path) -> dict[int, str]:
     return result
 
 
+def _qdb_tag_names(directory: Path) -> dict[int, str]:
+    path = directory / "qdb-type-07f.bin"
+    return parse_qdb_tag_catalog(path) if path.is_file() else {}
+
+
 def _read_fixed_records(source: Path, expected_size: int) -> list[bytes]:
     data = source.read_bytes()
     if len(data) < 8:
@@ -498,6 +503,7 @@ def _qdb_native_split_overrides(
     if not source.is_file():
         return {}, transactions if include_unsplit else []
     strings = parse_qdb_string_map(directory / STRING_MAP_NAME)
+    tag_names = _qdb_tag_names(directory)
     by_register: dict[int, list[QifSplit]] = {}
     for line in source.read_text(encoding="utf-8-sig", errors="replace").splitlines():
         fields = line.split("\t")
@@ -525,7 +531,9 @@ def _qdb_native_split_overrides(
             category = f"[{catalog_names.get(category_handle, str(category_handle))}]"
         elif category_name is not None:
             category = category_name
-        elif transfer_handle:
+        elif transfer_handle in account_catalog:
+            # The second reference is usually the split's tag handle; only an
+            # account handle there is a transfer.
             category = f"[{catalog_names.get(transfer_handle, str(transfer_handle))}]"
         else:
             category = None
@@ -534,11 +542,15 @@ def _qdb_native_split_overrides(
             memo = strings.get(memo_ref)
             if memo is None:
                 memo = catalog_names.get(memo_ref)
+        # GetSplit's second reference (the value read as transfer_handle above)
+        # is the split's tag handle, per qdf-ledger's format6_split_tag_references.
+        # Unassigned values are not catalog handles, so the lookup misses.
         by_register.setdefault(register_ref, []).append(
             QifSplit(
                 category=category,
                 memo=memo,
                 amount=Decimal(amount_cents) / Decimal(100),
+                tag=tag_names.get(transfer_handle),
                 raw={
                     "qdb_type": "native transaction split",
                     "qdb_register_ref": register_ref,
@@ -628,6 +640,8 @@ def _qdb_native_split_overrides(
             category = catalog_names.get(category_handle)
             if category_handle in account_catalog:
                 category = f"[{catalog_names.get(category_handle, str(category_handle))}]"
+            # Register body offset 0x52 is the tag handle (qdf-ledger's register_tag_ref).
+            tag = tag_names.get(struct.unpack_from("<I", record, 0x52)[0])
             fit_ids = fit_ids_by_register.get(register_ref, set())
             fit_id = next(iter(fit_ids)) if len(fit_ids) == 1 else None
             # RegTransaction::GetTransferQid: the other leg's register ref, or
@@ -667,6 +681,7 @@ def _qdb_native_split_overrides(
                     number=check_number,
                     fit_id=fit_id,
                     category="--Split--" if register_ref in by_register else category,
+                    tag=tag,
                     splits=by_register.get(register_ref, []),
                     commission=Decimal(commission_cents) / Decimal(100)
                     if commission_cents
