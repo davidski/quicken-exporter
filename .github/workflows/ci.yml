@@ -78,4 +78,13 @@ jobs:
           $refused = $false
           try { .\scripts\windows\Install-QdfRelease.ps1 @install } catch { $refused = $true }
           if (-not $refused) { throw 'A bad hash was accepted' }
+
+          $dev = "$env:RUNNER_TEMP\release\dev"
+          New-Item -ItemType Directory -Force $dev | Out-Null
+          Copy-Item $zip $dev
+          Set-Content -LiteralPath "$dev\qdf-export-bundle.zip.sha256" -Value "$hash  qdf-export-bundle.zip" -Encoding Ascii
+          Set-Content -LiteralPath "$dev\qdf-export-bundle.commit" -Value ('abcdef1' + '0' * 33) -Encoding Ascii
+          $install.Version = 'dev'
+          .\scripts\windows\Install-QdfRelease.ps1 @install
+          if ((Get-Content "$root\QdfExport\VERSION") -ne 'dev-abcdef1') { throw 'dev commit not recorded' }
           Import-Module "$root\QdfExport\QdfExport.psd1"

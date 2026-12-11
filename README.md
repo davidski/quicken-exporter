@@ -169,6 +169,11 @@ bundle, installs the selected version, and writes its tag to
 `QdfExport\VERSION` so you can identify the installed release. To roll back,
 replace `C:\Tools\QdfExport` with the backup. Keep the config outside the bundle.
 
+To run unreleased code, use `-Version dev`. Every push to `main` rebuilds the
+[`dev` prerelease](https://github.com/davidski/quicken-exporter/releases/tag/dev),
+and `VERSION` records the installed build as `dev-<commit>`. It is untested
+beyond CI, so go back to a tagged release for normal use.
+
 ### Reproduce a saved report
 
 After importing the module, reproduce a supported report from an existing
