@@ -6,25 +6,35 @@ What the export database contains. The source of truth is `SCHEMA` in
 The home inventory export is a separate database; see
 [qhi-sqlite-schema.md](qhi-sqlite-schema.md).
 
-Current `schema_version`: **42**. The base export writes 41; adding the saved-report tables raises it to 42.
+Current `schema_version`: **44**. The base export writes 43; adding the saved-report tables raises it to 44.
 Version 37 added `transaction_splits.transfer_transaction_id`.
 Version 38 added `budget_analytics.category_status`.
 Version 41 fixed the decimal scale of money, shares and prices; added the
 `*_cents` columns and the `export_date` and `source_as_of` metadata keys; made
 `qdb_register_ref` unique; and limited `cleared` to `c` and `R`.
+Version 43 made every table `STRICT` and `transactions.account_id` `NOT NULL`,
+and added `*_numeric` and `*_cents` columns for `fi_transactions.amount` and
+`scheduled_transactions.stored_amount`.
+
+**Reading the file requires SQLite 3.37 or later** (2021-11). Older libraries
+cannot open a database with `STRICT` tables and report a malformed schema.
 
 ## Conventions
 
+- **Every table is `STRICT`**, so a value of the wrong type fails the export.
+  Writing into an older export recreates its non-`STRICT` tables.
 - **Money, prices, shares are `TEXT`** holding fixed-scale decimal strings:
   money always has two decimal places (`-42.10`, `0.00`); shares and prices
   always have eight (`12.50000000`). Derived values (market and investment
-  values) are rounded half-even to that scale. Most such columns have a
+  values) are rounded half-even to that scale. `NaN` and infinite values fail
+  the export. Most such columns have a
   `*_numeric` `REAL` generated column (`CAST(x AS REAL)`) for comparing and
   sorting.
 - **Exact money arithmetic uses `*_cents`**, `INTEGER` generated columns
   (`NULL` when the source is `NULL`): `amount_cents` on `transactions`,
   `transaction_splits`, `scheduled_transactions` and
   `scheduled_transaction_splits`; `transactions.commission_cents`;
+  `fi_transactions.amount_cents`; `scheduled_transactions.stored_amount_cents`;
   `budget_amount_cents` and `secondary_amount_cents` on `budgets`;
   `investment_amount_cents`, `transaction_amount_cents` and
   `native_cash_balance_cents` on `investment_transactions`;
@@ -135,7 +145,7 @@ accounts (plus cash-side investment register entries).
 | Column | Meaning |
 |---|---|
 | `id` | Primary key. |
-| `account_id` | → `accounts.id`. |
+| `account_id` | → `accounts.id`. Never `NULL`. |
 | `transaction_date` | Posting date. |
 | `amount` / `amount_numeric` | Signed amount; negative is money out. For investment rows with a security, the magnitude is the cash amount and the sign is the direction: `Bought`, `SoldX` and `Removed` are negative (cash or shares leave the account); other security actions (`Sold`, `BoughtX`, `Added`, dividends, …) are non-negative. Cash-only rows keep Quicken's signed amount. |
 | `payee` | Payee as shown in the register. |
@@ -183,7 +193,7 @@ where possible.
 |---|---|
 | `register_transaction_id` | → `transactions.id` that this download was matched to, or `NULL`. |
 | `account_id` | → `accounts.id`. |
-| `transaction_date`, `amount`, `payee`, `fit_id`, `cleared` | As downloaded. |
+| `transaction_date`, `amount` / `amount_numeric`, `payee`, `fit_id`, `cleared` | As downloaded. |
 | `qdb_record_type`, `qdb_internal_id` (unique), `qdb_register_ref` | Source identifiers (`qdb_record_type` is `QDB:0x13c`). |
 | `link_method` | How the match was made: `FITID/0x086`, `0x096` (register link), or `NULL` (unmatched). |
 
@@ -232,6 +242,11 @@ Periods include future-dated rows, so as-of queries must cut at the date.
 Account-level investment balance history: `cash_balance`,
 `investment_value`, `total_value` (+ `*_numeric`), over balance periods.
 
+Each position's `market_value` is rounded to cents first, so `investment_value`
+equals the sum of that date's positions and `total_value` equals
+`cash_balance` + `investment_value`, exactly in cents (schema 43+; earlier
+versions rounded the unrounded sum and could differ by a few cents).
+
 - `cash_balance_status`: `anchored` when the cash series starts from a known
   balance; `unanchored_opening_balance` when the starting cash is unknown, so
   cash figures may be offset by a constant.
@@ -257,7 +272,7 @@ schedule; past instances are ordinary rows in `transactions`.
 | `end_date` | Last scheduled date, or `NULL` if the schedule never ends. |
 | `remaining_payments` | Payments left, or `NULL` if unlimited. |
 | `amount` / `amount_numeric` | Amount Quicken shows for the next instance. |
-| `stored_amount` | Amount stored on the schedule; differs from `amount` when `amount_type` is not `fixed`. |
+| `stored_amount` / `stored_amount_numeric` | Amount stored on the schedule; differs from `amount` when `amount_type` is not `fixed`. |
 | `amount_type` | `fixed`, `estimated` (from recent payments), or `card_balance` (from the credit card balance). |
 | `payee`, `memo` | As entered on the schedule. |
 | `category`, `transfer_account` | Category name, or the other account's name for a transfer. A split schedule has its lines in `scheduled_transaction_splits`. |

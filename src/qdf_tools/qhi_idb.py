@@ -15,27 +15,27 @@ PRAGMA foreign_keys = ON;
 CREATE TABLE IF NOT EXISTS metadata (
     key TEXT PRIMARY KEY,
     value TEXT NOT NULL
-);
+) STRICT;
 CREATE TABLE IF NOT EXISTS category_groups (
     id INTEGER PRIMARY KEY,
     name TEXT NOT NULL
-);
+) STRICT;
 CREATE TABLE IF NOT EXISTS categories (
     id INTEGER PRIMARY KEY,
     group_id INTEGER,
     name TEXT NOT NULL
-);
+) STRICT;
 CREATE TABLE IF NOT EXISTS insurance_policies (
     id INTEGER PRIMARY KEY,
     name TEXT NOT NULL,
     insurer TEXT,
     coverage TEXT
-);
+) STRICT;
 CREATE TABLE IF NOT EXISTS rooms (
     id INTEGER PRIMARY KEY,
     name TEXT NOT NULL,
     is_defined INTEGER NOT NULL DEFAULT 1
-);
+) STRICT;
 CREATE TABLE IF NOT EXISTS items (
     id INTEGER PRIMARY KEY,
     room_id INTEGER REFERENCES rooms(id),
@@ -49,14 +49,14 @@ CREATE TABLE IF NOT EXISTS items (
     original_price TEXT,
     resale_value TEXT,
     purchase_date TEXT
-);
+) STRICT;
 CREATE TABLE IF NOT EXISTS item_valuations (
     item_id INTEGER NOT NULL REFERENCES items(id) ON DELETE CASCADE,
     record_id INTEGER NOT NULL,
     valuation_date TEXT,
     resale_value TEXT NOT NULL,
     PRIMARY KEY (item_id, record_id)
-);
+) STRICT;
 CREATE INDEX IF NOT EXISTS ix_items_room ON items(room_id);
 CREATE INDEX IF NOT EXISTS ix_items_policy ON items(policy_id);
 CREATE INDEX IF NOT EXISTS ix_item_valuations_item_date
@@ -261,7 +261,7 @@ def export_qhi_to_sqlite(source: str | Path, destination: str | Path) -> dict[st
         connection.executemany(
             "INSERT INTO metadata(key, value) VALUES (?, ?)",
             [
-                ("schema_version", "9"),
+                ("schema_version", "10"),
                 ("source_format", "qhi-idb"),
                 ("source_name", source.name),
                 ("source_size", str(len(data))),

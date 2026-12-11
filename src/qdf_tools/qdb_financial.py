@@ -12,7 +12,7 @@ from decimal import Decimal
 from pathlib import Path
 
 from .qif import QifSplit, QifTransaction
-from .sqlite_export import _money, _quantity
+from .sqlite_export import _finite, _money, _quantity
 
 TYPE_13C = 0x13C
 TAG_CATALOG_TYPE = 0x7F
@@ -1708,7 +1708,7 @@ def write_qdb_investment_transactions_to_sqlite(
                 transaction_date = dt.date.fromisoformat(row["transaction_date"]).isoformat()
                 # A StkSplit's "shares" is the split ratio; 8 dp would leave share residue.
                 if row["inv_txn_type_name"].strip() == "StkSplit":
-                    shares = format(Decimal(row["shares"]), "f") if row["shares"].strip() else None
+                    shares = format(_finite(row["shares"]), "f") if row["shares"].strip() else None
                 else:
                     shares = _quantity(row["shares"])
                 price = _quantity(row["price"])
@@ -2122,7 +2122,10 @@ def write_qdb_investment_balance_periods_to_sqlite(
                         price is None or transaction_price[0] >= price_dates[price_index]
                     ):
                         price = transaction_price[1]
-                    market_value = share_balance * price if price is not None else Decimal(0)
+                    # Round per position so the stored rows add up to the stored totals.
+                    market_value = (
+                        Decimal(_money(share_balance * price)) if price is not None else Decimal(0)
+                    )
                     investment_value += market_value
                     if share_balance or price is not None:
                         position_values.append(
@@ -2134,8 +2137,9 @@ def write_qdb_investment_balance_periods_to_sqlite(
                                 market_value,
                             )
                         )
+                rounded_cash = Decimal(_money(cash))
                 account_values.append(
-                    (balance_date, cash, investment_value, cash + investment_value)
+                    (balance_date, rounded_cash, investment_value, rounded_cash + investment_value)
                 )
             for index, (balance_date, cash, investment_value, total_value) in enumerate(
                 account_values

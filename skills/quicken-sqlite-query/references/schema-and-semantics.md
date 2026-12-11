@@ -97,7 +97,9 @@ latest transaction date or the database file timestamp as a substitute.
 how fresh the data is, and report it as unavailable when absent.
 
 `source_format` and `schema_version` identify the export. A base export is
-schema 41; a native export that includes saved reports is schema 42. Saved
+schema 43; a native export that includes saved reports is schema 44. Schema 43+
+tables are `STRICT`; a `malformed database schema` error means the reader's
+SQLite is older than 3.37. Saved
 reports and native account handles appear only when the QDF extraction contains
 them. Do not infer that a missing optional
 table means an empty Quicken feature—report it as unavailable in this export.
@@ -164,7 +166,8 @@ Split parents carry the full amount, so do not add their split lines.
 - Some accounts have no opening-balance row (e.g. assets entered by later
   revaluation, loans set up mid-life). Their computed balance is right today
   but can be wrong for early dates; say so when reporting history.
-- `*_cents` columns are schema 41+. On older extracts use
+- `*_cents` columns are schema 41+ (`fi_transactions.amount_cents` and
+  `scheduled_transactions.stored_amount_cents` are 43+). On older extracts use
   `CAST(ROUND(amount_numeric * 100) AS INTEGER)` instead.
 
 ```sql

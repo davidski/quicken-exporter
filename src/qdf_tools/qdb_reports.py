@@ -738,7 +738,7 @@ CREATE TABLE reports (
     format_word_04 INTEGER NOT NULL,
     format_word_08 INTEGER NOT NULL,
     format_word_0c INTEGER NOT NULL
-);
+) STRICT;
 CREATE TABLE report_components (
     id INTEGER PRIMARY KEY,
     report_definition_id INTEGER NOT NULL REFERENCES reports(id) ON DELETE CASCADE,
@@ -778,7 +778,7 @@ CREATE TABLE report_components (
     category_filter_mode TEXT,
     tag_filter_mode TEXT,
     UNIQUE(report_definition_id, component_index)
-);
+) STRICT;
 CREATE TABLE report_component_setting_words (
     id INTEGER PRIMARY KEY,
     component_id INTEGER NOT NULL REFERENCES report_components(id) ON DELETE CASCADE,
@@ -786,14 +786,14 @@ CREATE TABLE report_component_setting_words (
     value_u16 INTEGER NOT NULL,
     field_name TEXT,
     UNIQUE(component_id, setting_offset)
-);
+) STRICT;
 CREATE TABLE report_filter_header_words (
     id INTEGER PRIMARY KEY,
     component_id INTEGER NOT NULL REFERENCES report_components(id) ON DELETE CASCADE,
     header_offset INTEGER NOT NULL,
     value_u16 INTEGER NOT NULL,
     UNIQUE(component_id, header_offset)
-);
+) STRICT;
 CREATE INDEX ix_report_setting_words_field
     ON report_component_setting_words(field_name);
 CREATE INDEX ix_report_setting_words_value
@@ -806,7 +806,7 @@ CREATE TABLE report_filter_groups (
     slot_count INTEGER NOT NULL,
     selected_count INTEGER NOT NULL,
     UNIQUE(component_id, group_index)
-);
+) STRICT;
 CREATE TABLE report_filter_values (
     id INTEGER PRIMARY KEY,
     filter_group_id INTEGER NOT NULL REFERENCES report_filter_groups(id) ON DELETE CASCADE,
@@ -815,7 +815,7 @@ CREATE TABLE report_filter_values (
     entity_name TEXT,
     catalog_type INTEGER,
     UNIQUE(filter_group_id, slot)
-);
+) STRICT;
 CREATE INDEX ix_reports_name ON reports(name);
 CREATE INDEX ix_report_filter_values_ref ON report_filter_values(entity_ref);
 CREATE VIEW report_readable AS
@@ -1096,8 +1096,8 @@ def write_qdb_reports_to_sqlite(
             (str(len(reports)),),
         )
         connection.execute(
-            "UPDATE metadata SET value = '42' WHERE key = 'schema_version' "
-            "AND CAST(value AS INTEGER) < 42"
+            "UPDATE metadata SET value = '44' WHERE key = 'schema_version' "
+            "AND CAST(value AS INTEGER) < 44"
         )
     return len(reports)
 

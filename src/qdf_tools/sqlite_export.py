@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import datetime as dt
+import re
 import sqlite3
 from collections.abc import Iterable
 from decimal import Decimal
 from pathlib import Path
 
+from .qdb_reports import REPORT_SCHEMA_DROP
 from .qif import QifCategory, QifTransaction
 
 SCHEMA = """
@@ -15,7 +17,7 @@ PRAGMA foreign_keys = ON;
 CREATE TABLE IF NOT EXISTS metadata (
     key TEXT PRIMARY KEY,
     value TEXT NOT NULL
-);
+) STRICT;
 CREATE TABLE IF NOT EXISTS accounts (
     id INTEGER PRIMARY KEY,
     name TEXT NOT NULL UNIQUE,
@@ -26,24 +28,24 @@ CREATE TABLE IF NOT EXISTS accounts (
     is_hidden INTEGER NOT NULL DEFAULT 0,
     is_hidden_in_bar INTEGER NOT NULL DEFAULT 0,
     is_hidden_in_list INTEGER NOT NULL DEFAULT 0
-);
+) STRICT;
 CREATE TABLE IF NOT EXISTS categories (
     id INTEGER PRIMARY KEY,
     name TEXT NOT NULL UNIQUE,
     qdb_handle INTEGER,
     parent_id INTEGER REFERENCES categories(id) ON DELETE SET NULL,
     depth INTEGER NOT NULL DEFAULT 0
-);
+) STRICT;
 CREATE TABLE IF NOT EXISTS category_group_sentinels (
     qdb_handle INTEGER PRIMARY KEY,
     name TEXT NOT NULL,
     parent_name TEXT NOT NULL
-);
+) STRICT;
 CREATE TABLE IF NOT EXISTS tags (
     id INTEGER PRIMARY KEY,
     name TEXT NOT NULL UNIQUE,
     qdb_handle INTEGER
-);
+) STRICT;
 CREATE TABLE IF NOT EXISTS budgets (
     budget_qid INTEGER NOT NULL,
     budget_name TEXT NOT NULL,
@@ -59,13 +61,13 @@ CREATE TABLE IF NOT EXISTS budgets (
     budget_amount_numeric REAL GENERATED ALWAYS AS (CAST(budget_amount AS REAL)) VIRTUAL,
     secondary_amount_numeric REAL GENERATED ALWAYS AS (CAST(secondary_amount AS REAL)) VIRTUAL,
     PRIMARY KEY (budget_qid, year, item_index, month)
-);
+) STRICT;
 CREATE TABLE IF NOT EXISTS securities (
     id INTEGER PRIMARY KEY,
     qdb_security_ref INTEGER NOT NULL UNIQUE,
     name TEXT NOT NULL,
     symbol TEXT
-);
+) STRICT;
 CREATE TABLE IF NOT EXISTS security_prices (
     id INTEGER PRIMARY KEY,
     security_id INTEGER NOT NULL REFERENCES securities(id) ON DELETE CASCADE,
@@ -78,7 +80,7 @@ CREATE TABLE IF NOT EXISTS security_prices (
     high_numeric REAL GENERATED ALWAYS AS (CAST(high AS REAL)) VIRTUAL,
     low_numeric REAL GENERATED ALWAYS AS (CAST(low AS REAL)) VIRTUAL,
     UNIQUE(security_id, price_date)
-);
+) STRICT;
 CREATE TABLE IF NOT EXISTS investment_transactions (
     id INTEGER PRIMARY KEY,
     account_id INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
@@ -101,7 +103,7 @@ CREATE TABLE IF NOT EXISTS investment_transactions (
     native_cash_balance TEXT NOT NULL,
     native_cash_balance_numeric REAL GENERATED ALWAYS AS (CAST(native_cash_balance AS REAL)) VIRTUAL,
     UNIQUE(account_id, register_key)
-);
+) STRICT;
 CREATE TABLE IF NOT EXISTS investment_account_balance_periods (
     account_id INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
     balance_date TEXT NOT NULL,
@@ -121,7 +123,7 @@ CREATE TABLE IF NOT EXISTS investment_account_balance_periods (
     investment_value_numeric REAL GENERATED ALWAYS AS (CAST(investment_value AS REAL)) VIRTUAL,
     total_value_numeric REAL GENERATED ALWAYS AS (CAST(total_value AS REAL)) VIRTUAL,
     UNIQUE(account_id, balance_date)
-);
+) STRICT;
 CREATE TABLE IF NOT EXISTS investment_position_balance_periods (
     account_id INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
     security_id INTEGER NOT NULL REFERENCES securities(id) ON DELETE CASCADE,
@@ -133,10 +135,10 @@ CREATE TABLE IF NOT EXISTS investment_position_balance_periods (
     price_numeric REAL GENERATED ALWAYS AS (CAST(price AS REAL)) VIRTUAL,
     market_value_numeric REAL GENERATED ALWAYS AS (CAST(market_value AS REAL)) VIRTUAL,
     UNIQUE(account_id, security_id, balance_date)
-);
+) STRICT;
 CREATE TABLE IF NOT EXISTS transactions (
     id INTEGER PRIMARY KEY,
-    account_id INTEGER REFERENCES accounts(id) ON DELETE CASCADE,
+    account_id INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
     transaction_date TEXT,
     amount TEXT,
     payee TEXT,
@@ -163,7 +165,7 @@ CREATE TABLE IF NOT EXISTS transactions (
     qdb_internal_id INTEGER,
     qdb_register_ref INTEGER,
     transfer_qdb_register_ref INTEGER
-);
+) STRICT;
 CREATE TABLE IF NOT EXISTS fi_transactions (
     id INTEGER PRIMARY KEY,
     register_transaction_id INTEGER REFERENCES transactions(id) ON DELETE SET NULL,
@@ -176,8 +178,9 @@ CREATE TABLE IF NOT EXISTS fi_transactions (
     qdb_record_type TEXT NOT NULL,
     qdb_internal_id INTEGER NOT NULL UNIQUE,
     qdb_register_ref INTEGER,
-    link_method TEXT CHECK (link_method IS NULL OR link_method IN ('0x096', 'FITID/0x086'))
-);
+    link_method TEXT CHECK (link_method IS NULL OR link_method IN ('0x096', 'FITID/0x086')),
+    amount_numeric REAL GENERATED ALWAYS AS (CAST(amount AS REAL)) VIRTUAL
+) STRICT;
 CREATE TABLE IF NOT EXISTS transaction_splits (
     id INTEGER PRIMARY KEY,
     transaction_id INTEGER NOT NULL REFERENCES transactions(id) ON DELETE CASCADE,
@@ -191,7 +194,7 @@ CREATE TABLE IF NOT EXISTS transaction_splits (
     amount_numeric REAL GENERATED ALWAYS AS (CAST(amount AS REAL)) VIRTUAL,
     transfer_transaction_id INTEGER REFERENCES transactions(id) ON DELETE SET NULL,
     UNIQUE(transaction_id, line_number)
-);
+) STRICT;
 CREATE TABLE IF NOT EXISTS scheduled_transactions (
     id INTEGER PRIMARY KEY,
     qdb_qid INTEGER NOT NULL UNIQUE,
@@ -210,8 +213,9 @@ CREATE TABLE IF NOT EXISTS scheduled_transactions (
     frequency TEXT,
     method TEXT,
     reminder_lead_days INTEGER,
-    amount_numeric REAL GENERATED ALWAYS AS (CAST(amount AS REAL)) VIRTUAL
-);
+    amount_numeric REAL GENERATED ALWAYS AS (CAST(amount AS REAL)) VIRTUAL,
+    stored_amount_numeric REAL GENERATED ALWAYS AS (CAST(stored_amount AS REAL)) VIRTUAL
+) STRICT;
 CREATE TABLE IF NOT EXISTS scheduled_transaction_splits (
     id INTEGER PRIMARY KEY,
     scheduled_transaction_id INTEGER NOT NULL REFERENCES scheduled_transactions(id) ON DELETE CASCADE,
@@ -222,14 +226,14 @@ CREATE TABLE IF NOT EXISTS scheduled_transaction_splits (
     amount TEXT,
     amount_numeric REAL GENERATED ALWAYS AS (CAST(amount AS REAL)) VIRTUAL,
     UNIQUE(scheduled_transaction_id, line_number)
-);
+) STRICT;
 CREATE TABLE IF NOT EXISTS banking_account_balance_periods (
     account_id INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
     balance_date TEXT,
     next_balance_date TEXT,
     balance_cents INTEGER NOT NULL,
     UNIQUE(account_id, balance_date)
-);
+) STRICT;
 CREATE INDEX IF NOT EXISTS ix_transactions_date ON transactions(transaction_date);
 CREATE INDEX IF NOT EXISTS ix_transactions_account_date ON transactions(account_id, transaction_date);
 CREATE INDEX IF NOT EXISTS ix_transactions_payee ON transactions(payee);
@@ -393,6 +397,8 @@ NUMERIC_GENERATED_COLUMNS = {
         "commission_numeric": "commission",
     },
     "transaction_splits": {"amount_numeric": "amount"},
+    "fi_transactions": {"amount_numeric": "amount"},
+    "scheduled_transactions": {"stored_amount_numeric": "stored_amount"},
 }
 
 # Money columns that also get an exact INTEGER ``*_cents`` shadow. These are
@@ -404,17 +410,20 @@ CENTS_SOURCE_COLUMNS = {
     "investment_position_balance_periods": ("market_value",),
     "transactions": ("amount", "commission"),
     "transaction_splits": ("amount",),
-    "scheduled_transactions": ("amount",),
+    "scheduled_transactions": ("amount", "stored_amount"),
     "scheduled_transaction_splits": ("amount",),
+    "fi_transactions": ("amount",),
 }
 
 
-# Table -> text present only in its current CREATE statement (a constraint).
+# Table -> text its current CREATE statement must contain. SQLite cannot add
+# STRICT or a constraint in place, so a table missing any of it is recreated.
 CONSTRAINED_TABLES = {
-    "transactions": "cleared IN ('c', 'R')",
-    "fi_transactions": "cleared IN ('c', 'R')",
-    "investment_account_balance_periods": "CHECK (cash_balance_status",
+    table: [") STRICT"] for table in re.findall(r"CREATE TABLE IF NOT EXISTS (\w+)", SCHEMA)
 }
+CONSTRAINED_TABLES["transactions"].append("cleared IN ('c', 'R')")
+CONSTRAINED_TABLES["fi_transactions"].append("cleared IN ('c', 'R')")
+CONSTRAINED_TABLES["investment_account_balance_periods"].append("CHECK (cash_balance_status")
 
 CATEGORY_LINKED_TABLES = (
     "transactions",
@@ -509,15 +518,42 @@ FROM dated_intervals;
 """
 
 
+def _drop_outdated_tables(connection: sqlite3.Connection) -> None:
+    """Drop tables whose definition is out of date; every export refills them."""
+    existing = dict(connection.execute("SELECT name, sql FROM sqlite_master WHERE type = 'table'"))
+    outdated = [
+        table
+        for table, markers in CONSTRAINED_TABLES.items()
+        if table in existing and any(marker not in existing[table] for marker in markers)
+    ]
+    if outdated:
+        # Later ALTER TABLEs fail on a view whose table is gone; SCHEMA recreates them.
+        for view in re.findall(r"CREATE VIEW (\w+)", SCHEMA):
+            connection.execute(f"DROP VIEW IF EXISTS {view}")
+        for table in outdated:
+            connection.execute(f"DROP TABLE {table}")
+    # The report writer recreates its tables, but only when the source has reports.
+    report_tables = re.findall(r"DROP TABLE IF EXISTS (\w+)", REPORT_SCHEMA_DROP)
+    if any(") STRICT" not in existing[table] for table in report_tables if table in existing):
+        connection.executescript(REPORT_SCHEMA_DROP)
+
+
 def _date(value: dt.date | None) -> str | None:
     return value.isoformat() if value else None
+
+
+def _finite(value: Decimal | str) -> Decimal:
+    number = Decimal(value)
+    if not number.is_finite():
+        raise ValueError(f"non-finite money or quantity value: {value!r}")
+    return number
 
 
 def _fixed(value: Decimal | str | None, scale: Decimal) -> str | None:
     # Fixed scale makes text equality reliable; "+ 0" turns "-0.00" into "0.00".
     if value is None or value == "":
         return None
-    return format(Decimal(value).quantize(scale) + 0, "f")
+    return format(_finite(value).quantize(scale) + 0, "f")
 
 
 def _money(value: Decimal | str | None) -> str | None:
@@ -647,16 +683,7 @@ def write_transactions(
     destination = Path(destination)
     destination.parent.mkdir(parents=True, exist_ok=True)
     with sqlite3.connect(destination) as connection:
-        # SQLite cannot add CHECK constraints in place. These tables are emptied
-        # on every export anyway, so an older file's copy is dropped and recreated.
-        for table, marker in CONSTRAINED_TABLES.items():
-            sql = connection.execute(
-                "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = ?", (table,)
-            ).fetchone()
-            if sql and marker not in sql[0]:
-                # Later ALTER TABLEs fail on a view whose table is gone; SCHEMA recreates it.
-                connection.execute("DROP VIEW IF EXISTS unpaired_transfers")
-                connection.execute(f"DROP TABLE {table}")
+        _drop_outdated_tables(connection)
         existing_price_columns = {
             row[1] for row in connection.execute("PRAGMA table_info(security_prices)")
         }
@@ -891,7 +918,7 @@ def write_transactions(
         connection.executemany(
             "INSERT INTO metadata(key, value) VALUES (?, ?)",
             [
-                ("schema_version", "41"),
+                ("schema_version", "43"),
                 ("source_format", source_format),
                 ("export_date", export_date),
                 # Older name for export_date, still read by existing consumers.
