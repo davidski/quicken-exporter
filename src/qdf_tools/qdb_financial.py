@@ -26,6 +26,10 @@ REGISTER_TRANSACTION_TYPE = 0xF7
 QDB_LINK_TYPE = 0x96
 STRING_MAP_NAME = "qdb-string-map.tsv"
 SECURITIES_NAME = "qdb-securities.tsv"
+# qdb-securities.tsv names come from SIGetSecurityNameAndSymbol, which stops at
+# 32 bytes. The 0xf2 companion keeps the full name per security.
+SECURITY_NAME_RECORD_NAME = "qdb-type-0f2.bin"
+SECURITY_NAME_RECORD_SIZE = 390
 PRICE_HISTORY_NAME = "qdb-price-history.tsv"
 INVESTMENT_TRANSACTIONS_NAME = "qdb-investment-transactions.tsv"
 ACCOUNT_STATUS_NAME = "qdb-account-status.tsv"
@@ -699,15 +703,42 @@ def parse_qdb_register_transactions(source: str | Path) -> list[QifTransaction]:
     return transactions
 
 
+def _full_security_names(directory: Path) -> dict[int, str]:
+    """Read untruncated security names from the native 0xf2 companion.
+
+    Each 390-byte record holds the uint32 security ref at offset 0 and the
+    name as a cp1252 C string at offset 4.
+    """
+    path = directory / SECURITY_NAME_RECORD_NAME
+    if not path.is_file():
+        return {}
+    result: dict[int, str] = {}
+    for record in _read_fixed_records(path, SECURITY_NAME_RECORD_SIZE):
+        ref = struct.unpack_from("<I", record, 0)[0]
+        name = _cstring(record, 4, len(record))
+        if ref and name:
+            result[ref] = name
+    return result
+
+
+def _security_name(name: str, full_names: dict[int, str], security_ref: int) -> str:
+    """Prefer the full native name when the TSV name is a truncated prefix of it."""
+    name = name.strip()
+    full = full_names.get(security_ref, "")
+    return full if len(full) > len(name) and full.startswith(name) else name
+
+
 def _read_qdb_investment_register_rows(directory: Path) -> dict[int, dict[str, str]]:
     path = directory / INVESTMENT_TRANSACTIONS_NAME
     securities_path = directory / SECURITIES_NAME
     if not path.is_file() or not securities_path.is_file():
         return {}
+    full_names = _full_security_names(directory)
     securities: dict[int, str] = {}
     with securities_path.open(encoding="utf-8-sig", newline="") as source_file:
         for row in csv.DictReader(source_file, delimiter="\t"):
-            securities[int(row["qdb_security_ref"])] = row["name"]
+            security_ref = int(row["qdb_security_ref"])
+            securities[security_ref] = _security_name(row["name"], full_names, security_ref)
     result: dict[int, dict[str, str]] = {}
     with path.open(encoding="utf-8-sig", newline="") as source_file:
         for row in csv.DictReader(source_file, delimiter="\t"):
@@ -1262,6 +1293,7 @@ def write_qdb_security_prices_to_sqlite(
     security_count = 0
     price_count = 0
     refs: dict[int, int] = {}
+    full_names = _full_security_names(directory)
     with sqlite3.connect(destination) as connection:
         with securities_path.open(encoding="utf-8-sig", newline="") as source_file:
             reader = csv.DictReader(source_file, delimiter="\t")
@@ -1270,7 +1302,7 @@ def write_qdb_security_prices_to_sqlite(
                 raise ValueError(f"unexpected {SECURITIES_NAME} header: {reader.fieldnames}")
             for row in reader:
                 security_ref = int(row["qdb_security_ref"])
-                name = row["name"].strip()
+                name = _security_name(row["name"].strip(), full_names, security_ref)
                 if security_ref <= 0 or not name:
                     raise ValueError(f"invalid security row: {row}")
                 cursor = connection.execute(

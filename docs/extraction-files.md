@@ -37,6 +37,7 @@ The export uses these when present.
 | `qdb-type-08e.bin` | 0x8e | Pending transactions, used for payee and category overrides. |
 | `qdb-type-0b7.bin` | 0xb7 | Pending payees: the user-facing payee at 0x63 and the downloaded payee at 0x67. |
 | `qdb-type-07f.bin` | 0x7f | Tag catalog, 135-byte records. |
+| `qdb-type-0f2.bin` | 0xf2 | Security names, 390-byte records: `uint32` security ref at offset 0, full name as a cp1252 C string at offset 4. Restores names that `qdb-securities.tsv` cut at 32 bytes. |
 | `qdb-type-144.bin` | 0x144 | Budget headers. Written by `Extract-QdbVariableType.exe`. |
 | `qdb-type-14b-full.bin` | 0x14b | Budget years, in a variable-length layout (key and size per record). Written by `Extract-QdbVariableType.exe`. |
 | `qdb-type-120.bin` | 0x120 | Saved report records. Written by `Extract-QdbReports.exe`. |
@@ -71,7 +72,7 @@ Written by the helpers from qaccess APIs.
 | `qdb-scheduled-transactions.tsv` | no | Scheduled transactions from qaccess's SchedTransaction object: next/end date, amounts, payee, frequency. |
 | `qdb-scheduled-transaction-splits.tsv` | no | Split lines of each scheduled transaction (raw category/transfer handles). |
 | `qdb-investment-transactions.tsv` | no | Native investment transactions: shares, prices, and cash and transfer legs. |
-| `qdb-securities.tsv` | no | Security reference, name, and symbol. |
+| `qdb-securities.tsv` | no | Security reference, name, and symbol. `SIGetSecurityNameAndSymbol` returns at most 32 bytes of name, so the helper writes the 0xf2 name when the native one is a prefix of it. Python applies the same rule when reading older extracts. |
 | `qdb-price-history.tsv` | no | Price quotes for each security. |
 | `qdb-report-records.tsv` | no | Saved-report record index. |
 
