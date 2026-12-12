@@ -164,10 +164,10 @@ $version = Read-Host 'Release tag'
   -TaskName 'Daily QDF SQLite Export'
 ```
 
-It verifies the hash, refuses to update during an export, backs up the current
-bundle, installs the selected version, and writes its tag to
-`QdfExport\VERSION` so you can identify the installed release. To roll back,
-replace `C:\Tools\QdfExport` with the backup. Keep the config outside the bundle.
+It verifies the hash, refuses to update during an export, replaces the current
+bundle with the selected version, and writes its tag to `QdfExport\VERSION` so
+you can identify the installed release. To go back, install an earlier tag.
+Keep the config outside the bundle.
 
 To run unreleased code, use `-Version dev`. Every push to `main` rebuilds the
 [`dev` prerelease](https://github.com/davidski/quicken-exporter/releases/tag/dev),

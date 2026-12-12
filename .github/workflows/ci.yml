@@ -74,9 +74,8 @@ jobs:
           .\scripts\windows\Install-QdfRelease.ps1 @install
           .\scripts\windows\Install-QdfRelease.ps1 @install
           if ((Get-Content "$root\QdfExport\VERSION") -ne 'v0.0.0') { throw 'VERSION not recorded' }
-          if (-not (Test-Path "$env:RUNNER_TEMP\host\rollback-qdf-export-v0.0.0-*\QdfExport\bin\*.exe")) {
-              throw 'No rollback copy'
-          }
+          if (Test-Path "$env:RUNNER_TEMP\host\rollback-*") { throw 'A rollback copy was left behind' }
+          if (Test-Path "$root.staging") { throw 'Staging was left behind' }
 
           Set-Content -LiteralPath "$zip.sha256" -Value ('0' * 64)
           $refused = $false

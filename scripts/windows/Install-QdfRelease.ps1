@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-Installs a released QdfExport bundle, keeping the previous one for rollback.
+Installs a released QdfExport bundle in place of the current one.
 
 .EXAMPLE
 .\Install-QdfRelease.ps1 -Version v0.1.0
@@ -64,27 +64,21 @@ try {
     Set-Content -LiteralPath (Join-Path $new 'VERSION') -Value $installed -Encoding Ascii
 
     Assert-ExportIdle
-    $backup = $null
-    if (Test-Path -LiteralPath $current) {
-        $old = 'unknown'
-        $versionFile = Join-Path $current 'VERSION'
-        if (Test-Path -LiteralPath $versionFile) { $old = (Get-Content -LiteralPath $versionFile -Raw).Trim() }
-        $name = 'rollback-qdf-export-{0}-{1:yyyyMMdd-HHmmss-fff}' -f $old, (Get-Date)
-        $backup = Join-Path (Split-Path -Parent $BundleRoot) $name
-        New-Item -ItemType Directory -Path $backup | Out-Null
-        # Directory.Move is a same-volume rename: it moves everything or nothing.
-        [IO.Directory]::Move($current, (Join-Path $backup 'QdfExport'))
-    }
+    # The old bundle moves into staging, which is deleted below. Directory.Move is
+    # a same-volume rename: it moves everything or nothing, so a failed swap can
+    # put the old bundle back.
+    $old = Join-Path $staging 'previous'
+    $hadCurrent = Test-Path -LiteralPath $current
+    if ($hadCurrent) { [IO.Directory]::Move($current, $old) }
     try {
         [IO.Directory]::Move($new, $current)
     }
     catch {
-        if ($backup) { [IO.Directory]::Move((Join-Path $backup 'QdfExport'), $current) }
+        if ($hadCurrent) { [IO.Directory]::Move($old, $current) }
         throw
     }
     Copy-Item -LiteralPath (Join-Path $staging 'README.txt') -Destination $BundleRoot -Force
     Write-Output "Installed $installed to $current"
-    if ($backup) { Write-Output "Previous bundle: $backup" }
 }
 finally {
     Remove-Item -LiteralPath $staging -Recurse -Force
