@@ -72,6 +72,8 @@ cannot open a database with `STRICT` tables and report a malformed schema.
   write order and are not stable across exports.
 - **Foreign keys hold.** The export fails if any foreign key points at a
   missing row.
+- **Planner statistics are included.** The export ends with `ANALYZE`, so
+  `sqlite_stat1` exists and read-only readers get index choices from it.
 - **Money, prices, shares are `TEXT`** holding fixed-scale decimal strings:
   money always has two decimal places (`-42.10`, `0.00`); shares and prices
   always have eight (`12.50000000`). Derived values (market and investment

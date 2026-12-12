@@ -552,6 +552,7 @@ def test_finish_export_fails_on_a_dangling_foreign_key(tmp_path):
 
     with sqlite3.connect(destination) as db:
         finish_export(db)
+        assert db.execute("SELECT 1 FROM sqlite_master WHERE name = 'sqlite_stat1'").fetchone()
         db.execute(
             "INSERT INTO transactions(account_id, transaction_date, amount) "
             "VALUES (999, '2024-01-01', '0.00')"

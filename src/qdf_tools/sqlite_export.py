@@ -694,7 +694,7 @@ def write_transactions(
 
 
 def finish_export(connection: sqlite3.Connection) -> None:
-    """Run the last export step: link name columns to ids, then check foreign keys."""
+    """Run the last export step: link name ids, check foreign keys, store statistics."""
     for table, id_column, name_column, catalog in NAME_LINKS:
         # A name shared by two catalog rows (securities.name is not unique) stays unlinked.
         connection.execute(
@@ -705,6 +705,8 @@ def finish_export(connection: sqlite3.Connection) -> None:
     violations = connection.execute("PRAGMA foreign_key_check").fetchall()
     if violations:
         raise ValueError(f"foreign key violations (table, rowid, parent, fk): {violations[:5]}")
+    # Readers open the file read-only, so store the planner statistics for them.
+    connection.execute("ANALYZE")
 
 
 def link_transfers(connection: sqlite3.Connection) -> None:
