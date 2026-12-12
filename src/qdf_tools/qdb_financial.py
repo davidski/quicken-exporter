@@ -243,9 +243,20 @@ def write_qdb_account_status_to_sqlite(
         catalog_names = parse_qdb_account_names(catalog_path) if catalog_path.is_file() else {}
         for row in reader:
             handle = int(row["qdb_handle"])
+            if catalog_names.get(handle) in exclude_names:
+                continue
             native_code = int(row["account_type"])
             account_type = NATIVE_ACCOUNT_TYPE_NAMES.get(native_code)
             if account_type is None:
+                # Only fail for a row that would reach accounts: a catalog account
+                # (inserted below) or one already written from the registers.
+                if (
+                    handle not in catalog_names
+                    and not connection.execute(
+                        "SELECT 1 FROM accounts WHERE qdb_handle = ?", (handle,)
+                    ).fetchone()
+                ):
+                    continue
                 raise ValueError(f"unknown account type {native_code} for handle {handle}")
             account_subtype = int(row["account_subtype"])
             if not 0 <= account_subtype <= 255:
@@ -262,8 +273,6 @@ def write_qdb_account_status_to_sqlite(
             if any(value not in (0, 1) for value in (closed, separate, hidden_bar, hidden_list)):
                 raise ValueError(f"invalid account status for handle {handle}")
             if handle in catalog_names:
-                if catalog_names[handle] in exclude_names:
-                    continue
                 connection.execute(
                     "INSERT INTO accounts(name, account_type, qdb_handle) VALUES (?, ?, ?) "
                     "ON CONFLICT(name) DO UPDATE SET "
@@ -2270,6 +2279,13 @@ def export_qdb_financial_to_sqlite(
             and (start_date is None or transaction.date >= start_date)
             and (end_date is None or transaction.date <= end_date)
         ]
+    # Internal accounts are deleted at the end anyway; drop their downloads now so
+    # the fi_transactions constraints never see rows that would not be exported.
+    fi_transactions = [
+        transaction
+        for transaction in fi_transactions
+        if transaction.account not in QDB_INTERNAL_ACCOUNT_NAMES
+    ]
     transactions = register_transactions
     count = write_transactions(
         destination,

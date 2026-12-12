@@ -8,6 +8,7 @@ import pytest
 from qdb_fixtures import write_catalog
 
 from qdf_tools.qdb_financial import (
+    QDB_INTERNAL_ACCOUNT_NAMES,
     _investment_cash_delta,
     _read_qdb_investment_native_balances,
     _read_qdb_investment_register_rows,
@@ -1252,14 +1253,53 @@ def test_scheduled_transactions_reject_unknown_codes(tmp_path, amount_type, remi
         write_qdb_scheduled_transactions_to_sqlite(tmp_path, destination)
 
 
-def test_unknown_native_account_type_fails(tmp_path):
+@pytest.mark.parametrize("exported", ["none", "register", "catalog", "internal"])
+def test_unknown_native_account_type_fails_only_for_an_exported_account(tmp_path, exported):
     destination = tmp_path / "export.sqlite"
     write_transactions(destination, [])
+    if exported == "register":
+        with sqlite3.connect(destination) as db:
+            db.execute("INSERT INTO accounts(name, qdb_handle) VALUES ('Example Account', 7)")
+    if exported == "catalog":
+        write_catalog(tmp_path, (7, 3, "Example Account"))
+    if exported == "internal":
+        write_catalog(tmp_path, (7, 3, "Tax Impact of 401(k) Accounts"))
     (tmp_path / "qdb-account-status.tsv").write_text(
         "qdb_handle\taccount_type\taccount_subtype\tis_closed\tis_separate\tis_hidden_in_bar\tis_hidden_in_list\n"
         "7\t9\t0\t0\t0\t0\t0\n",
         encoding="utf-8",
     )
 
-    with pytest.raises(ValueError, match="unknown account type 9"):
-        write_qdb_account_status_to_sqlite(tmp_path, destination)
+    if exported in ("register", "catalog"):
+        with pytest.raises(ValueError, match="unknown account type 9 for handle 7"):
+            write_qdb_account_status_to_sqlite(tmp_path, destination)
+    else:
+        assert (
+            write_qdb_account_status_to_sqlite(
+                tmp_path, destination, exclude_names=QDB_INTERNAL_ACCOUNT_NAMES
+            )
+            == 0
+        )
+        with sqlite3.connect(destination) as db:
+            assert db.execute("SELECT COUNT(*) FROM accounts").fetchone() == (0,)
+
+
+def test_undated_download_in_an_internal_account_does_not_fail_the_export(tmp_path):
+    source = tmp_path / "extract"
+    source.mkdir()
+    record = bytearray(961)
+    struct.pack_into("<I", record, 0, 1)  # internal id 1, no valid date word
+    struct.pack_into("<q", record, 0x61, 1250)
+    (source / "qdb-type-13c.bin").write_bytes(struct.pack("<II", 961, 1) + record)
+    write_catalog(source, (42, 3, "Tax Impact of 401(k) Accounts"))
+    index = bytearray(211)
+    struct.pack_into("<II", index, 0, 1, 42)
+    (source / "qdb-type-134.bin").write_bytes(struct.pack("<II", 211, 1) + index)
+    (source / "qdb-account-map-134.bin").write_bytes(
+        struct.pack("<4sIII", b"QATM", 1, 211, 1) + struct.pack("<II", 42, 1) + index
+    )
+
+    destination = tmp_path / "financial.sqlite"
+    export_qdb_financial_to_sqlite(source, destination)
+    with sqlite3.connect(destination) as db:
+        assert db.execute("SELECT COUNT(*) FROM fi_transactions").fetchone() == (0,)
