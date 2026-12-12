@@ -50,6 +50,7 @@ CREATE TABLE IF NOT EXISTS budgets (
     budget_qid INTEGER NOT NULL,
     budget_name TEXT NOT NULL,
     budget_date TEXT NOT NULL,
+    fiscal_year INTEGER NOT NULL,
     year INTEGER NOT NULL,
     month INTEGER NOT NULL CHECK (month BETWEEN 1 AND 12),
     item_count INTEGER NOT NULL,
@@ -331,6 +332,7 @@ CREATE VIEW budget_analytics AS
 SELECT
     budgets.budget_qid,
     budgets.budget_name,
+    budgets.fiscal_year,
     budgets.year,
     budgets.month,
     budgets.item_index,
@@ -913,7 +915,7 @@ def write_transactions(
         connection.executemany(
             "INSERT INTO metadata(key, value) VALUES (?, ?)",
             [
-                ("schema_version", "48"),
+                ("schema_version", "49"),
                 ("export_date", export_date),
                 # Older name for export_date, still read by existing consumers.
                 ("extract_date", export_date),
