@@ -913,7 +913,7 @@ def write_transactions(
         connection.executemany(
             "INSERT INTO metadata(key, value) VALUES (?, ?)",
             [
-                ("schema_version", "47"),
+                ("schema_version", "48"),
                 ("export_date", export_date),
                 # Older name for export_date, still read by existing consumers.
                 ("extract_date", export_date),

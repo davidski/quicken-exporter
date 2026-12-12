@@ -6,7 +6,7 @@ What the export database contains. The source of truth is `SCHEMA` in
 The home inventory export is a separate database; see
 [qhi-sqlite-schema.md](qhi-sqlite-schema.md).
 
-Current `schema_version`: **47**. Every export has the same tables; the saved-report tables are empty when
+Current `schema_version`: **48**. Every export has the same tables; the saved-report tables are empty when
 the source has no saved reports.
 Version 37 added `transaction_splits.transfer_transaction_id`.
 Version 38 added `budget_analytics.category_status`.
@@ -25,6 +25,9 @@ removed the undecoded `reports.format_word_04/08/0c`, `reports.record_size` and
 the always-empty `report_components.budget`.
 Version 47 added `scheduled_transactions.entry_mode` and renamed
 `reminder_lead_days` to `lead_days`.
+Version 48 removed the raw `report_component_setting_words` and
+`report_filter_header_words` tables and the `unknown` filter groups, labelled
+filter group 9 `tag`, and added `report_components.status_filter_all`.
 
 **Reading the file requires SQLite 3.37 or later** (2021-11). Older libraries
 cannot open a database with `STRICT` tables and report a malformed schema.
@@ -320,12 +323,10 @@ settings.
 - `report_components`: each component's settings: date range, interval,
   organization, rounding, subtotal, sort, transfer and subcategory modes,
   cleared-status filters, filter modes. Each setting has a raw `*_code` and
-  a decoded text column.
-- `report_component_setting_words`, `report_filter_header_words`: raw
-  16-bit words by offset. Report reproduction rebuilds each component from
-  them; they will go once it reads the decoded columns instead.
+  a decoded text column. `status_filter_all` is 1 when the cleared-status
+  filter admits every status. Report reproduction reads these columns.
 - `report_filter_groups`: per-component filter lists (`semantic_kind` is `account`,
-  `category`, or `unknown`).
+  `category`, or `tag`).
 - `report_filter_values`: selected entries in each filter group
   (`entity_ref`, resolved `entity_name`).
 

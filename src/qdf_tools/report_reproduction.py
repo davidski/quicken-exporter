@@ -10,7 +10,7 @@ from decimal import Decimal
 from pathlib import Path
 from typing import Protocol
 
-from .qdb_reports import QdbReportComponent, load_qdb_report_component, report_type_name
+from .qdb_reports import QdbReportDefinition, load_qdb_report_component, report_type_name
 
 GROCERY_REPORT_NAME = "Grocery expenses"
 UNCLEARED_REPORT_NAME = "Uncleared transactions"
@@ -55,7 +55,7 @@ class ReportRenderer(Protocol):
     def write(
         self,
         connection: sqlite3.Connection,
-        component: QdbReportComponent,
+        component: QdbReportDefinition,
         destination: str | Path,
     ) -> int:
         """Render one component and return the number of detail rows written."""
@@ -75,7 +75,7 @@ class ReproducedTransactionRow:
     amount: Decimal
 
 
-def _find_component(connection: sqlite3.Connection, report_name: str) -> QdbReportComponent:
+def _find_component(connection: sqlite3.Connection, report_name: str) -> QdbReportDefinition:
     component = load_qdb_report_component(connection, report_name)
     if component is None:
         raise ValueError(f"saved report not found in SQLite export: {report_name}")
@@ -95,7 +95,7 @@ def _decimal(value: str | None) -> Decimal:
 
 
 def _effective_date_bounds(
-    connection: sqlite3.Connection, component: QdbReportComponent
+    connection: sqlite3.Connection, component: QdbReportDefinition
 ) -> tuple[str, str]:
     """Resolve a saved preset relative to the extract date."""
     if component.custom_start_date is not None and component.custom_end_date is not None:
@@ -118,7 +118,7 @@ def _effective_date_bounds(
     return start.isoformat(), end.isoformat()
 
 
-def _validate_grocery_definition(component: QdbReportComponent) -> None:
+def _validate_grocery_definition(component: QdbReportDefinition) -> None:
     if component.report_type != 4:
         raise ValueError(f"{GROCERY_REPORT_NAME} is not a type-4 transaction report")
     expected = {
@@ -161,7 +161,7 @@ def reproduce_grocery_expenses(connection: sqlite3.Connection) -> list[Reproduce
     return reproduce_type4_transactions(connection, GROCERY_REPORT_NAME)
 
 
-def _validate_uncleared_definition(component: QdbReportComponent) -> None:
+def _validate_uncleared_definition(component: QdbReportDefinition) -> None:
     if component.report_type != 4:
         raise ValueError(f"{UNCLEARED_REPORT_NAME} is not a type-4 transaction report")
     expected = {
@@ -288,7 +288,7 @@ class TransactionReportSpec:
 
 def _resolve_type4_entities(
     connection: sqlite3.Connection,
-    component: QdbReportComponent,
+    component: QdbReportDefinition,
     group_index: int,
     entity: str,
     strict: bool = True,
@@ -297,7 +297,7 @@ def _resolve_type4_entities(
     table = "accounts" if entity == "account" else "categories"
     names: set[str] = set()
     handles: set[int] = set()
-    group = component.report_filter.groups[group_index]
+    group = component.filter_group(group_index)
     stored_names = dict(group.entity_names)
     catalog_types = dict(group.catalog_types)
     for _, reference in group.values:
@@ -336,7 +336,7 @@ def _type4_category_names(connection: sqlite3.Connection) -> frozenset[str]:
     )
 
 
-def _type4_extract_date(connection: sqlite3.Connection, component: QdbReportComponent) -> date:
+def _type4_extract_date(connection: sqlite3.Connection, component: QdbReportDefinition) -> date:
     """Resolve the report-relative end date from export metadata or data."""
     try:
         row = connection.execute("SELECT value FROM metadata WHERE key = 'extract_date'").fetchone()
@@ -357,14 +357,12 @@ def _type4_extract_date(connection: sqlite3.Connection, component: QdbReportComp
 
 
 def _type4_date_bounds(
-    connection: sqlite3.Connection, component: QdbReportComponent
+    connection: sqlite3.Connection, component: QdbReportDefinition
 ) -> tuple[str, str]:
     """Compile all currently decoded transaction date presets."""
     if component.date_range == "Custom range":
         if component.custom_start_date is None or component.custom_end_date is None:
-            raise UnsupportedReportError(
-                f"{component.name!r}: invalid custom date words {component.custom_date_words!r}"
-            )
+            raise UnsupportedReportError(f"{component.name!r}: invalid custom date range")
         return component.custom_start_date.isoformat(), component.custom_end_date.isoformat()
 
     end = _type4_extract_date(connection, component)
@@ -389,10 +387,10 @@ def _type4_date_bounds(
 
 
 def _type4_allowed_cleared(
-    component: QdbReportComponent,
+    component: QdbReportDefinition,
 ) -> frozenset[str | None] | None:
     """Compile decoded status checkboxes into SQLite cleared values."""
-    if component.status_filter_words in ((0xFFFF, 0xFFFF), (0, 0)):
+    if component.status_filter_all:
         return None
     values = (
         (None, component.status_not_cleared),
@@ -400,15 +398,13 @@ def _type4_allowed_cleared(
         ("R", component.status_reconciled),
     )
     if all(selected is None for _, selected in values):
-        raise UnsupportedReportError(
-            f"{component.name!r}: unknown status filter words {component.status_filter_words!r}"
-        )
+        raise UnsupportedReportError(f"{component.name!r}: unknown status filter selection")
     return frozenset(state for state, selected in values if selected is True)
 
 
 def compile_type4_report(
     connection: sqlite3.Connection,
-    component: QdbReportComponent,
+    component: QdbReportDefinition,
 ) -> TransactionReportSpec:
     """Compile a decoded type-4 component into executable predicates."""
     if component.report_type != 4:
@@ -448,7 +444,7 @@ def compile_type4_report(
         )
     if component.rounding_checked is None:
         raise UnsupportedReportError(
-            f"{component.name!r}: unknown rounding code {component.rounding_raw_code}"
+            f"{component.name!r}: unknown rounding code {component.rounding_code}"
         )
     if component.category_filter_mode not in (
         "Include values with any categories",
@@ -459,7 +455,7 @@ def compile_type4_report(
             f"{component.category_filter_mode!r}"
         )
 
-    category_values = component.report_filter.groups[7].values
+    category_values = component.filter_group(7).values
     account_names, account_handles = _resolve_type4_entities(connection, component, 6, "account")
     if category_values:
         category_names, category_handles = _resolve_type4_entities(
@@ -651,7 +647,7 @@ def _table_exists(connection: sqlite3.Connection, name: str) -> bool:
 
 
 def _report_account_filter(
-    connection: sqlite3.Connection, component: QdbReportComponent
+    connection: sqlite3.Connection, component: QdbReportDefinition
 ) -> EntityFilter:
     if component.account_filter_mode in ("All accounts", "Include all accounts"):
         return EntityFilter("all", frozenset(), frozenset())
@@ -664,9 +660,9 @@ def _report_account_filter(
 
 
 def _report_category_filter(
-    connection: sqlite3.Connection, component: QdbReportComponent
+    connection: sqlite3.Connection, component: QdbReportDefinition
 ) -> EntityFilter:
-    values = component.report_filter.groups[7].values
+    values = component.filter_group(7).values
     mode = component.category_filter_mode
     if not values or mode in ("Include all categories", "Include values with any categories"):
         return EntityFilter("all", frozenset(), frozenset())
@@ -682,7 +678,7 @@ def _report_category_filter(
     raise UnsupportedReportError(f"{component.name!r}: unsupported category filter mode {mode!r}")
 
 
-def _report_period(component: QdbReportComponent, date_value: str) -> str:
+def _report_period(component: QdbReportDefinition, date_value: str) -> str:
     if component.interval == "Month":
         return date_value[:7]
     if component.interval == "Year" or component.header_setting == "Year":
@@ -690,14 +686,14 @@ def _report_period(component: QdbReportComponent, date_value: str) -> str:
     return "Total"
 
 
-def _report_category_name(category: str, component: QdbReportComponent) -> str:
+def _report_category_name(category: str, component: QdbReportDefinition) -> str:
     if component.subcategory_mode == "Hide all" and ":" in category:
         return category.split(":", 1)[0]
     return category or "(Uncategorized)"
 
 
 def _report_entries(
-    connection: sqlite3.Connection, component: QdbReportComponent
+    connection: sqlite3.Connection, component: QdbReportDefinition
 ) -> list[tuple[str, str, str, str, Decimal]]:
     """Materialize filtered transaction or split entries for summary reports."""
     start, end = _type4_date_bounds(connection, component)
@@ -780,7 +776,7 @@ def _report_entries(
 
 def _render_itemized(
     connection: sqlite3.Connection,
-    component: QdbReportComponent,
+    component: QdbReportDefinition,
     field: str,
 ) -> ReportTable:
     totals: dict[tuple[str, str], tuple[Decimal, int]] = {}
@@ -796,7 +792,9 @@ def _render_itemized(
     return ReportTable(("Period", field.title(), "Amount", "Transaction Count"), rows)
 
 
-def _render_cash_flow(connection: sqlite3.Connection, component: QdbReportComponent) -> ReportTable:
+def _render_cash_flow(
+    connection: sqlite3.Connection, component: QdbReportDefinition
+) -> ReportTable:
     totals: dict[tuple[str, str], tuple[Decimal, Decimal]] = {}
     for date_value, _, _, category, amount in _report_entries(connection, component):
         period = _report_period(component, date_value)
@@ -812,7 +810,7 @@ def _render_cash_flow(connection: sqlite3.Connection, component: QdbReportCompon
 
 
 def _render_expense_summary(
-    connection: sqlite3.Connection, component: QdbReportComponent
+    connection: sqlite3.Connection, component: QdbReportDefinition
 ) -> ReportTable:
     totals: dict[tuple[str, str], tuple[Decimal, int]] = {}
     for date_value, _, _, category, amount in _report_entries(connection, component):
@@ -829,7 +827,7 @@ def _render_expense_summary(
 
 
 def _render_balance_report(
-    connection: sqlite3.Connection, component: QdbReportComponent
+    connection: sqlite3.Connection, component: QdbReportDefinition
 ) -> ReportTable:
     start, end = _type4_date_bounds(connection, component)
     account_filter = _report_account_filter(connection, component)
@@ -898,7 +896,7 @@ def _budget_entity(connection: sqlite3.Connection, entity_qid: int) -> tuple[str
     return "unknown", f"#{entity_qid}"
 
 
-def _render_budget(connection: sqlite3.Connection, component: QdbReportComponent) -> ReportTable:
+def _render_budget(connection: sqlite3.Connection, component: QdbReportDefinition) -> ReportTable:
     """Render budget rows without inventing unavailable budget calculations."""
     start, end = _type4_date_bounds(connection, component)
     query = """
@@ -960,7 +958,7 @@ def _render_budget(connection: sqlite3.Connection, component: QdbReportComponent
 
 
 def _render_tag_report(
-    connection: sqlite3.Connection, component: QdbReportComponent
+    connection: sqlite3.Connection, component: QdbReportDefinition
 ) -> ReportTable:
     columns = {row[1] for row in connection.execute("PRAGMA table_info(transactions)")}
     if "tag" not in columns:
@@ -1004,7 +1002,7 @@ class BalanceRenderer:
     def write(
         self,
         connection: sqlite3.Connection,
-        component: QdbReportComponent,
+        component: QdbReportDefinition,
         destination: str | Path,
     ) -> int:
         """Render the balance table and return its row count."""
@@ -1020,7 +1018,7 @@ class ItemizedCategoryRenderer:
     def write(
         self,
         connection: sqlite3.Connection,
-        component: QdbReportComponent,
+        component: QdbReportDefinition,
         destination: str | Path,
     ) -> int:
         """Render the category table and return its row count."""
@@ -1039,7 +1037,7 @@ class CashFlowRenderer:
     def write(
         self,
         connection: sqlite3.Connection,
-        component: QdbReportComponent,
+        component: QdbReportDefinition,
         destination: str | Path,
     ) -> int:
         """Render the cash-flow table and return its row count."""
@@ -1055,7 +1053,7 @@ class ExpenseSummaryRenderer:
     def write(
         self,
         connection: sqlite3.Connection,
-        component: QdbReportComponent,
+        component: QdbReportDefinition,
         destination: str | Path,
     ) -> int:
         """Render the expense table and return its row count."""
@@ -1071,7 +1069,7 @@ class BudgetRenderer:
     def write(
         self,
         connection: sqlite3.Connection,
-        component: QdbReportComponent,
+        component: QdbReportDefinition,
         destination: str | Path,
     ) -> int:
         """Render the report table and return its row count."""
@@ -1089,7 +1087,7 @@ class SpendingRenderer:
     def write(
         self,
         connection: sqlite3.Connection,
-        component: QdbReportComponent,
+        component: QdbReportDefinition,
         destination: str | Path,
     ) -> int:
         """Render the expense table and return its row count."""
@@ -1105,7 +1103,7 @@ class ItemizedPayeeRenderer:
     def write(
         self,
         connection: sqlite3.Connection,
-        component: QdbReportComponent,
+        component: QdbReportDefinition,
         destination: str | Path,
     ) -> int:
         """Render the payee table and return its row count."""
@@ -1121,7 +1119,7 @@ class ItemizedTagRenderer:
     def write(
         self,
         connection: sqlite3.Connection,
-        component: QdbReportComponent,
+        component: QdbReportDefinition,
         destination: str | Path,
     ) -> int:
         """Render the report table and return its row count."""
@@ -1138,7 +1136,7 @@ class TransactionDetailRenderer:
     def write(
         self,
         connection: sqlite3.Connection,
-        component: QdbReportComponent,
+        component: QdbReportDefinition,
         destination: str | Path,
     ) -> int:
         """Compile and write one transaction-detail report."""
