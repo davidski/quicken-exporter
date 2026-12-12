@@ -94,7 +94,7 @@ def test_parse_qdb_reports_recovers_carving_report(tmp_path):
     assert component.category_filter_mode_code is None
     assert component.category_filter_mode == "Include values with any categories"
     assert component.account_filter_mode == "Only selected accounts"
-    assert dict(component.setting_words)[0x42] == 2
+    assert component.status_filter_all
     assert account_filter.kind == "account"
     assert account_filter.capacity == 64
     assert account_filter.values == ((0, 1), (1, 14))
@@ -185,17 +185,12 @@ def test_write_qdb_reports_to_existing_sqlite(tmp_path):
                           status_not_cleared, status_newly_cleared, status_reconciled
                    FROM report_readable"""
         ).fetchone() == (None, None, 0, None, 0, None, None, None, None)
-        # One u16 per word: the component runs from 0x78 to 466 and its settings
-        # start at 0x40, so (466 - 0x78 - 0x40) / 2 = 141.
+        # Only decoded filter groups are stored.
         assert connection.execute(
-            "SELECT COUNT(*) FROM report_component_setting_words"
-        ).fetchone() == (141,)
-        # The filter header is 0x98 bytes: 76 words.
-        assert connection.execute("SELECT COUNT(*) FROM report_filter_header_words").fetchone() == (
-            76,
-        )
+            "SELECT group_index, semantic_kind FROM report_filter_groups ORDER BY group_index"
+        ).fetchall() == [(6, "account"), (7, "category"), (9, "tag")]
         assert connection.execute(
-            "SELECT COUNT(*) FROM sqlite_master WHERE name LIKE 'saved_report%'"
+            "SELECT COUNT(*) FROM sqlite_master WHERE name LIKE 'saved_report%' OR name LIKE '%_words'"
         ).fetchone() == (0,)
 
 

@@ -96,7 +96,7 @@ latest transaction date or the database file timestamp as a substitute.
 `source_as_of` (schema 41+) is the source QDF's modification time: use it to say
 how fresh the data is, and report it as unavailable when absent.
 
-`schema_version` identifies the export (47; before 46, an export with saved
+`schema_version` identifies the export (48; before 46, an export with saved
 reports was one higher than one without). Schema 43+
 tables are `STRICT`; a `malformed database schema` error means the reader's
 SQLite is older than 3.37. From schema 46 the saved-report tables always exist
@@ -409,7 +409,9 @@ ORDER BY report_name, qdb_qid, component_index;
 ```
 
 Then inspect `report_components`, `report_filter_groups`, and
-`report_filter_values` for the requested report. Account/category filter
+`report_filter_values` for the requested report. Filter groups have
+`semantic_kind` `account`, `category` or `tag` (schema 48+; earlier exports
+also hold `unknown` groups and raw `*_words` tables). Filter
 values use native `entity_ref` handles; resolve accounts through
 `accounts.qdb_handle` and categories through `categories.qdb_handle`.
 When reproducing report totals, exclude resolved accounts where

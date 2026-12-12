@@ -19,9 +19,7 @@ FILTER_HEADER_SIZE = 0x98
 FILTER_COUNT_OFFSET = 0x18
 FILTER_GROUP_COUNT = 16
 FILTER_PADDING_VALUES = {0, 0xFFFF}
-FILTER_GROUP_KINDS = {6: "account", 7: "category"}
-REPORT_SETTING_START = 0x40
-REPORT_SETTING_WORD_SIZE = 2
+FILTER_GROUP_KINDS = {6: "account", 7: "category", 9: "tag"}
 REPORT_HEADER_SETTING_OFFSET = 0x42
 REPORT_ORGANIZATION_OFFSET = REPORT_HEADER_SETTING_OFFSET
 REPORT_DATE_RANGE_OFFSET = 0x52
@@ -61,19 +59,6 @@ REPORT_TRANSFER_MODE_NAMES = {
 REPORT_SUBCATEGORY_MODE_NAMES = {
     3: "Show all",
     5: "Hide all",
-}
-
-# These labels are deliberately limited to values established by the current
-# controlled report sample. Every numeric code is exported alongside the label,
-# so a new Quicken build cannot silently turn an unseen value into a misleading
-# interpretation.
-REPORT_SETTING_FIELD_NAMES = {
-    REPORT_HEADER_SETTING_OFFSET: "header_setting",
-    REPORT_ROUNDING_OFFSET: "rounding",
-    REPORT_DATE_RANGE_OFFSET: "date_range",
-    REPORT_INTERVAL_OFFSET: "interval",
-    REPORT_TRANSFER_MODE_OFFSET: "advanced_transfer_word",
-    REPORT_SUBCATEGORY_MODE_OFFSET: "advanced_subcategory_word",
 }
 
 
@@ -403,6 +388,11 @@ class QdbReportComponent:
         )
 
     @property
+    def status_filter_all(self) -> bool:
+        """Return whether the status filter admits every cleared state."""
+        return self.status_filter_words in ((0xFFFF, 0xFFFF), (0, 0))
+
+    @property
     def status_not_cleared(self) -> bool | None:
         """Return the validated Advanced-tab status checkbox state."""
         return self._status_value("not_cleared")
@@ -538,18 +528,6 @@ class QdbReportComponent:
         if self.report_type == 7 or (self.report_type == 4 and self.report_filter.groups[7].values):
             return "Include all accounts"
         return "Only selected accounts" if self.report_filter.groups[6].values else "All accounts"
-
-    @property
-    def setting_words(self) -> tuple[tuple[int, int], ...]:
-        """Return every fixed settings word outside the component name."""
-        return tuple(
-            (offset, struct.unpack_from("<H", self.settings, offset)[0])
-            for offset in range(
-                REPORT_SETTING_START,
-                len(self.settings),
-                REPORT_SETTING_WORD_SIZE,
-            )
-        )
 
 
 @dataclass(frozen=True)
@@ -762,31 +740,13 @@ CREATE TABLE report_components (
     status_newly_cleared INTEGER,
     status_newly_reconciled INTEGER,
     status_reconciled INTEGER,
+    status_filter_all INTEGER NOT NULL,
     account_filter_mode TEXT NOT NULL,
     category_filter_mode_code INTEGER,
     category_filter_mode TEXT,
     tag_filter_mode TEXT,
     UNIQUE(report_definition_id, component_index)
 ) STRICT;
-CREATE TABLE report_component_setting_words (
-    id INTEGER PRIMARY KEY,
-    component_id INTEGER NOT NULL REFERENCES report_components(id) ON DELETE CASCADE,
-    setting_offset INTEGER NOT NULL,
-    value_u16 INTEGER NOT NULL,
-    field_name TEXT,
-    UNIQUE(component_id, setting_offset)
-) STRICT;
-CREATE TABLE report_filter_header_words (
-    id INTEGER PRIMARY KEY,
-    component_id INTEGER NOT NULL REFERENCES report_components(id) ON DELETE CASCADE,
-    header_offset INTEGER NOT NULL,
-    value_u16 INTEGER NOT NULL,
-    UNIQUE(component_id, header_offset)
-) STRICT;
-CREATE INDEX ix_report_setting_words_field
-    ON report_component_setting_words(field_name);
-CREATE INDEX ix_report_setting_words_value
-    ON report_component_setting_words(value_u16);
 CREATE TABLE report_filter_groups (
     id INTEGER PRIMARY KEY,
     component_id INTEGER NOT NULL REFERENCES report_components(id) ON DELETE CASCADE,
@@ -843,6 +803,7 @@ SELECT
     component.status_newly_cleared,
     component.status_newly_reconciled,
     component.status_reconciled,
+    component.status_filter_all,
     component.account_filter_mode,
     component.category_filter_mode_code,
     component.category_filter_mode,
@@ -974,11 +935,11 @@ def write_qdb_reports_to_sqlite(
                         transfer_mode_code, transfer_mode,
                         subcategory_mode_code, subcategory_mode,
                         status_not_cleared, status_newly_cleared, status_newly_reconciled,
-                        status_reconciled,
+                        status_reconciled, status_filter_all,
                         account_filter_mode,
                         category_filter_mode_code, category_filter_mode,
                         tag_filter_mode
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                     (
                         report_cursor.lastrowid,
                         component.index,
@@ -1015,35 +976,16 @@ def write_qdb_reports_to_sqlite(
                         component.status_newly_cleared,
                         component.status_newly_reconciled,
                         component.status_reconciled,
+                        component.status_filter_all,
                         component.account_filter_mode,
                         component.category_filter_mode_code,
                         component.category_filter_mode,
                         component.tag_filter_mode,
                     ),
                 )
-                for setting_offset, value_u16 in component.setting_words:
-                    connection.execute(
-                        """INSERT INTO report_component_setting_words(
-                            component_id, setting_offset, value_u16, field_name
-                        ) VALUES (?, ?, ?, ?)""",
-                        (
-                            component_cursor.lastrowid,
-                            setting_offset,
-                            value_u16,
-                            REPORT_SETTING_FIELD_NAMES.get(setting_offset),
-                        ),
-                    )
-                for header_offset in range(0, len(component.report_filter.header), 2):
-                    value_u16 = struct.unpack_from(
-                        "<H", component.report_filter.header, header_offset
-                    )[0]
-                    connection.execute(
-                        """INSERT INTO report_filter_header_words(
-                            component_id, header_offset, value_u16
-                        ) VALUES (?, ?, ?)""",
-                        (component_cursor.lastrowid, header_offset, value_u16),
-                    )
                 for group in component.report_filter.groups:
+                    if group.kind == "unknown":
+                        continue
                     values = group.values
                     group_cursor = connection.execute(
                         """INSERT INTO report_filter_groups(
@@ -1080,15 +1022,70 @@ def write_qdb_reports_to_sqlite(
     return len(reports)
 
 
+@dataclass(frozen=True)
+class QdbReportDefinition:
+    """One saved-report component loaded from decoded SQLite columns."""
+
+    index: int
+    name: str
+    report_type: int
+    header_setting: str | None
+    rounding_code: int
+    rounding_checked: bool | None
+    date_range: str | None
+    custom_start_date: date | None
+    custom_end_date: date | None
+    interval: str | None
+    subtotal: str | None
+    sort_by: str | None
+    transfer_mode_code: int
+    transfer_mode: str | None
+    subcategory_mode_code: int
+    subcategory_mode: str | None
+    status_not_cleared: bool | None
+    status_newly_cleared: bool | None
+    status_newly_reconciled: bool | None
+    status_reconciled: bool | None
+    status_filter_all: bool
+    account_filter_mode: str
+    category_filter_mode: str | None
+    filter_groups: dict[int, QdbReportFilterGroup]
+    budget: str | None = None
+
+    def filter_group(self, index: int) -> QdbReportFilterGroup:
+        """Return one decoded filter group; absent groups are empty."""
+        return self.filter_groups.get(
+            index, QdbReportFilterGroup(index, FILTER_GROUP_KINDS.get(index, "unknown"), 0, ())
+        )
+
+
+def _optional_bool(value: int | None) -> bool | None:
+    return None if value is None else bool(value)
+
+
+def _optional_date(value: str | None) -> date | None:
+    return None if value is None else date.fromisoformat(value)
+
+
 def load_qdb_report_component(
     connection: sqlite3.Connection, report_name: str
-) -> QdbReportComponent | None:
-    """Reconstruct one decoded report component from the SQLite export."""
+) -> QdbReportDefinition | None:
+    """Load one decoded report component from the SQLite export."""
     try:
         row = connection.execute(
             """
             SELECT component.id, component.component_index, component.name,
-                   component.report_type, component.filter_size
+                   component.report_type, component.header_setting,
+                   component.rounding_code, component.rounding_checked,
+                   component.date_range, component.custom_start_date,
+                   component.custom_end_date, component.interval,
+                   component.subtotal, component.sort_by,
+                   component.transfer_mode_code, component.transfer_mode,
+                   component.subcategory_mode_code, component.subcategory_mode,
+                   component.status_not_cleared, component.status_newly_cleared,
+                   component.status_newly_reconciled, component.status_reconciled,
+                   component.status_filter_all, component.account_filter_mode,
+                   component.category_filter_mode
             FROM report_components AS component
             JOIN reports AS definition
               ON definition.id = component.report_definition_id
@@ -1103,99 +1100,90 @@ def load_qdb_report_component(
     if row is None:
         return None
 
-    component_id, component_index, name, report_type, filter_size = row
-    settings = bytearray(REPORT_COMPONENT_SIZE)
-    for offset, value in connection.execute(
+    groups: dict[int, QdbReportFilterGroup] = {}
+    for group_id, group_index, kind, capacity in connection.execute(
         """
-        SELECT setting_offset, value_u16
-        FROM report_component_setting_words
-        WHERE component_id = ?
-        """,
-        (component_id,),
-    ):
-        if 0 <= offset <= REPORT_COMPONENT_SIZE - 2:
-            struct.pack_into("<H", settings, offset, value)
-
-    header = bytearray(FILTER_HEADER_SIZE)
-    for offset, value in connection.execute(
-        """
-        SELECT header_offset, value_u16
-        FROM report_filter_header_words
-        WHERE component_id = ?
-        """,
-        (component_id,),
-    ):
-        if 0 <= offset <= FILTER_HEADER_SIZE - 2:
-            struct.pack_into("<H", header, offset, value)
-
-    groups: list[QdbReportFilterGroup] = []
-    for group_index, kind, capacity in connection.execute(
-        """
-        SELECT group_index, semantic_kind, slot_count
+        SELECT id, group_index, semantic_kind, slot_count
         FROM report_filter_groups
         WHERE component_id = ?
-        ORDER BY group_index
         """,
-        (component_id,),
+        (row[0],),
     ):
         raw_values = [0] * capacity
         entity_names: list[tuple[int, str]] = []
         catalog_types: list[tuple[int, int | None]] = []
         for slot, reference, entity_name, catalog_type in connection.execute(
             """
-            SELECT value.slot, value.entity_ref, value.entity_name, value.catalog_type
-            FROM report_filter_values AS value
-            JOIN report_filter_groups AS filter_group
-              ON filter_group.id = value.filter_group_id
-            WHERE filter_group.component_id = ?
-              AND filter_group.group_index = ?
-            ORDER BY value.slot
+            SELECT slot, entity_ref, entity_name, catalog_type
+            FROM report_filter_values
+            WHERE filter_group_id = ?
+            ORDER BY slot
             """,
-            (component_id, group_index),
+            (group_id,),
         ):
             if 0 <= slot < capacity:
                 raw_values[slot] = reference
                 if entity_name is not None:
                     entity_names.append((reference, entity_name))
                 catalog_types.append((reference, catalog_type))
-        groups.append(
-            QdbReportFilterGroup(
-                index=group_index,
-                kind=kind,
-                capacity=capacity,
-                raw_values=tuple(raw_values),
-                entity_names=tuple(entity_names),
-                catalog_types=tuple(catalog_types),
-            )
+        groups[group_index] = QdbReportFilterGroup(
+            index=group_index,
+            kind=kind,
+            capacity=capacity,
+            raw_values=tuple(raw_values),
+            entity_names=tuple(entity_names),
+            catalog_types=tuple(catalog_types),
         )
-        if group_index < FILTER_GROUP_COUNT:
-            struct.pack_into("<H", header, FILTER_COUNT_OFFSET + group_index * 2, capacity)
 
-    filter_parts = [bytes(header)]
-    filter_cursor = FILTER_HEADER_SIZE
-    for group in groups:
-        filter_parts.append(
-            struct.pack(f"<{group.capacity}H", *group.raw_values) if group.capacity else b""
-        )
-        filter_cursor += group.capacity * 2
-    filter_raw = b"".join(filter_parts)
-    if len(filter_raw) < filter_size:
-        filter_raw += bytes(filter_size - len(filter_raw))
-    elif len(filter_raw) > filter_size:
-        filter_raw = filter_raw[:filter_size]
-
-    report_filter = QdbReportFilter(
-        stored_size=filter_size,
-        header=filter_raw[:FILTER_HEADER_SIZE],
-        groups=tuple(groups),
-        trailer=filter_raw[filter_cursor:],
-        raw=filter_raw,
-    )
-    return QdbReportComponent(
-        index=component_index,
+    (
+        _,
+        index,
+        name,
+        report_type,
+        header_setting,
+        rounding_code,
+        rounding_checked,
+        date_range,
+        custom_start_date,
+        custom_end_date,
+        interval,
+        subtotal,
+        sort_by,
+        transfer_mode_code,
+        transfer_mode,
+        subcategory_mode_code,
+        subcategory_mode,
+        status_not_cleared,
+        status_newly_cleared,
+        status_newly_reconciled,
+        status_reconciled,
+        status_filter_all,
+        account_filter_mode,
+        category_filter_mode,
+    ) = row
+    return QdbReportDefinition(
+        index=index,
         name=name,
         report_type=report_type,
-        filter_size=filter_size,
-        settings=bytes(settings),
-        report_filter=report_filter,
+        header_setting=header_setting,
+        rounding_code=rounding_code,
+        rounding_checked=_optional_bool(rounding_checked),
+        date_range=date_range,
+        custom_start_date=_optional_date(custom_start_date),
+        custom_end_date=_optional_date(custom_end_date),
+        interval=interval,
+        subtotal=subtotal,
+        sort_by=sort_by,
+        transfer_mode_code=transfer_mode_code,
+        transfer_mode=transfer_mode,
+        subcategory_mode_code=subcategory_mode_code,
+        subcategory_mode=subcategory_mode,
+        status_not_cleared=_optional_bool(status_not_cleared),
+        status_newly_cleared=_optional_bool(status_newly_cleared),
+        status_newly_reconciled=_optional_bool(status_newly_reconciled),
+        status_reconciled=_optional_bool(status_reconciled),
+        status_filter_all=bool(status_filter_all),
+        account_filter_mode=account_filter_mode,
+        category_filter_mode=category_filter_mode,
+        filter_groups=groups,
     )
