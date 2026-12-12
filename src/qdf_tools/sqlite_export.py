@@ -162,6 +162,7 @@ CREATE TABLE transactions (
     number TEXT,
     fit_id TEXT,
     security TEXT,
+    security_id INTEGER REFERENCES securities(id) ON DELETE SET NULL,
     price TEXT,
     quantity TEXT,
     commission TEXT,
@@ -171,7 +172,9 @@ CREATE TABLE transactions (
     category TEXT,
     category_id INTEGER REFERENCES categories(id) ON DELETE SET NULL,
     tag TEXT,
+    tag_id INTEGER REFERENCES tags(id) ON DELETE SET NULL,
     transfer_account TEXT,
+    transfer_account_id INTEGER REFERENCES accounts(id) ON DELETE SET NULL,
     transfer_transaction_id INTEGER REFERENCES transactions(id) ON DELETE SET NULL,
     cleared TEXT CHECK (cleared IS NULL OR cleared IN ('c', 'R')),
     qdb_internal_id INTEGER,
@@ -202,8 +205,10 @@ CREATE TABLE transaction_splits (
     category TEXT,
     category_id INTEGER REFERENCES categories(id) ON DELETE SET NULL,
     transfer_account TEXT,
+    transfer_account_id INTEGER REFERENCES accounts(id) ON DELETE SET NULL,
     memo TEXT,
     tag TEXT,
+    tag_id INTEGER REFERENCES tags(id) ON DELETE SET NULL,
     amount TEXT,
     amount_numeric REAL GENERATED ALWAYS AS (CAST(amount AS REAL)) VIRTUAL,
     transfer_transaction_id INTEGER REFERENCES transactions(id) ON DELETE SET NULL,
@@ -225,6 +230,7 @@ CREATE TABLE scheduled_transactions (
     category TEXT,
     category_id INTEGER REFERENCES categories(id) ON DELETE SET NULL,
     transfer_account TEXT,
+    transfer_account_id INTEGER REFERENCES accounts(id) ON DELETE SET NULL,
     frequency TEXT,
     method TEXT CHECK (method IN ('Payment', 'Deposit', 'Transfer')),
     entry_mode TEXT NOT NULL CHECK (entry_mode IN ('remind', 'auto_enter')),
@@ -241,6 +247,7 @@ CREATE TABLE scheduled_transaction_splits (
     category TEXT,
     category_id INTEGER REFERENCES categories(id) ON DELETE SET NULL,
     transfer_account TEXT,
+    transfer_account_id INTEGER REFERENCES accounts(id) ON DELETE SET NULL,
     amount TEXT,
     amount_numeric REAL GENERATED ALWAYS AS (CAST(amount AS REAL)) VIRTUAL,
     amount_cents INTEGER GENERATED ALWAYS AS (CAST(ROUND(CAST(amount AS REAL) * 100) AS INTEGER)) VIRTUAL,
@@ -385,6 +392,16 @@ CATEGORY_LINKED_TABLES = (
     "scheduled_transaction_splits",
 )
 
+# (table, id column, name column, catalog): ids filled from the names at the end of the export.
+NAME_LINKS = (
+    ("transactions", "security_id", "security", "securities"),
+    ("transactions", "tag_id", "tag", "tags"),
+    ("transaction_splits", "tag_id", "tag", "tags"),
+    *(
+        (table, "transfer_account_id", "transfer_account", "accounts")
+        for table in CATEGORY_LINKED_TABLES
+    ),
+)
 
 BALANCE_PERIODS_SQL = """
 WITH banking_accounts AS (
@@ -729,7 +746,13 @@ def write_transactions(
 
 
 def finish_export(connection: sqlite3.Connection) -> None:
-    """Run the last export step: fail on any foreign key that points at no row."""
+    """Run the last export step: link name columns to ids, then check foreign keys."""
+    for table, id_column, name_column, catalog in NAME_LINKS:
+        # A name shared by two catalog rows (securities.name is not unique) stays unlinked.
+        connection.execute(
+            f"UPDATE {table} SET {id_column} = (SELECT MIN(id) FROM {catalog} "
+            f"WHERE name = {table}.{name_column} HAVING COUNT(*) = 1)"
+        )
     # Most writers do not enable foreign_keys, so this is where they are enforced.
     violations = connection.execute("PRAGMA foreign_key_check").fetchall()
     if violations:

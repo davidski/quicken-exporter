@@ -199,8 +199,10 @@ SELECT SUM(cents) / 100.0 AS net_worth FROM (
 ## Tags
 
 `tags` is the catalog (`name`, `qdb_handle`). `transactions.tag` and
-`transaction_splits.tag` are tag names stored as text, not foreign keys; they are
-filled by resolving the tag handle through the catalog, so join by name. For tag
+`transaction_splits.tag` are tag names resolved through the catalog. On schema
+50+, join `tag_id` → `tags.id`; on older extracts, join by name. Likewise
+`transfer_account_id` (→ `accounts.id`) sits beside every `transfer_account`
+and `transactions.security_id` (→ `securities.id`) beside `security`. For tag
 totals, apply SKILL.md rule 6 (split rows; exclude the `--Split--` parent).
 
 ## Category hierarchy and transfer pairing

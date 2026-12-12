@@ -39,7 +39,8 @@ Version 50 renamed `investment_transactions.transfer_account` to
 of the investment interval views to `*_numeric` (`cash_balance_value`,
 `investment_value_amount`, `total_value_amount`, `share_balance`,
 `price_value`, `market_value_amount` before); removed the `extract_date`
-metadata key (use `export_date`); made `accounts.qdb_handle` and `categories.qdb_handle` unique; made `transactions` and `fi_transactions`
+metadata key (use `export_date`); added `security_id`, `tag_id` and
+`transfer_account_id` beside the name columns; made `accounts.qdb_handle` and `categories.qdb_handle` unique; made `transactions` and `fi_transactions`
 `transaction_date` and `amount` and `fi_transactions.account_id` `NOT NULL`;
 added `CHECK`s on dates, booleans, `account_type`, `amount_type`, `method`,
 `semantic_kind` and period order; removed `security_prices.id` and made `security_prices`,
@@ -118,6 +119,10 @@ erDiagram
     categories |o--o{ transaction_splits : category_id
     categories |o--o{ scheduled_transactions : category_id
     categories |o--o{ scheduled_transaction_splits : category_id
+    tags |o--o{ transactions : tag_id
+    tags |o--o{ transaction_splits : tag_id
+    accounts |o--o{ transactions : transfer_account_id
+    securities |o--o{ transactions : security_id
     transactions |o--o{ fi_transactions : register_transaction_id
     transactions |o--o{ investment_transactions : transaction_id
     securities ||--o{ security_prices : security_id
@@ -129,9 +134,11 @@ erDiagram
     report_filter_groups ||--o{ report_filter_values : filter_group_id
 ```
 
-`category` columns also have a `category_id` foreign key; prefer it for joins,
-since names change when a category is renamed. `tag` and `transfer_account`
-are names stored as text, not foreign keys.
+Name columns have an id foreign key beside them: `category_id`, `tag_id`,
+`transfer_account_id` (→ `accounts.id`) and `transactions.security_id`
+(schema 50+ for all but `category_id`). Prefer the id for joins, since names
+change when a category, tag or account is renamed. The id is `NULL` when the
+name is, and `security_id` is also `NULL` when two securities share the name.
 
 ## Tables
 
@@ -194,10 +201,11 @@ accounts (plus cash-side investment register entries).
 | `memo`, `number` | Memo and check number. |
 | `fit_id` | Bank's download ID (FITID), when downloaded. |
 | `security`, `price`, `quantity` | Investment details when the row is an investment action. |
+| `security_id` | → `securities.id` of `security`. |
 | `commission` / `commission_numeric` | Commission or fee on an investment trade (`Bought`, `Sold`, `BoughtX`, `SoldX`), from register offset `0xAB`; `NULL` when zero or not a trade. A sale of shares to pay a fee carries the whole gross amount here. |
-| `category`, `tag` | Category/tag name. A split parent has category `--Split--` and its lines in `transaction_splits` sum to its amount. |
+| `category`, `tag` / `tag_id` | Category/tag name; `tag_id` → `tags.id`. A split parent has category `--Split--` and its lines in `transaction_splits` sum to its amount. |
 | `category_id` | → `categories.id`; `NULL` for transfers, splits, and uncategorized rows. |
-| `transfer_account` | Other account's name if this is a transfer. An opening-balance row names its own account here; it is not a transfer. |
+| `transfer_account` / `transfer_account_id` | Other account's name (and `accounts.id`) if this is a transfer. An opening-balance row names its own account here; it is not a transfer. |
 | `transfer_transaction_id` | → `transactions.id` of the other transfer leg. Set when the legs point at each other, or when this row points at a row in its `transfer_account`. A split parent can carry a parent-level link here, since a split can transfer to several accounts; its transfer lines link through `transaction_splits.transfer_transaction_id` instead. A split parent is never used as a line-link leg. |
 | `cleared` | `R` reconciled, `c` cleared, `NULL` uncleared. |
 | `qdb_internal_id`, `qdb_register_ref` | Source identifiers. `qdb_register_ref` is unique when set; a duplicate fails the export. |
@@ -210,7 +218,8 @@ and `transfer_transaction_id`.
 
 Split lines of a transaction. `transaction_id` → `transactions.id`,
 `line_number` (unique per transaction), `category`, `category_id`
-(→ `categories.id`), `transfer_account`, `memo`, `tag` (name, as `transactions.tag`), `amount` / `amount_numeric`. Use split amounts, not the parent,
+(→ `categories.id`), `transfer_account` / `transfer_account_id`, `memo`, `tag` / `tag_id`
+(as on `transactions`), `amount` / `amount_numeric`. Use split amounts, not the parent,
 when grouping by category.
 
 `transfer_transaction_id` (schema 37+) → `transactions.id` of the leg in
@@ -318,7 +327,7 @@ schedule; past instances are ordinary rows in `transactions`.
 | `stored_amount` / `stored_amount_numeric` | Amount stored on the schedule; differs from `amount` when `amount_type` is not `fixed`. |
 | `amount_type` | `fixed`, `estimated` (from recent payments), or `card_balance` (from the credit card balance). |
 | `payee`, `memo` | As entered on the schedule. |
-| `category`, `transfer_account` | Category name, or the other account's name for a transfer. A split schedule has its lines in `scheduled_transaction_splits`. |
+| `category`, `transfer_account` / `transfer_account_id` | Category name, or the other account's name (and id) for a transfer. A split schedule has its lines in `scheduled_transaction_splits`. |
 | `category_id` | → `categories.id`; `NULL` for transfers. |
 | `frequency` | Quicken's text, e.g. `Monthly`, `Every 4 weeks`, `Only Once`. |
 | `method` | `Payment`, `Deposit`, or `Transfer`. |
@@ -328,8 +337,8 @@ schedule; past instances are ordinary rows in `transactions`.
 ### `scheduled_transaction_splits`
 
 Split lines of a schedule: `scheduled_transaction_id` →
-`scheduled_transactions.id`, `line_number`, `category`, `category_id`, `transfer_account`,
-`amount` / `amount_numeric`.
+`scheduled_transactions.id`, `line_number`, `category`, `category_id`,
+`transfer_account` / `transfer_account_id`, `amount` / `amount_numeric`.
 
 ### `budgets`
 

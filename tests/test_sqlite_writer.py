@@ -640,3 +640,43 @@ def test_malformed_date_fails_the_export(tmp_path, value):
                 "INSERT INTO transactions(account_id, transaction_date, amount) VALUES (1, ?, '0')",
                 (value,),
             )
+
+
+def test_finish_export_links_name_columns_to_ids(tmp_path):
+    destination = tmp_path / "export.sqlite"
+    write_transactions(
+        destination,
+        [
+            QifTransaction(
+                account="Brokerage",
+                date=dt.date(2024, 1, 1),
+                amount=Decimal("-10"),
+                category="[Checking]",
+                tag="Vacation",
+                security="Example Fund",
+                splits=[QifSplit(category="[Checking]", tag="Vacation", amount=Decimal("-10"))],
+            ),
+            QifTransaction(
+                account="Checking", date=dt.date(2024, 1, 1), amount=Decimal(0), security="Twin"
+            ),
+        ],
+    )
+
+    with sqlite3.connect(destination) as db:
+        db.executemany(
+            "INSERT INTO securities(id, qdb_security_ref, name) VALUES (?, ?, ?)",
+            [(5, 1, "Example Fund"), (6, 2, "Twin"), (7, 3, "Twin")],
+        )
+        finish_export(db)
+        rows = db.execute(
+            "SELECT a.name, t.security_id, tags.name, ta.name FROM transactions t "
+            "JOIN accounts a ON a.id = t.account_id LEFT JOIN tags ON tags.id = t.tag_id "
+            "LEFT JOIN accounts ta ON ta.id = t.transfer_account_id ORDER BY a.name"
+        ).fetchall()
+        split = db.execute(
+            "SELECT tags.name, a.name FROM transaction_splits s "
+            "JOIN tags ON tags.id = s.tag_id JOIN accounts a ON a.id = s.transfer_account_id"
+        ).fetchall()
+
+    assert rows == [("Brokerage", 5, "Vacation", "Checking"), ("Checking", None, None, None)]
+    assert split == [("Vacation", "Checking")]
