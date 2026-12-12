@@ -190,16 +190,12 @@ Reproduce-QdfReport `
 ```
 
 Output is TSV unless you pass `-Format csv` or `-Format xlsx`. XLSX writes
-one sheet with amounts and IDs as numbers; uv fetches `openpyxl` for it on
-first use. Outside the bundle, run the script directly:
+one sheet with amounts and IDs as numbers. Outside the bundle, run the script
+directly; uv installs its `openpyxl` dependency on first run:
 
 ```sh
-uv run scripts/reproduce_qdb_report.py quicken.sqlite report.csv --format csv
-uv run --with openpyxl scripts/reproduce_qdb_report.py quicken.sqlite report.xlsx --format xlsx
+uv run scripts/reproduce_qdb_report.py quicken.sqlite report.xlsx --format xlsx
 ```
-
-In a project environment, `uv sync --extra xlsx` (or
-`pip install 'quicken-exporter[xlsx]'`) installs `openpyxl`.
 
 ## Using the database with chat agents
 

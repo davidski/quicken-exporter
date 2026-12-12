@@ -22,9 +22,7 @@ if (-not (Test-Path -LiteralPath $scriptPath -PathType Leaf)) {
     throw "report reproduction script not found: $scriptPath"
 }
 
-# XLSX needs openpyxl; keep the pin in step with the xlsx extra in pyproject.toml.
-$withArgs = if ($Format -eq 'xlsx') { @('--with', 'openpyxl==3.1.5') } else { @() }
-& $UvPath run --quiet @withArgs --script $scriptPath $Database $Output --report $Report --format $Format
+& $UvPath run --quiet --script $scriptPath $Database $Output --report $Report --format $Format
 if ($LASTEXITCODE -ne 0) {
     throw "Report reproduction failed"
 }

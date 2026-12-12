@@ -101,11 +101,6 @@ dependencies = [
     { name = "olefile" },
 ]
 
-[package.optional-dependencies]
-xlsx = [
-    { name = "openpyxl" },
-]
-
 [package.dev-dependencies]
 dev = [
     { name = "openpyxl" },
@@ -115,11 +110,7 @@ dev = [
 ]
 
 [package.metadata]
-requires-dist = [
-    { name = "olefile", specifier = "==0.47" },
-    { name = "openpyxl", marker = "extra == 'xlsx'", specifier = "==3.1.5" },
-]
-provides-extras = ["xlsx"]
+requires-dist = [{ name = "olefile", specifier = "==0.47" }]
 
 [package.metadata.requires-dev]
 dev = [

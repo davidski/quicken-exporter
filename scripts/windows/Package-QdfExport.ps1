@@ -167,8 +167,7 @@ and run Register-QdfScheduledExport from the imported module.
 
 To reproduce a saved report from an existing SQLite export, run
 Reproduce-QdfReport -Database C:\path\quicken.sqlite -Output C:\path\report.tsv
-[-Report 'Grocery expenses'] [-Format tsv|csv|xlsx]. XLSX makes uv fetch
-openpyxl on first use. This is a separate read-only post-processing
+[-Report 'Grocery expenses'] [-Format tsv|csv|xlsx]. This is a separate read-only post-processing
 operation and does not open or modify the QDF.
 '@ | Set-Content -LiteralPath (Join-Path $stagingRoot 'README.txt') -Encoding UTF8
 

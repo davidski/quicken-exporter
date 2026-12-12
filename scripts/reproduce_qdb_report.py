@@ -1,6 +1,7 @@
 #!/usr/bin/env -S uv run --script
 # /// script
 # requires-python = ">=3.11"
+# dependencies = ["openpyxl==3.1.5"]
 # ///
 """Reproduce a saved report from a self-contained SQLite export."""
 
@@ -26,7 +27,7 @@ def main() -> int:
         "--format",
         choices=("tsv", "csv", "xlsx"),
         default="tsv",
-        help="output format (default: tsv); xlsx needs openpyxl, e.g. uv run --with openpyxl",
+        help="output format (default: tsv)",
     )
     args = parser.parse_args()
     sys.path.insert(0, str(ROOT / "src"))

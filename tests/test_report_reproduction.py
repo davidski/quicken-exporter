@@ -402,5 +402,5 @@ def test_xlsx_without_openpyxl_explains_how_to_install(tmp_path, monkeypatch):
     monkeypatch.setitem(sys.modules, "openpyxl", None)
     table = ReportTable(("A",), ())
 
-    with pytest.raises(ImportError, match=r"quicken-exporter\[xlsx\]"):
+    with pytest.raises(ImportError, match="needs openpyxl"):
         _write_report_table(table, tmp_path / "out.xlsx", "xlsx")

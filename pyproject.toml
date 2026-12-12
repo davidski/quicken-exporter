@@ -6,11 +6,6 @@ dependencies = [
     "olefile==0.47",
 ]
 
-[project.optional-dependencies]
-xlsx = [
-    "openpyxl==3.1.5",
-]
-
 [dependency-groups]
 dev = [
     "openpyxl==3.1.5",

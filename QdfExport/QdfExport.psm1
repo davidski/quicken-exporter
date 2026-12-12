@@ -199,8 +199,7 @@ function Reproduce-QdfReport {
     Saved report name stored in the SQLite export. Defaults to Grocery expenses.
 
     .PARAMETER Format
-    Output format: tsv (default), csv, or xlsx. XLSX makes uv fetch openpyxl on
-    first use.
+    Output format: tsv (default), csv, or xlsx.
 
     .PARAMETER UvPath
     Command name or path of the uv executable used to run the bundled script.

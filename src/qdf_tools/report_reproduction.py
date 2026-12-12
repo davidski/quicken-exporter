@@ -248,8 +248,7 @@ def reproduce_saved_report(
 ) -> int:
     """Dispatch a saved report from the SQLite export by its report type.
 
-    ``output_format`` is one of ``OUTPUT_FORMATS``; ``xlsx`` needs the optional
-    openpyxl dependency.
+    ``output_format`` is one of ``OUTPUT_FORMATS``; ``xlsx`` needs openpyxl.
     """
     with sqlite3.connect(database) as connection:
         component = _find_component(connection, report_name)
@@ -658,9 +657,8 @@ def _write_xlsx(table: ReportTable, output: Path) -> None:
         from openpyxl import Workbook
     except ImportError as error:
         raise ImportError(
-            "XLSX output needs openpyxl. Install the xlsx extra "
-            "(pip install 'quicken-exporter[xlsx]'), or run the script with "
-            "'uv run --with openpyxl'."
+            "XLSX output needs openpyxl. Run scripts/reproduce_qdb_report.py with uv, "
+            "which installs it from the script metadata, or pip install openpyxl."
         ) from error
     workbook = Workbook()
     sheet = workbook.active
