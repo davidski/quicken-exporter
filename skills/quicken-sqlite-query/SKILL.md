@@ -98,6 +98,7 @@ before using them and report deliberate differences:
   `investment_position_balance_periods`
 - Plans and reports: `budgets`, `reports`, `report_components`,
   `report_filter_groups`, `report_filter_values`, `report_readable`
+- Paycheck definitions: `paychecks`, `paycheck_items`
 - Optional convenience views: `banking_account_balance_intervals`,
   `investment_account_balance_intervals`,
   `investment_position_balance_intervals`, `budget_analytics`,
@@ -105,7 +106,7 @@ before using them and report deliberate differences:
   residue of historical or zero-amount rows, so compare against a prior extract
   rather than expecting zero)
 
-Exports write `schema_version` 50; the saved-report tables always exist and are
+Exports write `schema_version` 51; the saved-report tables always exist and are
 empty when the source has none. Rows have no guaranteed order (before schema 50,
 `transactions` happened to come back newest-first), so always use `ORDER BY`. Schema 43+ tables are `STRICT` and need SQLite
 3.37 or later. Native exports fill `transactions.tag` and

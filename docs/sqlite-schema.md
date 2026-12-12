@@ -6,8 +6,10 @@ What the export database contains. The source of truth is `SCHEMA` in
 The home inventory export is a separate database; see
 [qhi-sqlite-schema.md](qhi-sqlite-schema.md).
 
-Current `schema_version`: **50**. Every export has the same tables; the saved-report tables are empty when
+Current `schema_version`: **51**. Every export has the same tables; the saved-report tables are empty when
 the source has no saved reports.
+Version 51 added decoded paycheck definitions and line items, plus paycheck
+resolution in `budget_analytics`.
 Version 37 added `transaction_splits.transfer_transaction_id`.
 Version 38 added `budget_analytics.category_status`.
 Version 41 fixed the decimal scale of money, shares and prices; added the
@@ -165,7 +167,7 @@ name is, and `security_id` is also `NULL` when two securities share the name.
 
 Key/value facts about the export (`key` primary key, `value` text).
 Common keys: `schema_version`, `source_name`, `export_date`, `source_as_of`,
-`transaction_count`, `security_count`, `security_price_count`,
+`transaction_count`, `paycheck_count`, `paycheck_item_count`, `security_count`, `security_price_count`,
 `budget_count`, `budget_year_count`, `saved_report_count`.
 
 - `export_date`: the day the database was written. Exports before schema 50
@@ -202,6 +204,26 @@ e.g. `Food:ZZZZZ`) and `parent_name` (the name minus `:ZZZZZ`, e.g. `Food`;
 nested sentinels keep their full parent, e.g. `A:B:ZZZZZ` → `A:B`). Sentinels
 are never in `categories`. Budget lines that target one are
 attributed to the parent through `budget_analytics`.
+
+### `paychecks`, `paycheck_items`
+
+`paychecks` stores each native paycheck definition, keyed by its
+`qdb_handle`. `gross_amount` follows Quicken's gross getter: it sums line
+amounts with `line_type = 1`, or uses the stored gross when the definition has
+no lines. `paycheck_items` stores each ordered line's target handle, amount,
+raw flags, and line type. `target_kind` resolves the target to `category` or
+`account`; `ambiguous` preserves a handle that exists in both namespaces, and
+`unresolved` preserves any other handle. Join `category_id` or `account_id`
+for the resolved name. `amount` and `gross_amount` are fixed two-decimal
+strings with numeric and cents columns for querying. The QDB line-type values
+are retained as integers; type 1 contributes to gross, and Quicken's 401(k)
+account updater recognizes types 2 and 6. Other line-type meanings are not
+assigned.
+
+| Table | Important columns |
+|---|---|
+| `paychecks` | `qdb_handle` (primary key), `name`, `gross_amount`, `gross_amount_numeric`, `gross_amount_cents` |
+| `paycheck_items` | `paycheck_qdb_handle`, `line_number` (composite primary key), `target_qdb_handle`, `target_kind`, `category_id`, `account_id`, `line_type`, `flags`, `amount`, `amount_numeric`, `amount_cents` |
 
 ### `transactions`
 
@@ -408,7 +430,7 @@ settings.
 | `banking_account_balance_intervals` | Banking balance periods with `account_name`, `account_type`, and `balance` in dollars. |
 | `investment_account_balance_intervals` | Investment account periods with account name/type and `cash_balance_numeric`, `investment_value_numeric` and `total_value_numeric` (REAL), and their `*_cents`. |
 | `investment_position_balance_intervals` | Position periods with account and security name/symbol and `shares_numeric`, `price_numeric` and `market_value_numeric` (REAL), and `market_value_cents`. |
-| `budget_analytics` | Budgets joined to category, with `fiscal_year`, `year` and `month` as in `budgets`. `category_name` and `category_id` (→ `categories.id`; join `categories` for the parent's `qdb_handle`) come from `categories`, or from the parent for a `:ZZZZZ` sentinel. `is_parent_remainder` is 1 for a sentinel line, else 0. `category_status` says how `category_qdb_handle` resolved: `category` (a `categories` row), `group` (a `:ZZZZZ` sentinel, attributed to its parent; `category_id` is NULL if the parent has no `categories` row), `account` (an `accounts.qdb_handle`, a budgeted transfer; NULL `category_name`/`category_id`), or `unresolved` (none of these; NULL `category_name`/`category_id`). Every `budgets` row is kept, including unresolved ones with their amounts. Unresolved does not mean a deleted category: some are non-category targets, such as paycheck objects the exporter does not decode yet, so include or exclude them explicitly. Also `budget_amount_cents`, `secondary_amount_cents`, and the `rollover_enabled` and `has_manual_rollover_amount` flags. |
+| `budget_analytics` | Budgets joined to category, account, and paycheck targets, with `fiscal_year`, `year` and `month` as in `budgets`. `category_name` and `category_id` (→ `categories.id`; join `categories` for the parent's `qdb_handle`) come from `categories`, or from the parent for a `:ZZZZZ` sentinel. `paycheck_name` resolves a paycheck target through `paychecks.qdb_handle`. `is_parent_remainder` is 1 for a sentinel line, else 0. `category_status` is `category`, `group`, `account`, `paycheck`, `ambiguous` (the handle exists in multiple namespaces), or `unresolved`. Every budget row and amount is kept. `budget_amount_cents`, `secondary_amount_cents`, and the `rollover_enabled` and `has_manual_rollover_amount` flags are included. |
 | `report_readable` | Reports flattened with their components. |
 | `unpaired_transfers` | Transfer rows with no linked other leg (opening balances excluded), plus `account_name`. May hold a residue of historical or zero-amount rows, so compare against a prior extract rather than expecting zero; new rows point to a decoding gap or a missing leg. |
 

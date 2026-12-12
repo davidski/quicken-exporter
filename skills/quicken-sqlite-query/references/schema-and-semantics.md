@@ -97,7 +97,7 @@ timestamp as a substitute.
 `source_as_of` (schema 41+) is the source QDF's modification time: use it to say
 how fresh the data is, and report it as unavailable when absent.
 
-`schema_version` identifies the export (50; before 46, an export with saved
+`schema_version` identifies the export (51; before 46, an export with saved
 reports was one higher than one without). Schema 43+
 tables are `STRICT`; a `malformed database schema` error means the reader's
 SQLite is older than 3.37. From schema 46 the saved-report tables always exist
@@ -401,6 +401,31 @@ GROUP BY category_qdb_handle;
 
 This sums a calendar year. For the budget year Quicken shows (for example
 "2027 (FY)"), filter on `fiscal_year` instead of `year`.
+
+### Paycheck definitions
+
+`paychecks` contains native definitions keyed by `qdb_handle`. `gross_amount`
+is computed from line type 1 amounts, falling back to Quicken's stored gross
+when the definition has no lines. `paycheck_items` preserves every ordered
+line, its raw target handle, `line_type`, flags, and signed amount. Resolve
+`category_id` or `account_id` to the target name. `target_kind = 'ambiguous'`
+means the handle exists in both namespaces; inspect both IDs instead of
+choosing one. `target_kind = 'unresolved'` retains a target not present in
+either catalog. The meanings of line types other than 1, 2, and 6 remain
+unknown; 2 and 6 are recognized by Quicken's 401(k) account updater.
+
+Budget rows that target a paycheck resolve through `budget_analytics.paycheck_name`
+and `category_status = 'paycheck'`. A cross-namespace handle collision is
+reported as `ambiguous`, with `paycheck_name` still available for inspection.
+
+```sql
+SELECT p.qdb_handle, p.name, p.gross_amount,
+       i.line_number, i.target_kind, i.category_id, i.account_id,
+       i.line_type, i.amount
+FROM paychecks AS p
+LEFT JOIN paycheck_items AS i ON i.paycheck_qdb_handle = p.qdb_handle
+ORDER BY p.name, p.qdb_handle, i.line_number;
+```
 
 Alternatively, read only the rollup rows for top-level parents. Cross-check
 one parent: rollup = own amount + sum of children. `category_qdb_handle` (`category_qid` before schema 50) can also be

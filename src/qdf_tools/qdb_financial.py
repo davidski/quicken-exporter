@@ -2304,6 +2304,9 @@ def export_qdb_financial_to_sqlite(
         destination,
         exclude_names=QDB_INTERNAL_ACCOUNT_NAMES,
     )
+    from .qdb_paychecks import write_qdb_paychecks_to_sqlite
+
+    write_qdb_paychecks_to_sqlite(directory, destination)
     write_qdb_register_balance_periods_to_sqlite(directory, destination)
     write_qdb_security_prices_to_sqlite(directory, destination)
     if qdf_path is not None:
