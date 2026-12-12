@@ -260,7 +260,7 @@ CREATE TABLE scheduled_transactions (
     transfer_account TEXT,
     transfer_account_id INTEGER REFERENCES accounts(id) ON DELETE SET NULL,
     frequency TEXT,
-    method TEXT CHECK (method IN ('Payment', 'Deposit', 'Transfer')),
+    method TEXT CHECK (method IN ('Payment', 'Deposit', 'Transfer', 'Paycheck Deposit')),
     entry_mode TEXT NOT NULL CHECK (entry_mode IN ('remind', 'auto_enter')),
     lead_days INTEGER,
     amount_numeric REAL GENERATED ALWAYS AS (CAST(amount AS REAL)) VIRTUAL,
@@ -613,7 +613,7 @@ def write_transactions(
         connection.executemany(
             "INSERT INTO metadata(key, value) VALUES (?, ?)",
             [
-                ("schema_version", "51"),
+                ("schema_version", "52"),
                 ("export_date", dt.date.today().isoformat()),
             ]
             + ([("source_name", source_name)] if source_name else [])

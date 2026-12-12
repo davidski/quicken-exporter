@@ -6,10 +6,11 @@ What the export database contains. The source of truth is `SCHEMA` in
 The home inventory export is a separate database; see
 [qhi-sqlite-schema.md](qhi-sqlite-schema.md).
 
-Current `schema_version`: **51**. Every export has the same tables; the saved-report tables are empty when
+Current `schema_version`: **52**. Every export has the same tables; the saved-report tables are empty when
 the source has no saved reports.
 Version 51 added decoded paycheck definitions and line items, plus paycheck
 resolution in `budget_analytics`.
+Version 52 accepts the native scheduled transaction method `Paycheck Deposit`.
 Version 37 added `transaction_splits.transfer_transaction_id`.
 Version 38 added `budget_analytics.category_status`.
 Version 41 fixed the decimal scale of money, shares and prices; added the
@@ -374,7 +375,7 @@ schedule; past instances are ordinary rows in `transactions`.
 | `category`, `transfer_account` / `transfer_account_id` | Category name, or the other account's name (and id) for a transfer. A split schedule has its lines in `scheduled_transaction_splits`. |
 | `category_id` | → `categories.id`; `NULL` for transfers. |
 | `frequency` | Quicken's text, e.g. `Monthly`, `Every 4 weeks`, `Only Once`. |
-| `method` | `Payment`, `Deposit`, or `Transfer`. |
+| `method` | `Payment`, `Paycheck Deposit`, `Deposit`, or `Transfer`. |
 | `entry_mode` | `remind` (Quicken reminds you to enter it) or `auto_enter` (Quicken enters it automatically). |
 | `lead_days` | Days before `next_date` that Quicken reminds you or enters the transaction, depending on `entry_mode`. |
 
