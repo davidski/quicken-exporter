@@ -404,7 +404,9 @@ This sums a calendar year. For the budget year Quicken shows (for example
 
 ### Paycheck definitions
 
-`paychecks` contains native definitions keyed by `qdb_handle`. `gross_amount`
+`paychecks` contains native definitions keyed by `qdb_handle`, the paycheck ID
+that budget rows reference (`record_qid` is the record's own QDB ID, a different
+number; don't join on it). `gross_amount`
 is computed from line type 1 amounts, falling back to Quicken's stored gross
 when the definition has no lines. `paycheck_items` preserves every ordered
 line, its raw target handle, `line_type`, flags, and signed amount. Resolve

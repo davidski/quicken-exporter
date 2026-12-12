@@ -9,6 +9,9 @@ from pathlib import Path
 
 PAYCHECK_RECORD = "qdb-type-0c6.bin"
 PAYCHECK_HEADER_SIZE = 0x61
+# +0x00 is the record's own QID (QDBNewQid; the key PCQ_GetPaycheckInfo uses).
+# +0x53 is the paycheck ID that budget items and register rows reference.
+PAYCHECK_QID_OFFSET = 0x53
 PAYCHECK_GROSS_OFFSET = 0x47
 PAYCHECK_LINE_COUNT_OFFSET = 0x5B
 PAYCHECK_LINE_SIZE = 0x4D
@@ -39,9 +42,10 @@ def parse_qdb_paychecks(path: str | Path) -> list[dict[str, object]]:
     for record_index in range(record_count):
         start = 8 + record_index * record_size
         record = data[start : start + record_size]
-        qdb_handle = struct.unpack_from("<I", record)[0]
+        record_qid = struct.unpack_from("<I", record)[0]
+        qdb_handle = struct.unpack_from("<I", record, PAYCHECK_QID_OFFSET)[0]
         if qdb_handle == 0:
-            raise ValueError(f"paycheck record {record_index + 1} has a zero QDB handle")
+            raise ValueError(f"paycheck record {record_index + 1} has a zero paycheck ID")
         line_count = struct.unpack_from("<H", record, PAYCHECK_LINE_COUNT_OFFSET)[0]
         if line_count > line_capacity:
             raise ValueError(f"paycheck {qdb_handle} line count exceeds its record size")
@@ -73,6 +77,7 @@ def parse_qdb_paychecks(path: str | Path) -> list[dict[str, object]]:
         paychecks.append(
             {
                 "qdb_handle": qdb_handle,
+                "record_qid": record_qid,
                 "name": _cstring(record, 4, PAYCHECK_GROSS_OFFSET),
                 "gross_amount": _dollars(gross_cents),
                 "lines": lines,
@@ -121,9 +126,14 @@ def write_qdb_paychecks_to_sqlite(source: str | Path, destination: str | Path) -
         connection.execute("DELETE FROM paycheck_items")
         connection.execute("DELETE FROM paychecks")
         connection.executemany(
-            "INSERT INTO paychecks(qdb_handle, name, gross_amount) VALUES (?, ?, ?)",
+            "INSERT INTO paychecks(qdb_handle, record_qid, name, gross_amount) VALUES (?, ?, ?, ?)",
             (
-                (paycheck["qdb_handle"], paycheck["name"], paycheck["gross_amount"])
+                (
+                    paycheck["qdb_handle"],
+                    paycheck["record_qid"],
+                    paycheck["name"],
+                    paycheck["gross_amount"],
+                )
                 for paycheck in paychecks
             ),
         )

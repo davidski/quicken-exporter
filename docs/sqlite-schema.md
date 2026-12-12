@@ -14,7 +14,8 @@ Version 52 accepts the native scheduled transaction method `Paycheck Deposit`.
 Version 53 added `budgets.target_kind` and `budgets.group_id`. `budget_analytics`
 now resolves each budget row only in the table its target kind names, adds the
 `budget_group` status, and drops `ambiguous` (also from
-`paycheck_items.target_kind`).
+`paycheck_items.target_kind`). It also made `paychecks.qdb_handle` the paycheck
+ID that budgets reference and added `paychecks.record_qid`.
 Version 37 added `transaction_splits.transfer_transaction_id`.
 Version 38 added `budget_analytics.category_status`.
 Version 41 fixed the decimal scale of money, shares and prices; added the
@@ -212,9 +213,11 @@ attributed to the parent through `budget_analytics`.
 
 ### `paychecks`, `paycheck_items`
 
-`paychecks` stores each native paycheck definition, keyed by its
-`qdb_handle`. Paycheck handles are their own numbering and can equal a category
-or account handle. `gross_amount` follows Quicken's gross getter: it sums line
+`paychecks` stores each native paycheck definition, keyed by
+`qdb_handle`: the paycheck ID that budget items (`budgets.target_kind = 16`) and
+register paycheck rows reference. It is its own numbering and can equal a
+category or account handle. `record_qid` is the paycheck record's own QDB ID,
+a different number that only Quicken's paycheck lookups use. `gross_amount` follows Quicken's gross getter: it sums line
 amounts with `line_type = 1`, or uses the stored gross when the definition has
 no lines. `paycheck_items` stores each ordered line's target handle, amount,
 raw flags, and line type. `target_kind` is `account` or `category` (both come
@@ -229,7 +232,7 @@ assigned.
 
 | Table | Important columns |
 |---|---|
-| `paychecks` | `qdb_handle` (primary key), `name`, `gross_amount`, `gross_amount_numeric`, `gross_amount_cents` |
+| `paychecks` | `qdb_handle` (primary key), `record_qid`, `name`, `gross_amount`, `gross_amount_numeric`, `gross_amount_cents` |
 | `paycheck_items` | `paycheck_qdb_handle`, `line_number` (composite primary key), `target_qdb_handle`, `target_kind`, `category_id`, `account_id`, `line_type`, `flags`, `amount`, `amount_numeric`, `amount_cents` |
 
 ### `transactions`

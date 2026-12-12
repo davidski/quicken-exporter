@@ -3,34 +3,31 @@ import struct
 
 import pytest
 
-from qdf_tools.qdb_paychecks import (
-    PAYCHECK_HEADER_SIZE,
-    PAYCHECK_LINE_AMOUNT_OFFSET,
-    PAYCHECK_LINE_FLAGS_OFFSET,
-    PAYCHECK_LINE_SIZE,
-    PAYCHECK_RECORD,
-    write_qdb_paychecks_to_sqlite,
-)
+from qdf_tools.qdb_paychecks import write_qdb_paychecks_to_sqlite
 from qdf_tools.sqlite_export import write_transactions
 
 
-def _record(qdb_handle, name, lines=(), gross_cents=0):
+def _record(record_qid, paycheck_id, name, lines=(), gross_cents=0):
+    # Type-0xc6 layout: +0x00 record QID, +0x04 name, +0x47 stored gross,
+    # +0x53 paycheck ID (what budgets reference), +0x5B line count, lines from
+    # +0x61 every 0x4D bytes (target +0x00, cents +0x0C, flags +0x14).
     record = bytearray(0xA01)
-    struct.pack_into("<I", record, 0, qdb_handle)
-    record[4 : 4 + len(name)] = name.encode("ascii")
+    struct.pack_into("<I", record, 0x00, record_qid)
+    record[0x04 : 0x04 + len(name)] = name.encode("ascii")
     struct.pack_into("<q", record, 0x47, gross_cents)
+    struct.pack_into("<I", record, 0x53, paycheck_id)
     struct.pack_into("<H", record, 0x5B, len(lines))
     for index, (target, amount_cents, line_type) in enumerate(lines):
-        offset = PAYCHECK_HEADER_SIZE + index * PAYCHECK_LINE_SIZE
-        struct.pack_into("<I", record, offset, target)
-        struct.pack_into("<q", record, offset + PAYCHECK_LINE_AMOUNT_OFFSET, amount_cents)
-        struct.pack_into("<I", record, offset + PAYCHECK_LINE_FLAGS_OFFSET, line_type << 6)
+        offset = 0x61 + index * 0x4D
+        struct.pack_into("<I", record, offset + 0x00, target)
+        struct.pack_into("<q", record, offset + 0x0C, amount_cents)
+        struct.pack_into("<I", record, offset + 0x14, line_type << 6)
     return record
 
 
 def _write_extract(directory, records):
     record_size = len(records[0])
-    with (directory / PAYCHECK_RECORD).open("wb") as stream:
+    with (directory / "qdb-type-0c6.bin").open("wb") as stream:
         stream.write(struct.pack("<II", record_size, len(records)))
         for record in records:
             stream.write(record)
@@ -41,12 +38,13 @@ def test_paychecks_decode_lines_and_gross(tmp_path):
         tmp_path,
         [
             _record(
+                2,
                 8001,
                 "Example Payroll",
                 [(7001, 12_345, 1), (7002, -2_300, 2), (7999, 500, 6)],
                 gross_cents=88_888,
             ),
-            _record(8003, "Example Local", gross_cents=4_321),
+            _record(3, 8003, "Example Local", gross_cents=4_321),
         ],
     )
     destination = tmp_path / "paychecks.sqlite"
@@ -63,11 +61,11 @@ def test_paychecks_decode_lines_and_gross(tmp_path):
     assert write_qdb_paychecks_to_sqlite(tmp_path, destination) == (2, 3)
     with sqlite3.connect(destination) as connection:
         assert connection.execute(
-            "SELECT qdb_handle, name, gross_amount, gross_amount_cents "
+            "SELECT qdb_handle, record_qid, name, gross_amount, gross_amount_cents "
             "FROM paychecks ORDER BY qdb_handle"
         ).fetchall() == [
-            (8001, "Example Payroll", "123.45", 12_345),
-            (8003, "Example Local", "43.21", 4_321),
+            (8001, 2, "Example Payroll", "123.45", 12_345),
+            (8003, 3, "Example Local", "43.21", 4_321),
         ]
         assert connection.execute(
             "SELECT line_number, target_qdb_handle, target_kind, category_id, account_id, "

@@ -45,6 +45,7 @@ CREATE TABLE category_group_sentinels (
 ) STRICT;
 CREATE TABLE paychecks (
     qdb_handle INTEGER PRIMARY KEY,
+    record_qid INTEGER NOT NULL UNIQUE,
     name TEXT NOT NULL,
     gross_amount TEXT NOT NULL,
     gross_amount_numeric REAL GENERATED ALWAYS AS (CAST(gross_amount AS REAL)) VIRTUAL,

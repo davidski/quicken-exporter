@@ -294,7 +294,7 @@ def test_budget_target_kind_picks_the_one_table_a_handle_resolves_in(tmp_path):
         (1, 0x1000, 0x10, 9),  # paycheck
         (7, 0x1201, 0x00, 7),  # group row; handle 7 is also a category
         (7, 0x0000, 0x00, 1),  # category
-        (2, 0x0000, 0x10, 9),  # paycheck kind, no paycheck 2 -> unresolved
+        (2, 0x0000, 0x10, 9),  # 2 is only the paycheck's record QID -> unresolved
         (1, 0x0000, 0x12, 10),  # savings goal -> account
         (1, 0x0000, 0x05, 0),  # unknown kind -> unresolved
     ]
@@ -311,10 +311,12 @@ def test_budget_target_kind_picks_the_one_table_a_handle_resolves_in(tmp_path):
         year[item + 0xE0] = kind
         struct.pack_into("<I", year, item + 0xE1, group)
     (tmp_path / "qdb-type-14b-full.bin").write_bytes(_variable_extract(512, [(1, year)]))
-    # One 0x61-byte paycheck record: handle +0x00, name +0x04, line count +0x5B = 0.
+    # One 0x61-byte paycheck record: record QID +0x00 (not what budgets use),
+    # name +0x04, paycheck ID +0x53 (what budgets use), line count +0x5B = 0.
     paycheck = bytearray(0x61)
-    struct.pack_into("<I", paycheck, 0x00, 1)
+    struct.pack_into("<I", paycheck, 0x00, 2)
     paycheck[0x04:0x0C] = b"Payroll\0"
+    struct.pack_into("<I", paycheck, 0x53, 1)
     (tmp_path / "qdb-type-0c6.bin").write_bytes(struct.pack("<II", 0x61, 1) + paycheck)
 
     destination = tmp_path / "kinds.sqlite"
