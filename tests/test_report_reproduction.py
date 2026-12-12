@@ -76,12 +76,12 @@ def _database(tmp_path):
         connection.executescript(
             """
             CREATE TABLE metadata(key TEXT PRIMARY KEY, value TEXT NOT NULL);
-            INSERT INTO metadata VALUES ('extract_date', '2024-01-04');
+            INSERT INTO metadata VALUES ('export_date', '2024-01-04');
             CREATE TABLE accounts(id INTEGER PRIMARY KEY, name TEXT NOT NULL, qdb_handle INTEGER);
             CREATE TABLE categories(id INTEGER PRIMARY KEY, name TEXT NOT NULL, qdb_handle INTEGER);
             CREATE TABLE budgets(
                 budget_qid INTEGER, budget_name TEXT, budget_date TEXT, year INTEGER,
-                month INTEGER, item_count INTEGER, item_index INTEGER, category_qid INTEGER,
+                month INTEGER, item_count INTEGER, item_index INTEGER, category_qdb_handle INTEGER,
                 flags INTEGER, budget_amount TEXT, secondary_amount TEXT
             );
             CREATE TABLE transactions(

@@ -177,13 +177,15 @@ def write_qdb_budgets_to_sqlite(
                 )
             )
 
+    # Primary-key order (budget, year, month, line) for the WITHOUT ROWID table.
+    amount_rows.sort(key=lambda row: (row[0], row[4], row[5], row[7]))
     with sqlite3.connect(destination) as connection:
         connection.execute("PRAGMA foreign_keys = ON")
         connection.execute("DELETE FROM budgets")
         connection.executemany(
             "INSERT INTO budgets("
             "budget_qid, budget_name, budget_date, fiscal_year, year, month, item_count, "
-            "item_index, category_qid, flags, budget_amount, secondary_amount) "
+            "item_index, category_qdb_handle, flags, budget_amount, secondary_amount) "
             "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             amount_rows,
         )

@@ -22,9 +22,9 @@ description: Query user-selected SQLite databases containing Quicken extracts fo
    `PRAGMA database_list`, `PRAGMA quick_check` (or `integrity_check`),
    `sqlite_master`, relevant schemas, and `metadata`.
    - Record the SQLite and schema versions, source format and name,
-     `export_date`/`extract_date`, `source_as_of`, row counts, optional tables,
+     `export_date` (`extract_date` before schema 50), `source_as_of`, row counts, optional tables,
      budget and report counts, FI/register links, and balance provenance.
-   - `extract_date` (same as `export_date`) is the date the database was
+   - `export_date` is the date the database was
      written. `source_as_of` is the source QDF's modification time. Neither is
      the end of the data's date coverage.
    - Report fields the extract does not have.
@@ -37,7 +37,9 @@ description: Query user-selected SQLite databases containing Quicken extracts fo
    date and amount.
 5. **Keep identifiers distinct.** Join ordinary foreign keys through
    `accounts.id`. Use native `accounts.qdb_handle` for QDB references, report
-   filters, budget/category references, and `investment_transactions.transfer_account`;
+   filters, budget/category references, and
+   `investment_transactions.transfer_account_qdb_handle` (`transfer_account`
+   before schema 50);
    it is not stable across exports.
 6. **Respect account and transaction semantics.**
    - Accounts: exclude closed and separate accounts by default with
@@ -58,7 +60,8 @@ description: Query user-selected SQLite databases containing Quicken extracts fo
    - Older extracts: fall back to the text columns, and say so.
 7. **Use effective balances.** For an as-of date, bind `:account_name` and
    ISO `:as_of_date`, validate the date, and apply both interval boundaries.
-   Allow a null `balance_date` only for a valid initial banking interval; never
+   Allow a null `balance_date` only for the initial banking interval of an
+   extract before schema 50 (schema 50+ has none); never
    substitute a future balance. Use integer banking cents for arithmetic and
    divide by `100.0` only for display. Use investment account totals and
    position periods for their respective results, and report unanchored cash
@@ -102,8 +105,9 @@ before using them and report deliberate differences:
   residue of historical or zero-amount rows, so compare against a prior extract
   rather than expecting zero)
 
-Exports write `schema_version` 49; the saved-report tables always exist and are
-empty when the source has none. Schema 43+ tables are `STRICT` and need SQLite
+Exports write `schema_version` 50; the saved-report tables always exist and are
+empty when the source has none. Rows have no guaranteed order (before schema 50,
+`transactions` happened to come back newest-first), so always use `ORDER BY`. Schema 43+ tables are `STRICT` and need SQLite
 3.37 or later. Native exports fill `transactions.tag` and
 `transaction_splits.tag` from the `tags` catalog. A report's tag selection is stored in
 `report_filter_values` by native handle and name; map it to `tags` by hand and

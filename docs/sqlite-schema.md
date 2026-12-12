@@ -6,7 +6,7 @@ What the export database contains. The source of truth is `SCHEMA` in
 The home inventory export is a separate database; see
 [qhi-sqlite-schema.md](qhi-sqlite-schema.md).
 
-Current `schema_version`: **49**. Every export has the same tables; the saved-report tables are empty when
+Current `schema_version`: **50**. Every export has the same tables; the saved-report tables are empty when
 the source has no saved reports.
 Version 37 added `transaction_splits.transfer_transaction_id`.
 Version 38 added `budget_analytics.category_status`.
@@ -32,6 +32,33 @@ Version 49 made `budgets.year` and `month` the calendar month of each amount
 (they were the storage slot, which is only the calendar month for a budget
 starting in January) and added `budgets.fiscal_year` and
 `budget_analytics.fiscal_year`.
+Version 50 (breaking):
+
+- Renamed `investment_transactions.transfer_account` to
+  `transfer_account_qdb_handle`, `budgets.category_qid` (and the
+  `budget_analytics` column) to `category_qdb_handle`,
+  `report_components.report_definition_id` to `report_id`, and the REAL
+  columns of the investment interval views to `*_numeric`
+  (`cash_balance_value`, `investment_value_amount`, `total_value_amount`,
+  `share_balance`, `price_value` and `market_value_amount` before).
+- Removed the `extract_date` metadata key (use `export_date`),
+  `security_prices.id`, and the `NULL`-dated opening row of
+  `banking_account_balance_periods`.
+- Made `security_prices`, `budgets` and the balance-period tables
+  `WITHOUT ROWID`, keyed by their natural primary key, and dropped indexes
+  that repeated a key.
+- Added `security_id`, `tag_id` and `transfer_account_id` beside the name
+  columns; `shares_numeric` on `investment_transactions` and
+  `investment_position_balance_periods`; `transactions.quantity_numeric`; and
+  `*_cents` in the interval views and `budget_analytics`.
+- Made `accounts.qdb_handle` and `categories.qdb_handle` unique;
+  `transaction_date` and `amount` on `transactions` and `fi_transactions`, and
+  `fi_transactions.account_id`, `NOT NULL`; and added `CHECK`s on dates,
+  booleans, `account_type`, `amount_type`, `method`, `semantic_kind` and
+  period order. `account_type` is `NULL` instead of a placeholder such as
+  `Bank` or `Transfer`.
+- Stopped writing `transactions` newest-first and `categories` and `tags` in
+  name order.
 
 **Reading the file requires SQLite 3.37 or later** (2021-11). Older libraries
 cannot open a database with `STRICT` tables and report a malformed schema.
@@ -39,12 +66,19 @@ cannot open a database with `STRICT` tables and report a malformed schema.
 ## Conventions
 
 - **Every table is `STRICT`**, so a value of the wrong type fails the export.
-  Writing into an older export recreates its non-`STRICT` tables.
+- **Each export writes a new file.** An existing file at the destination is
+  replaced, never upgraded in place.
+- **Rows have no guaranteed order.** Use `ORDER BY`; ids are assigned in
+  write order and are not stable across exports.
+- **Foreign keys hold.** The export fails if any foreign key points at a
+  missing row.
+- **Planner statistics are included.** The export ends with `ANALYZE`, so
+  `sqlite_stat1` exists and read-only readers get index choices from it.
 - **Money, prices, shares are `TEXT`** holding fixed-scale decimal strings:
   money always has two decimal places (`-42.10`, `0.00`); shares and prices
   always have eight (`12.50000000`). Derived values (market and investment
   values) are rounded half-even to that scale. `NaN` and infinite values fail
-  the export. Most such columns have a
+  the export. Every such column has a
   `*_numeric` `REAL` generated column (`CAST(x AS REAL)`) for comparing and
   sorting.
 - **Exact money arithmetic uses `*_cents`**, `INTEGER` generated columns
@@ -58,19 +92,29 @@ cannot open a database with `STRICT` tables and report a malformed schema.
   `cash_balance_cents`, `investment_value_cents` and `total_value_cents` on
   `investment_account_balance_periods`; and
   `investment_position_balance_periods.market_value_cents`.
-  `banking_account_balance_periods.balance_cents` is a stored integer.
-- **Dates are `TEXT`**, ISO `YYYY-MM-DD`.
-- **Booleans are `INTEGER`** 0/1 (`is_*` columns).
+  `banking_account_balance_periods.balance_cents` is a stored integer. The
+  balance-interval views and `budget_analytics` pass the `*_cents` columns
+  through.
+- **`WITHOUT ROWID` tables** (`budgets`, `security_prices` and the
+  balance-period tables) have no `rowid`; use their primary key.
+- **Dates are `TEXT`**, ISO `YYYY-MM-DD`. A `CHECK` rejects any other form or
+  an impossible date.
+- **Booleans are `INTEGER`** 0/1 (`is_*` columns), enforced by a `CHECK`.
 - **`qdb_*` columns** are raw Quicken database (QDB) identifiers: handles,
   internal IDs, register refs. Use them to trace a row back to the source or
-  to join tables that share a QDB key (for example `budgets.category_qid` →
+  to join tables that share a QDB key (for example `budgets.category_qdb_handle` →
   `categories.qdb_handle`).
-- **Enumerated text columns** (`cleared`, `payee_source`, `link_method`,
-  `cash_balance_status`, `cash_balance_source`) have `CHECK` constraints, so
-  an unexpected decoded value fails the export instead of reaching queries.
+- **Enumerated text columns** (`accounts.account_type`, `cleared`,
+  `payee_source`, `link_method`, `cash_balance_status`, `cash_balance_source`,
+  `scheduled_transactions.amount_type`, `method` and `entry_mode`,
+  `report_filter_groups.semantic_kind`) have `CHECK` constraints, so an
+  unexpected decoded value fails the export instead of reaching queries.
+  `investment_transactions.transaction_type` is Quicken's action name passed
+  through as is, so it has no `CHECK`.
 - **Balance periods** hold one row per date where a balance changes. A
   row is valid from `balance_date` (inclusive) to `next_balance_date`
-  (exclusive); `next_balance_date` is `NULL` on the latest row. To get the
+  (exclusive), and `next_balance_date` is always later than `balance_date`;
+  it is `NULL` on the latest row. To get the
   balance on day `D`:
   `balance_date <= D AND (next_balance_date IS NULL OR next_balance_date > D)`.
 
@@ -94,20 +138,26 @@ erDiagram
     categories |o--o{ transaction_splits : category_id
     categories |o--o{ scheduled_transactions : category_id
     categories |o--o{ scheduled_transaction_splits : category_id
+    tags |o--o{ transactions : tag_id
+    tags |o--o{ transaction_splits : tag_id
+    accounts |o--o{ transactions : transfer_account_id
+    securities |o--o{ transactions : security_id
     transactions |o--o{ fi_transactions : register_transaction_id
     transactions |o--o{ investment_transactions : transaction_id
     securities ||--o{ security_prices : security_id
     securities |o--o{ investment_transactions : security_id
     securities ||--o{ investment_position_balance_periods : security_id
-    categories ||--o{ budgets : "qdb_handle = category_qid"
-    reports ||--o{ report_components : report_definition_id
+    categories ||--o{ budgets : "qdb_handle = category_qdb_handle"
+    reports ||--o{ report_components : report_id
     report_components ||--o{ report_filter_groups : component_id
     report_filter_groups ||--o{ report_filter_values : filter_group_id
 ```
 
-`category` columns also have a `category_id` foreign key; prefer it for joins,
-since names change when a category is renamed. `tag` and `transfer_account`
-are names stored as text, not foreign keys.
+Name columns have an id foreign key beside them: `category_id`, `tag_id`,
+`transfer_account_id` (→ `accounts.id`) and `transactions.security_id`
+(schema 50+ for all but `category_id`). Prefer the id for joins, since names
+change when a category, tag or account is renamed. The id is `NULL` when the
+name is, and `security_id` is also `NULL` when two securities share the name.
 
 ## Tables
 
@@ -118,8 +168,8 @@ Common keys: `schema_version`, `source_name`, `export_date`, `source_as_of`,
 `transaction_count`, `security_count`, `security_price_count`,
 `budget_count`, `budget_year_count`, `saved_report_count`.
 
-- `export_date`: the day the database was written. `extract_date` holds the
-  same value under its older name.
+- `export_date`: the day the database was written. Exports before schema 50
+  also hold it as `extract_date`.
 - `source_as_of`: the source QDF file's modification time (ISO 8601 with UTC
   offset), so an old source stays visible even in a new export. Absent when the
   export ran from an extraction directory without `--qdf-path`.
@@ -132,21 +182,21 @@ One row per Quicken account, including closed and hidden ones.
 |---|---|
 | `id` | Primary key. |
 | `name` | Account name (unique). |
-| `account_type` | `Investing`, `Banking`, `Credit Card`, `Loan`, `Asset`, `Vehicle`, `House`, `Cash`. |
-| `qdb_handle` | Account handle in the QDB. |
+| `account_type` | `Investing`, `Banking`, `Credit Card`, `Loan`, `Asset`, `Vehicle`, `House`, `Cash`; `NULL` when the account catalog has no type for it (an account known only as a transfer target, say). |
+| `qdb_handle` | Account handle in the QDB (unique; `NULL` for a name with no catalog entry). |
 | `is_closed` | Account is closed. |
 | `is_separate` | Marked "separate" (excluded from reports/budgets). |
 | `is_hidden`, `is_hidden_in_bar`, `is_hidden_in_list` | Quicken visibility flags. Hidden usually means retired, not junk. |
 
 ### `categories`, `tags`
 
-Name lists. `id`, unique `name`, `qdb_handle`. Category names use Quicken's
+Name lists. `id`, unique `name`, `qdb_handle` (unique in `categories`). Category names use Quicken's
 `Parent:Child` form. `categories` also has `parent_id` (→ `categories.id`,
 `NULL` at the top level) and `depth` (0 at the top level). A parent that
 appears only inside a child's name is added as its own row, with no
 `qdb_handle`.
 
-`category_group_sentinels` (native exports only) holds Quicken's hidden
+`category_group_sentinels` holds Quicken's hidden
 `Parent:ZZZZZ` group-remainder entries: `qdb_handle`, `name` (the sentinel,
 e.g. `Food:ZZZZZ`) and `parent_name` (the name minus `:ZZZZZ`, e.g. `Food`;
 nested sentinels keep their full parent, e.g. `A:B:ZZZZZ` → `A:B`). Sentinels
@@ -162,18 +212,19 @@ accounts (plus cash-side investment register entries).
 |---|---|
 | `id` | Primary key. |
 | `account_id` | → `accounts.id`. Never `NULL`. |
-| `transaction_date` | Posting date. |
-| `amount` / `amount_numeric` | Signed amount; negative is money out. For investment rows with a security, the magnitude is the cash amount and the sign is the direction: `Bought`, `SoldX` and `Removed` are negative (cash or shares leave the account); other security actions (`Sold`, `BoughtX`, `Added`, dividends, …) are non-negative. Cash-only rows keep Quicken's signed amount. |
+| `transaction_date` | Posting date. Never `NULL`. |
+| `amount` / `amount_numeric` | Signed amount, never `NULL`; negative is money out. For investment rows with a security, the magnitude is the cash amount and the sign is the direction: `Bought`, `SoldX` and `Removed` are negative (cash or shares leave the account); other security actions (`Sold`, `BoughtX`, `Added`, dividends, …) are non-negative. Cash-only rows keep Quicken's signed amount. |
 | `payee` | Payee as shown in the register. |
 | `downloaded_payee` | Payee as the bank sent it, when different. |
 | `payee_source` | Which source field `payee` came from (often `NULL`). |
 | `memo`, `number` | Memo and check number. |
 | `fit_id` | Bank's download ID (FITID), when downloaded. |
 | `security`, `price`, `quantity` | Investment details when the row is an investment action. |
+| `security_id` | → `securities.id` of `security`. |
 | `commission` / `commission_numeric` | Commission or fee on an investment trade (`Bought`, `Sold`, `BoughtX`, `SoldX`), from register offset `0xAB`; `NULL` when zero or not a trade. A sale of shares to pay a fee carries the whole gross amount here. |
-| `category`, `tag` | Category/tag name. A split parent has category `--Split--` and its lines in `transaction_splits` sum to its amount. |
+| `category`, `tag` / `tag_id` | Category/tag name; `tag_id` → `tags.id`. A split parent has category `--Split--` and its lines in `transaction_splits` sum to its amount. |
 | `category_id` | → `categories.id`; `NULL` for transfers, splits, and uncategorized rows. |
-| `transfer_account` | Other account's name if this is a transfer. An opening-balance row names its own account here; it is not a transfer. |
+| `transfer_account` / `transfer_account_id` | Other account's name (and `accounts.id`) if this is a transfer. An opening-balance row names its own account here; it is not a transfer. |
 | `transfer_transaction_id` | → `transactions.id` of the other transfer leg. Set when the legs point at each other, or when this row points at a row in its `transfer_account`. A split parent can carry a parent-level link here, since a split can transfer to several accounts; its transfer lines link through `transaction_splits.transfer_transaction_id` instead. A split parent is never used as a line-link leg. |
 | `cleared` | `R` reconciled, `c` cleared, `NULL` uncleared. |
 | `qdb_internal_id`, `qdb_register_ref` | Source identifiers. `qdb_register_ref` is unique when set; a duplicate fails the export. |
@@ -186,7 +237,8 @@ and `transfer_transaction_id`.
 
 Split lines of a transaction. `transaction_id` → `transactions.id`,
 `line_number` (unique per transaction), `category`, `category_id`
-(→ `categories.id`), `transfer_account`, `memo`, `tag` (name, as `transactions.tag`), `amount` / `amount_numeric`. Use split amounts, not the parent,
+(→ `categories.id`), `transfer_account` / `transfer_account_id`, `memo`, `tag` / `tag_id`
+(as on `transactions`), `amount` / `amount_numeric`. Use split amounts, not the parent,
 when grouping by category.
 
 `transfer_transaction_id` (schema 37+) → `transactions.id` of the leg in
@@ -207,8 +259,8 @@ where possible.
 | Column | Meaning |
 |---|---|
 | `register_transaction_id` | → `transactions.id` that this download was matched to, or `NULL`. |
-| `account_id` | → `accounts.id`. |
-| `transaction_date`, `amount` / `amount_numeric`, `payee`, `fit_id`, `cleared` | As downloaded. |
+| `account_id` | → `accounts.id`. Never `NULL`. |
+| `transaction_date`, `amount` / `amount_numeric`, `payee`, `fit_id`, `cleared` | As downloaded. `transaction_date` and `amount` are never `NULL`. |
 | `qdb_internal_id` (unique), `qdb_register_ref` | Source identifiers. |
 | `link_method` | How the match was made: `FITID/0x086`, `0x096` (register link), or `NULL` (unmatched). |
 
@@ -223,7 +275,9 @@ longer one is used.
 ### `security_prices`
 
 Price history. `security_id` → `securities.id`, `price_date`, `price`,
-`high`, `low`, `volume`, plus `*_numeric`. One row per security per date.
+`high`, `low`, `volume`, plus `*_numeric`. Primary key
+`(security_id, price_date)`: one row per security per date. There is no `id`
+column (schema 50+).
 
 ### `investment_transactions`
 
@@ -241,21 +295,25 @@ Investment register actions.
 | `transaction_amount` | Quicken's signed cash amount for the row. It is not the effect on cash for `SoldX`, `Removed`, `Added` or `BoughtX`; use `transactions.amount` for the exported sign. |
 | `backfill_pair_ref`, `is_backfill_cash` | Links the synthetic cash leg Quicken creates for some actions to its partner. |
 | `transfer_qdb_register_ref` | Other side of a cash transfer (`transactions.qdb_register_ref` of the other leg). |
-| `transfer_account` | QDB account handle of the other side, not `accounts.id`. Join `accounts.qdb_handle`. Self-referencing handles are not transfers. The name is `transactions.transfer_account`. |
+| `transfer_account_qdb_handle` | QDB account handle of the other side, not `accounts.id`. Join `accounts.qdb_handle`. Self-referencing handles are not transfers. The name is `transactions.transfer_account`. Called `transfer_account` before schema 50. |
 | `native_cash_balance` | Quicken's own running cash balance after this row. |
 
 ### `banking_account_balance_periods`
 
-Daily balance history for `Bank`, `Banking`, and `Cash` accounts only.
+Daily balance history for `Banking` and `Cash` accounts only.
 `account_id`, `balance_date`, `next_balance_date`, `balance_cents` (integer
 cents). Credit card, loan, asset, house, and vehicle accounts have no stored
 series; compute their balances from `transactions` (see "Example queries").
 Periods include future-dated rows, so as-of queries must cut at the date.
+The first row is the account's first transaction date; a date before it
+matches no row. Primary key `(account_id, balance_date)`. Before schema 50
+each account also had a row with a `NULL` `balance_date` and balance 0.
 
 ### `investment_account_balance_periods`
 
 Account-level investment balance history: `cash_balance`,
 `investment_value`, `total_value` (+ `*_numeric`), over balance periods.
+Primary key `(account_id, balance_date)`.
 
 Each position's `market_value` is rounded to cents first, so `investment_value`
 equals the sum of that date's positions and `total_value` equals
@@ -272,6 +330,7 @@ versions rounded the unrounded sum and could differ by a few cents).
 
 Per-security holdings history: `account_id`, `security_id`, `shares`,
 `price`, `market_value` (+ `*_numeric`), over balance periods.
+Primary key `(account_id, security_id, balance_date)`.
 
 ### `scheduled_transactions`
 
@@ -290,7 +349,7 @@ schedule; past instances are ordinary rows in `transactions`.
 | `stored_amount` / `stored_amount_numeric` | Amount stored on the schedule; differs from `amount` when `amount_type` is not `fixed`. |
 | `amount_type` | `fixed`, `estimated` (from recent payments), or `card_balance` (from the credit card balance). |
 | `payee`, `memo` | As entered on the schedule. |
-| `category`, `transfer_account` | Category name, or the other account's name for a transfer. A split schedule has its lines in `scheduled_transaction_splits`. |
+| `category`, `transfer_account` / `transfer_account_id` | Category name, or the other account's name (and id) for a transfer. A split schedule has its lines in `scheduled_transaction_splits`. |
 | `category_id` | → `categories.id`; `NULL` for transfers. |
 | `frequency` | Quicken's text, e.g. `Monthly`, `Every 4 weeks`, `Only Once`. |
 | `method` | `Payment`, `Deposit`, or `Transfer`. |
@@ -300,12 +359,12 @@ schedule; past instances are ordinary rows in `transactions`.
 ### `scheduled_transaction_splits`
 
 Split lines of a schedule: `scheduled_transaction_id` →
-`scheduled_transactions.id`, `line_number`, `category`, `category_id`, `transfer_account`,
-`amount` / `amount_numeric`.
+`scheduled_transactions.id`, `line_number`, `category`, `category_id`,
+`transfer_account` / `transfer_account_id`, `amount` / `amount_numeric`.
 
 ### `budgets`
 
-Monthly budget amounts. Primary key `(budget_qid, year, item_index, month)`.
+Monthly budget amounts. Primary key `(budget_qid, year, month, item_index)`.
 
 Quicken stores each budget year as 12 amounts starting from the budget's
 "Start budget on" month. A budget year that would overlap another year of the
@@ -320,7 +379,7 @@ tested.
 | `fiscal_year` | Quicken's label for this budget year: the calendar year for a January start, else the year it ends (an April 2026 start is `2027`, shown as "2027 (FY)"). |
 | `year`, `month` | Calendar year and month (1–12) of this amount. An April 2026 start covers 2026-04 through 2027-03. |
 | `item_count`, `item_index` | Line position within the budget. |
-| `category_qid` | → `categories.qdb_handle`, or → `category_group_sentinels.qdb_handle` for a `:ZZZZZ` group line. Account-target lines match neither. |
+| `category_qdb_handle` | → `categories.qdb_handle`, or → `category_group_sentinels.qdb_handle` for a `:ZZZZZ` group line. Account-target lines match neither. |
 | `flags` | Raw flags; bit `0x0800` = rollover enabled. |
 | `budget_amount` | Budgeted amount. |
 | `secondary_amount` | Manual rollover amount, if set. |
@@ -347,9 +406,9 @@ settings.
 | View | What it adds |
 |---|---|
 | `banking_account_balance_intervals` | Banking balance periods with `account_name`, `account_type`, and `balance` in dollars. |
-| `investment_account_balance_intervals` | Investment account periods with account name/type and REAL value columns. |
-| `investment_position_balance_intervals` | Position periods with account and security name/symbol and REAL values. |
-| `budget_analytics` | Budgets joined to category, with `fiscal_year`, `year` and `month` as in `budgets`. `category_name` and `category_id` (→ `categories.id`; join `categories` for the parent's `qdb_handle`) come from `categories`, or from the parent for a `:ZZZZZ` sentinel. `is_parent_remainder` is 1 for a sentinel line, else 0. `category_status` says how `category_qid` resolved: `category` (a `categories` row), `group` (a `:ZZZZZ` sentinel, attributed to its parent; `category_id` is NULL if the parent has no `categories` row), `account` (an `accounts.qdb_handle`, a budgeted transfer; NULL `category_name`/`category_id`), or `unresolved` (none of these; NULL `category_name`/`category_id`). Every `budgets` row is kept, including unresolved ones with their amounts. Unresolved does not mean a deleted category: some are non-category targets, such as paycheck objects the exporter does not decode yet, so include or exclude them explicitly. Also `rollover_enabled` and `has_manual_rollover_amount` flags. |
+| `investment_account_balance_intervals` | Investment account periods with account name/type and `cash_balance_numeric`, `investment_value_numeric` and `total_value_numeric` (REAL), and their `*_cents`. |
+| `investment_position_balance_intervals` | Position periods with account and security name/symbol and `shares_numeric`, `price_numeric` and `market_value_numeric` (REAL), and `market_value_cents`. |
+| `budget_analytics` | Budgets joined to category, with `fiscal_year`, `year` and `month` as in `budgets`. `category_name` and `category_id` (→ `categories.id`; join `categories` for the parent's `qdb_handle`) come from `categories`, or from the parent for a `:ZZZZZ` sentinel. `is_parent_remainder` is 1 for a sentinel line, else 0. `category_status` says how `category_qdb_handle` resolved: `category` (a `categories` row), `group` (a `:ZZZZZ` sentinel, attributed to its parent; `category_id` is NULL if the parent has no `categories` row), `account` (an `accounts.qdb_handle`, a budgeted transfer; NULL `category_name`/`category_id`), or `unresolved` (none of these; NULL `category_name`/`category_id`). Every `budgets` row is kept, including unresolved ones with their amounts. Unresolved does not mean a deleted category: some are non-category targets, such as paycheck objects the exporter does not decode yet, so include or exclude them explicitly. Also `budget_amount_cents`, `secondary_amount_cents`, and the `rollover_enabled` and `has_manual_rollover_amount` flags. |
 | `report_readable` | Reports flattened with their components. |
 | `unpaired_transfers` | Transfer rows with no linked other leg (opening balances excluded), plus `account_name`. May hold a residue of historical or zero-amount rows, so compare against a prior extract rather than expecting zero; new rows point to a decoding gap or a missing leg. |
 

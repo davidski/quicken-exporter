@@ -3,76 +3,79 @@
 from __future__ import annotations
 
 import datetime as dt
-import re
 import sqlite3
 from collections.abc import Iterable
 from decimal import Decimal
 from pathlib import Path
 
-from .qdb_reports import REPORT_SCHEMA, REPORT_SCHEMA_DROP
+from .qdb_reports import REPORT_SCHEMA
 from .qif import QifCategory, QifTransaction
 
 SCHEMA = """
 PRAGMA foreign_keys = ON;
-CREATE TABLE IF NOT EXISTS metadata (
+CREATE TABLE metadata (
     key TEXT PRIMARY KEY,
     value TEXT NOT NULL
 ) STRICT;
-CREATE TABLE IF NOT EXISTS accounts (
+CREATE TABLE accounts (
     id INTEGER PRIMARY KEY,
     name TEXT NOT NULL UNIQUE,
-    account_type TEXT,
-    qdb_handle INTEGER,
-    is_closed INTEGER NOT NULL DEFAULT 0,
-    is_separate INTEGER NOT NULL DEFAULT 0,
-    is_hidden INTEGER NOT NULL DEFAULT 0,
-    is_hidden_in_bar INTEGER NOT NULL DEFAULT 0,
-    is_hidden_in_list INTEGER NOT NULL DEFAULT 0
+    account_type TEXT CHECK (account_type IN (
+        'Banking', 'Cash', 'Credit Card', 'Loan', 'Asset', 'House', 'Vehicle', 'Investing'
+    )),
+    qdb_handle INTEGER UNIQUE,
+    is_closed INTEGER NOT NULL DEFAULT 0 CHECK (is_closed IN (0, 1)),
+    is_separate INTEGER NOT NULL DEFAULT 0 CHECK (is_separate IN (0, 1)),
+    is_hidden INTEGER NOT NULL DEFAULT 0 CHECK (is_hidden IN (0, 1)),
+    is_hidden_in_bar INTEGER NOT NULL DEFAULT 0 CHECK (is_hidden_in_bar IN (0, 1)),
+    is_hidden_in_list INTEGER NOT NULL DEFAULT 0 CHECK (is_hidden_in_list IN (0, 1))
 ) STRICT;
-CREATE TABLE IF NOT EXISTS categories (
+CREATE TABLE categories (
     id INTEGER PRIMARY KEY,
     name TEXT NOT NULL UNIQUE,
-    qdb_handle INTEGER,
+    -- Budgets and reports join on the handle, so a duplicate fails the export.
+    qdb_handle INTEGER UNIQUE,
     parent_id INTEGER REFERENCES categories(id) ON DELETE SET NULL,
     depth INTEGER NOT NULL DEFAULT 0
 ) STRICT;
-CREATE TABLE IF NOT EXISTS category_group_sentinels (
+CREATE TABLE category_group_sentinels (
     qdb_handle INTEGER PRIMARY KEY,
     name TEXT NOT NULL,
     parent_name TEXT NOT NULL
 ) STRICT;
-CREATE TABLE IF NOT EXISTS tags (
+CREATE TABLE tags (
     id INTEGER PRIMARY KEY,
     name TEXT NOT NULL UNIQUE,
     qdb_handle INTEGER
 ) STRICT;
-CREATE TABLE IF NOT EXISTS budgets (
+CREATE TABLE budgets (
     budget_qid INTEGER NOT NULL,
     budget_name TEXT NOT NULL,
-    budget_date TEXT NOT NULL,
+    budget_date TEXT NOT NULL CHECK (date(budget_date) IS budget_date),
     fiscal_year INTEGER NOT NULL,
     year INTEGER NOT NULL,
     month INTEGER NOT NULL CHECK (month BETWEEN 1 AND 12),
     item_count INTEGER NOT NULL,
     item_index INTEGER NOT NULL,
-    category_qid INTEGER NOT NULL,
+    category_qdb_handle INTEGER NOT NULL,
     flags INTEGER NOT NULL,
     budget_amount TEXT NOT NULL,
     secondary_amount TEXT NOT NULL,
     budget_amount_numeric REAL GENERATED ALWAYS AS (CAST(budget_amount AS REAL)) VIRTUAL,
     secondary_amount_numeric REAL GENERATED ALWAYS AS (CAST(secondary_amount AS REAL)) VIRTUAL,
-    PRIMARY KEY (budget_qid, year, item_index, month)
-) STRICT;
-CREATE TABLE IF NOT EXISTS securities (
+    budget_amount_cents INTEGER GENERATED ALWAYS AS (CAST(ROUND(CAST(budget_amount AS REAL) * 100) AS INTEGER)) VIRTUAL,
+    secondary_amount_cents INTEGER GENERATED ALWAYS AS (CAST(ROUND(CAST(secondary_amount AS REAL) * 100) AS INTEGER)) VIRTUAL,
+    PRIMARY KEY (budget_qid, year, month, item_index)
+) STRICT, WITHOUT ROWID;
+CREATE TABLE securities (
     id INTEGER PRIMARY KEY,
     qdb_security_ref INTEGER NOT NULL UNIQUE,
     name TEXT NOT NULL,
     symbol TEXT
 ) STRICT;
-CREATE TABLE IF NOT EXISTS security_prices (
-    id INTEGER PRIMARY KEY,
+CREATE TABLE security_prices (
     security_id INTEGER NOT NULL REFERENCES securities(id) ON DELETE CASCADE,
-    price_date TEXT NOT NULL,
+    price_date TEXT NOT NULL CHECK (date(price_date) IS price_date),
     price TEXT NOT NULL,
     high TEXT,
     low TEXT,
@@ -80,35 +83,39 @@ CREATE TABLE IF NOT EXISTS security_prices (
     price_numeric REAL GENERATED ALWAYS AS (CAST(price AS REAL)) VIRTUAL,
     high_numeric REAL GENERATED ALWAYS AS (CAST(high AS REAL)) VIRTUAL,
     low_numeric REAL GENERATED ALWAYS AS (CAST(low AS REAL)) VIRTUAL,
-    UNIQUE(security_id, price_date)
-) STRICT;
-CREATE TABLE IF NOT EXISTS investment_transactions (
+    PRIMARY KEY (security_id, price_date)
+) STRICT, WITHOUT ROWID;
+CREATE TABLE investment_transactions (
     id INTEGER PRIMARY KEY,
     account_id INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
     transaction_id INTEGER REFERENCES transactions(id) ON DELETE SET NULL,
     register_key INTEGER NOT NULL,
-    transaction_date TEXT NOT NULL,
+    transaction_date TEXT NOT NULL CHECK (date(transaction_date) IS transaction_date),
     transaction_type TEXT NOT NULL,
     security_id INTEGER REFERENCES securities(id) ON DELETE SET NULL,
     shares TEXT NOT NULL,
     price TEXT NOT NULL,
+    shares_numeric REAL GENERATED ALWAYS AS (CAST(shares AS REAL)) VIRTUAL,
     price_numeric REAL GENERATED ALWAYS AS (CAST(price AS REAL)) VIRTUAL,
     investment_amount TEXT NOT NULL,
     investment_amount_numeric REAL GENERATED ALWAYS AS (CAST(investment_amount AS REAL)) VIRTUAL,
     transaction_amount TEXT NOT NULL,
     transaction_amount_numeric REAL GENERATED ALWAYS AS (CAST(transaction_amount AS REAL)) VIRTUAL,
     backfill_pair_ref INTEGER,
-    is_backfill_cash INTEGER NOT NULL DEFAULT 0,
+    is_backfill_cash INTEGER NOT NULL DEFAULT 0 CHECK (is_backfill_cash IN (0, 1)),
     transfer_qdb_register_ref INTEGER,
-    transfer_account INTEGER,
+    transfer_account_qdb_handle INTEGER,
     native_cash_balance TEXT NOT NULL,
     native_cash_balance_numeric REAL GENERATED ALWAYS AS (CAST(native_cash_balance AS REAL)) VIRTUAL,
+    investment_amount_cents INTEGER GENERATED ALWAYS AS (CAST(ROUND(CAST(investment_amount AS REAL) * 100) AS INTEGER)) VIRTUAL,
+    transaction_amount_cents INTEGER GENERATED ALWAYS AS (CAST(ROUND(CAST(transaction_amount AS REAL) * 100) AS INTEGER)) VIRTUAL,
+    native_cash_balance_cents INTEGER GENERATED ALWAYS AS (CAST(ROUND(CAST(native_cash_balance AS REAL) * 100) AS INTEGER)) VIRTUAL,
     UNIQUE(account_id, register_key)
 ) STRICT;
-CREATE TABLE IF NOT EXISTS investment_account_balance_periods (
+CREATE TABLE investment_account_balance_periods (
     account_id INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
-    balance_date TEXT NOT NULL,
-    next_balance_date TEXT,
+    balance_date TEXT NOT NULL CHECK (date(balance_date) IS balance_date),
+    next_balance_date TEXT CHECK (date(next_balance_date) IS next_balance_date),
     cash_balance TEXT NOT NULL,
     cash_balance_status TEXT NOT NULL DEFAULT 'unanchored_opening_balance'
         CHECK (cash_balance_status IN ('anchored', 'unanchored_opening_balance')),
@@ -123,25 +130,32 @@ CREATE TABLE IF NOT EXISTS investment_account_balance_periods (
     cash_balance_numeric REAL GENERATED ALWAYS AS (CAST(cash_balance AS REAL)) VIRTUAL,
     investment_value_numeric REAL GENERATED ALWAYS AS (CAST(investment_value AS REAL)) VIRTUAL,
     total_value_numeric REAL GENERATED ALWAYS AS (CAST(total_value AS REAL)) VIRTUAL,
-    UNIQUE(account_id, balance_date)
-) STRICT;
-CREATE TABLE IF NOT EXISTS investment_position_balance_periods (
+    cash_balance_cents INTEGER GENERATED ALWAYS AS (CAST(ROUND(CAST(cash_balance AS REAL) * 100) AS INTEGER)) VIRTUAL,
+    investment_value_cents INTEGER GENERATED ALWAYS AS (CAST(ROUND(CAST(investment_value AS REAL) * 100) AS INTEGER)) VIRTUAL,
+    total_value_cents INTEGER GENERATED ALWAYS AS (CAST(ROUND(CAST(total_value AS REAL) * 100) AS INTEGER)) VIRTUAL,
+    CHECK (next_balance_date > balance_date),
+    PRIMARY KEY (account_id, balance_date)
+) STRICT, WITHOUT ROWID;
+CREATE TABLE investment_position_balance_periods (
     account_id INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
     security_id INTEGER NOT NULL REFERENCES securities(id) ON DELETE CASCADE,
-    balance_date TEXT NOT NULL,
-    next_balance_date TEXT,
+    balance_date TEXT NOT NULL CHECK (date(balance_date) IS balance_date),
+    next_balance_date TEXT CHECK (date(next_balance_date) IS next_balance_date),
     shares TEXT NOT NULL,
     price TEXT,
     market_value TEXT NOT NULL,
+    shares_numeric REAL GENERATED ALWAYS AS (CAST(shares AS REAL)) VIRTUAL,
     price_numeric REAL GENERATED ALWAYS AS (CAST(price AS REAL)) VIRTUAL,
     market_value_numeric REAL GENERATED ALWAYS AS (CAST(market_value AS REAL)) VIRTUAL,
-    UNIQUE(account_id, security_id, balance_date)
-) STRICT;
-CREATE TABLE IF NOT EXISTS transactions (
+    market_value_cents INTEGER GENERATED ALWAYS AS (CAST(ROUND(CAST(market_value AS REAL) * 100) AS INTEGER)) VIRTUAL,
+    CHECK (next_balance_date > balance_date),
+    PRIMARY KEY (account_id, security_id, balance_date)
+) STRICT, WITHOUT ROWID;
+CREATE TABLE transactions (
     id INTEGER PRIMARY KEY,
     account_id INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
-    transaction_date TEXT,
-    amount TEXT,
+    transaction_date TEXT NOT NULL CHECK (date(transaction_date) IS transaction_date),
+    amount TEXT NOT NULL,
     payee TEXT,
     downloaded_payee TEXT,
     payee_source TEXT
@@ -150,129 +164,129 @@ CREATE TABLE IF NOT EXISTS transactions (
     number TEXT,
     fit_id TEXT,
     security TEXT,
+    security_id INTEGER REFERENCES securities(id) ON DELETE SET NULL,
     price TEXT,
     quantity TEXT,
     commission TEXT,
     amount_numeric REAL GENERATED ALWAYS AS (CAST(amount AS REAL)) VIRTUAL,
+    quantity_numeric REAL GENERATED ALWAYS AS (CAST(quantity AS REAL)) VIRTUAL,
     price_numeric REAL GENERATED ALWAYS AS (CAST(price AS REAL)) VIRTUAL,
     commission_numeric REAL GENERATED ALWAYS AS (CAST(commission AS REAL)) VIRTUAL,
     category TEXT,
     category_id INTEGER REFERENCES categories(id) ON DELETE SET NULL,
     tag TEXT,
+    tag_id INTEGER REFERENCES tags(id) ON DELETE SET NULL,
     transfer_account TEXT,
+    transfer_account_id INTEGER REFERENCES accounts(id) ON DELETE SET NULL,
     transfer_transaction_id INTEGER REFERENCES transactions(id) ON DELETE SET NULL,
     cleared TEXT CHECK (cleared IS NULL OR cleared IN ('c', 'R')),
     qdb_internal_id INTEGER,
     qdb_register_ref INTEGER,
-    transfer_qdb_register_ref INTEGER
+    transfer_qdb_register_ref INTEGER,
+    amount_cents INTEGER GENERATED ALWAYS AS (CAST(ROUND(CAST(amount AS REAL) * 100) AS INTEGER)) VIRTUAL,
+    commission_cents INTEGER GENERATED ALWAYS AS (CAST(ROUND(CAST(commission AS REAL) * 100) AS INTEGER)) VIRTUAL
 ) STRICT;
-CREATE TABLE IF NOT EXISTS fi_transactions (
+CREATE TABLE fi_transactions (
     id INTEGER PRIMARY KEY,
     register_transaction_id INTEGER REFERENCES transactions(id) ON DELETE SET NULL,
-    account_id INTEGER REFERENCES accounts(id) ON DELETE SET NULL,
-    transaction_date TEXT,
-    amount TEXT,
+    account_id INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+    transaction_date TEXT NOT NULL CHECK (date(transaction_date) IS transaction_date),
+    amount TEXT NOT NULL,
     payee TEXT,
     fit_id TEXT,
     cleared TEXT CHECK (cleared IS NULL OR cleared IN ('c', 'R')),
     qdb_internal_id INTEGER NOT NULL UNIQUE,
     qdb_register_ref INTEGER,
     link_method TEXT CHECK (link_method IS NULL OR link_method IN ('0x096', 'FITID/0x086')),
-    amount_numeric REAL GENERATED ALWAYS AS (CAST(amount AS REAL)) VIRTUAL
+    amount_numeric REAL GENERATED ALWAYS AS (CAST(amount AS REAL)) VIRTUAL,
+    amount_cents INTEGER GENERATED ALWAYS AS (CAST(ROUND(CAST(amount AS REAL) * 100) AS INTEGER)) VIRTUAL
 ) STRICT;
-CREATE TABLE IF NOT EXISTS transaction_splits (
+CREATE TABLE transaction_splits (
     id INTEGER PRIMARY KEY,
     transaction_id INTEGER NOT NULL REFERENCES transactions(id) ON DELETE CASCADE,
     line_number INTEGER NOT NULL,
     category TEXT,
     category_id INTEGER REFERENCES categories(id) ON DELETE SET NULL,
     transfer_account TEXT,
+    transfer_account_id INTEGER REFERENCES accounts(id) ON DELETE SET NULL,
     memo TEXT,
     tag TEXT,
+    tag_id INTEGER REFERENCES tags(id) ON DELETE SET NULL,
     amount TEXT,
     amount_numeric REAL GENERATED ALWAYS AS (CAST(amount AS REAL)) VIRTUAL,
     transfer_transaction_id INTEGER REFERENCES transactions(id) ON DELETE SET NULL,
+    amount_cents INTEGER GENERATED ALWAYS AS (CAST(ROUND(CAST(amount AS REAL) * 100) AS INTEGER)) VIRTUAL,
     UNIQUE(transaction_id, line_number)
 ) STRICT;
-CREATE TABLE IF NOT EXISTS scheduled_transactions (
+CREATE TABLE scheduled_transactions (
     id INTEGER PRIMARY KEY,
     qdb_qid INTEGER NOT NULL UNIQUE,
     account_id INTEGER REFERENCES accounts(id) ON DELETE SET NULL,
-    next_date TEXT,
-    end_date TEXT,
+    next_date TEXT CHECK (date(next_date) IS next_date),
+    end_date TEXT CHECK (date(end_date) IS end_date),
     remaining_payments INTEGER,
     amount TEXT,
     stored_amount TEXT,
-    amount_type TEXT,
+    amount_type TEXT NOT NULL CHECK (amount_type IN ('fixed', 'estimated', 'card_balance')),
     payee TEXT,
     memo TEXT,
     category TEXT,
     category_id INTEGER REFERENCES categories(id) ON DELETE SET NULL,
     transfer_account TEXT,
+    transfer_account_id INTEGER REFERENCES accounts(id) ON DELETE SET NULL,
     frequency TEXT,
-    method TEXT,
+    method TEXT CHECK (method IN ('Payment', 'Deposit', 'Transfer')),
     entry_mode TEXT NOT NULL CHECK (entry_mode IN ('remind', 'auto_enter')),
     lead_days INTEGER,
     amount_numeric REAL GENERATED ALWAYS AS (CAST(amount AS REAL)) VIRTUAL,
-    stored_amount_numeric REAL GENERATED ALWAYS AS (CAST(stored_amount AS REAL)) VIRTUAL
+    stored_amount_numeric REAL GENERATED ALWAYS AS (CAST(stored_amount AS REAL)) VIRTUAL,
+    amount_cents INTEGER GENERATED ALWAYS AS (CAST(ROUND(CAST(amount AS REAL) * 100) AS INTEGER)) VIRTUAL,
+    stored_amount_cents INTEGER GENERATED ALWAYS AS (CAST(ROUND(CAST(stored_amount AS REAL) * 100) AS INTEGER)) VIRTUAL
 ) STRICT;
-CREATE TABLE IF NOT EXISTS scheduled_transaction_splits (
+CREATE TABLE scheduled_transaction_splits (
     id INTEGER PRIMARY KEY,
     scheduled_transaction_id INTEGER NOT NULL REFERENCES scheduled_transactions(id) ON DELETE CASCADE,
     line_number INTEGER NOT NULL,
     category TEXT,
     category_id INTEGER REFERENCES categories(id) ON DELETE SET NULL,
     transfer_account TEXT,
+    transfer_account_id INTEGER REFERENCES accounts(id) ON DELETE SET NULL,
     amount TEXT,
     amount_numeric REAL GENERATED ALWAYS AS (CAST(amount AS REAL)) VIRTUAL,
+    amount_cents INTEGER GENERATED ALWAYS AS (CAST(ROUND(CAST(amount AS REAL) * 100) AS INTEGER)) VIRTUAL,
     UNIQUE(scheduled_transaction_id, line_number)
 ) STRICT;
-CREATE TABLE IF NOT EXISTS banking_account_balance_periods (
+CREATE TABLE banking_account_balance_periods (
     account_id INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
-    balance_date TEXT,
-    next_balance_date TEXT,
+    balance_date TEXT NOT NULL CHECK (date(balance_date) IS balance_date),
+    next_balance_date TEXT CHECK (date(next_balance_date) IS next_balance_date),
     balance_cents INTEGER NOT NULL,
-    UNIQUE(account_id, balance_date)
-) STRICT;
-CREATE INDEX IF NOT EXISTS ix_transactions_date ON transactions(transaction_date);
-CREATE INDEX IF NOT EXISTS ix_transactions_account_date ON transactions(account_id, transaction_date);
-CREATE INDEX IF NOT EXISTS ix_transactions_payee ON transactions(payee);
+    CHECK (next_balance_date > balance_date),
+    PRIMARY KEY (account_id, balance_date)
+) STRICT, WITHOUT ROWID;
+CREATE INDEX ix_transactions_date ON transactions(transaction_date);
+CREATE INDEX ix_transactions_account_date ON transactions(account_id, transaction_date);
+CREATE INDEX ix_transactions_payee ON transactions(payee);
 -- Transfer linking matches on this ref, so a duplicate must fail the export.
-CREATE UNIQUE INDEX IF NOT EXISTS ix_transactions_register_ref ON transactions(qdb_register_ref);
-CREATE INDEX IF NOT EXISTS ix_transactions_transfer ON transactions(transfer_transaction_id);
-CREATE INDEX IF NOT EXISTS ix_fi_transactions_fit_id ON fi_transactions(fit_id);
-CREATE INDEX IF NOT EXISTS ix_fi_transactions_account_date ON fi_transactions(account_id, transaction_date);
-CREATE INDEX IF NOT EXISTS ix_fi_transactions_register ON fi_transactions(register_transaction_id);
-CREATE INDEX IF NOT EXISTS ix_splits_transaction ON transaction_splits(transaction_id);
-CREATE INDEX IF NOT EXISTS ix_categories_qdb_handle ON categories(qdb_handle);
-CREATE INDEX IF NOT EXISTS ix_budgets_budget_year
-    ON budgets(budget_qid, year);
-CREATE INDEX IF NOT EXISTS ix_budgets_category ON budgets(category_qid);
-CREATE INDEX IF NOT EXISTS ix_budgets_year_month
-    ON budgets(budget_qid, year, month);
-CREATE INDEX IF NOT EXISTS ix_security_prices_date ON security_prices(price_date);
-CREATE INDEX IF NOT EXISTS ix_security_prices_security_date
-    ON security_prices(security_id, price_date);
-CREATE INDEX IF NOT EXISTS ix_investment_transactions_account_date
+CREATE UNIQUE INDEX ix_transactions_register_ref ON transactions(qdb_register_ref);
+CREATE INDEX ix_transactions_transfer ON transactions(transfer_transaction_id);
+CREATE INDEX ix_fi_transactions_fit_id ON fi_transactions(fit_id);
+CREATE INDEX ix_fi_transactions_account_date ON fi_transactions(account_id, transaction_date);
+CREATE INDEX ix_fi_transactions_register ON fi_transactions(register_transaction_id);
+CREATE INDEX ix_splits_transfer ON transaction_splits(transfer_transaction_id);
+CREATE INDEX ix_transactions_category_id ON transactions(category_id);
+CREATE INDEX ix_transaction_splits_category_id ON transaction_splits(category_id);
+CREATE INDEX ix_scheduled_transactions_category_id ON scheduled_transactions(category_id);
+CREATE INDEX ix_scheduled_transaction_splits_category_id
+    ON scheduled_transaction_splits(category_id);
+CREATE INDEX ix_budgets_category ON budgets(category_qdb_handle);
+CREATE INDEX ix_security_prices_date ON security_prices(price_date);
+CREATE INDEX ix_investment_transactions_account_date
     ON investment_transactions(account_id, transaction_date);
-CREATE INDEX IF NOT EXISTS ix_investment_transactions_security_date
+CREATE INDEX ix_investment_transactions_security_date
     ON investment_transactions(security_id, transaction_date);
-CREATE INDEX IF NOT EXISTS ix_investment_transactions_backfill_pair
+CREATE INDEX ix_investment_transactions_backfill_pair
     ON investment_transactions(backfill_pair_ref);
-CREATE INDEX IF NOT EXISTS ix_investment_account_balance_dates
-    ON investment_account_balance_periods(account_id, balance_date, next_balance_date);
-CREATE INDEX IF NOT EXISTS ix_investment_position_balance_dates
-    ON investment_position_balance_periods(account_id, security_id, balance_date, next_balance_date);
-CREATE INDEX IF NOT EXISTS ix_balance_periods_account_dates
-    ON banking_account_balance_periods(account_id, balance_date, next_balance_date);
-DROP VIEW IF EXISTS banking_account_balance_intervals;
-DROP VIEW IF EXISTS investment_account_balance_intervals;
-DROP VIEW IF EXISTS investment_position_balance_intervals;
-DROP VIEW IF EXISTS budget_amounts_analytics;
-DROP VIEW IF EXISTS budget_analytics;
-DROP VIEW IF EXISTS banking_transaction_balances;
-DROP VIEW IF EXISTS account_transaction_balances;
-DROP VIEW IF EXISTS unpaired_transfers;
 CREATE VIEW unpaired_transfers AS
 SELECT transactions.*, accounts.name AS account_name
 FROM transactions
@@ -300,13 +314,16 @@ SELECT
     balance_periods.balance_date,
     balance_periods.next_balance_date,
     balance_periods.cash_balance,
-    CAST(balance_periods.cash_balance AS REAL) AS cash_balance_value,
+    balance_periods.cash_balance_numeric,
+    balance_periods.cash_balance_cents,
     balance_periods.cash_balance_status,
     balance_periods.cash_balance_source,
     balance_periods.investment_value,
-    CAST(balance_periods.investment_value AS REAL) AS investment_value_amount,
+    balance_periods.investment_value_numeric,
+    balance_periods.investment_value_cents,
     balance_periods.total_value,
-    CAST(balance_periods.total_value AS REAL) AS total_value_amount
+    balance_periods.total_value_numeric,
+    balance_periods.total_value_cents
 FROM investment_account_balance_periods AS balance_periods
 JOIN accounts ON accounts.id = balance_periods.account_id;
 CREATE VIEW investment_position_balance_intervals AS
@@ -320,11 +337,12 @@ SELECT
     position_periods.balance_date,
     position_periods.next_balance_date,
     position_periods.shares,
-    CAST(position_periods.shares AS REAL) AS share_balance,
+    position_periods.shares_numeric,
     position_periods.price,
-    CAST(position_periods.price AS REAL) AS price_value,
+    position_periods.price_numeric,
     position_periods.market_value,
-    CAST(position_periods.market_value AS REAL) AS market_value_amount
+    position_periods.market_value_numeric,
+    position_periods.market_value_cents
 FROM investment_position_balance_periods AS position_periods
 JOIN accounts ON accounts.id = position_periods.account_id
 JOIN securities ON securities.id = position_periods.security_id;
@@ -336,7 +354,7 @@ SELECT
     budgets.year,
     budgets.month,
     budgets.item_index,
-    budgets.category_qid,
+    budgets.category_qdb_handle,
     -- A ':ZZZZZ' group sentinel resolves to its parent category; account targets stay NULL.
     COALESCE(parents.id, categories.id) AS category_id,
     COALESCE(sentinels.parent_name, categories.name) AS category_name,
@@ -344,88 +362,35 @@ SELECT
         AS is_parent_remainder,
     budgets.budget_amount,
     budgets.secondary_amount,
-    CAST(budgets.budget_amount AS REAL) AS budget_amount_numeric,
-    CAST(budgets.secondary_amount AS REAL) AS secondary_amount_numeric,
+    budgets.budget_amount_numeric,
+    budgets.secondary_amount_numeric,
+    budgets.budget_amount_cents,
+    budgets.secondary_amount_cents,
     CASE WHEN (budgets.flags & 0x0800) <> 0 THEN 1 ELSE 0 END
         AS rollover_enabled,
-    CASE WHEN CAST(budgets.secondary_amount AS REAL) <> 0 THEN 1 ELSE 0 END
+    CASE WHEN budgets.secondary_amount_cents <> 0 THEN 1 ELSE 0 END
         AS has_manual_rollover_amount,
-    -- Every budget row is kept; this says how its category_qid resolved.
+    -- Every budget row is kept; this says how its category_qdb_handle resolved.
     CASE
         WHEN sentinels.qdb_handle IS NOT NULL THEN 'group'
         WHEN categories.id IS NOT NULL THEN 'category'
-        WHEN EXISTS (SELECT 1 FROM accounts WHERE accounts.qdb_handle = budgets.category_qid)
+        WHEN EXISTS (SELECT 1 FROM accounts WHERE accounts.qdb_handle = budgets.category_qdb_handle)
             THEN 'account'
         ELSE 'unresolved'
     END AS category_status
 FROM budgets
 LEFT JOIN categories
-    ON categories.qdb_handle = budgets.category_qid
+    ON categories.qdb_handle = budgets.category_qdb_handle
 LEFT JOIN category_group_sentinels AS sentinels
-    ON sentinels.qdb_handle = budgets.category_qid
+    ON sentinels.qdb_handle = budgets.category_qdb_handle
 LEFT JOIN categories AS parents
     ON parents.name = sentinels.parent_name;
 """
 
-NUMERIC_GENERATED_COLUMNS = {
-    "budgets": {
-        "budget_amount_numeric": "budget_amount",
-        "secondary_amount_numeric": "secondary_amount",
-    },
-    "security_prices": {
-        "price_numeric": "price",
-        "high_numeric": "high",
-        "low_numeric": "low",
-    },
-    "investment_transactions": {
-        "price_numeric": "price",
-        "investment_amount_numeric": "investment_amount",
-        "transaction_amount_numeric": "transaction_amount",
-        "native_cash_balance_numeric": "native_cash_balance",
-    },
-    "investment_account_balance_periods": {
-        "cash_balance_numeric": "cash_balance",
-        "investment_value_numeric": "investment_value",
-        "total_value_numeric": "total_value",
-    },
-    "investment_position_balance_periods": {
-        "price_numeric": "price",
-        "market_value_numeric": "market_value",
-    },
-    "transactions": {
-        "amount_numeric": "amount",
-        "price_numeric": "price",
-        "commission_numeric": "commission",
-    },
-    "transaction_splits": {"amount_numeric": "amount"},
-    "fi_transactions": {"amount_numeric": "amount"},
-    "scheduled_transactions": {"stored_amount_numeric": "stored_amount"},
-}
-
-# Money columns that also get an exact INTEGER ``*_cents`` shadow. These are
-# not declared in SCHEMA; new and existing files both get them by ALTER TABLE.
-CENTS_SOURCE_COLUMNS = {
-    "budgets": ("budget_amount", "secondary_amount"),
-    "investment_transactions": ("investment_amount", "transaction_amount", "native_cash_balance"),
-    "investment_account_balance_periods": ("cash_balance", "investment_value", "total_value"),
-    "investment_position_balance_periods": ("market_value",),
-    "transactions": ("amount", "commission"),
-    "transaction_splits": ("amount",),
-    "scheduled_transactions": ("amount", "stored_amount"),
-    "scheduled_transaction_splits": ("amount",),
-    "fi_transactions": ("amount",),
-}
-
-
-# Table -> text its current CREATE statement must contain. SQLite cannot add
-# STRICT or a constraint in place, so a table missing any of it is recreated.
-CONSTRAINED_TABLES = {
-    table: [") STRICT"] for table in re.findall(r"CREATE TABLE IF NOT EXISTS (\w+)", SCHEMA)
-}
-CONSTRAINED_TABLES["transactions"].append("cleared IN ('c', 'R')")
-CONSTRAINED_TABLES["fi_transactions"].append("cleared IN ('c', 'R')")
-CONSTRAINED_TABLES["investment_account_balance_periods"].append("CHECK (cash_balance_status")
-CONSTRAINED_TABLES["scheduled_transactions"].append("entry_mode IN")
+# The values allowed by the accounts.account_type CHECK.
+ACCOUNT_TYPES = frozenset(
+    {"Banking", "Cash", "Credit Card", "Loan", "Asset", "House", "Vehicle", "Investing"}
+)
 
 CATEGORY_LINKED_TABLES = (
     "transactions",
@@ -434,50 +399,31 @@ CATEGORY_LINKED_TABLES = (
     "scheduled_transaction_splits",
 )
 
-
-def _ensure_generated_columns(connection: sqlite3.Connection) -> None:
-    wanted = [
-        (table, name, "REAL", f"CAST({source} AS REAL)")
-        for table, generated_columns in NUMERIC_GENERATED_COLUMNS.items()
-        for name, source in generated_columns.items()
-    ] + [
-        (
-            table,
-            f"{source}_cents",
-            "INTEGER",
-            f"CAST(ROUND(CAST({source} AS REAL) * 100) AS INTEGER)",
-        )
-        for table, sources in CENTS_SOURCE_COLUMNS.items()
-        for source in sources
-    ]
-    for table, name, column_type, expression in wanted:
-        if name not in {row[1] for row in connection.execute(f"PRAGMA table_xinfo({table})")}:
-            connection.execute(
-                f"ALTER TABLE {table} ADD COLUMN {name} {column_type} "
-                f"GENERATED ALWAYS AS ({expression}) VIRTUAL"
-            )
-
+# (table, id column, name column, catalog): ids filled from the names at the end of the export.
+NAME_LINKS = (
+    ("transactions", "security_id", "security", "securities"),
+    ("transactions", "tag_id", "tag", "tags"),
+    ("transaction_splits", "tag_id", "tag", "tags"),
+    *(
+        (table, "transfer_account_id", "transfer_account", "accounts")
+        for table in CATEGORY_LINKED_TABLES
+    ),
+)
 
 BALANCE_PERIODS_SQL = """
 WITH banking_accounts AS (
     SELECT id AS account_id
     FROM accounts
-    WHERE account_type IN ('Bank', 'Banking', 'Cash')
+    WHERE account_type IN ('Banking', 'Cash')
 ),
 daily_changes AS (
     SELECT
         transactions.account_id,
         transactions.transaction_date AS balance_date,
-        SUM(
-            COALESCE(
-                CAST(ROUND(CAST(transactions.amount AS REAL) * 100.0) AS INTEGER),
-                0
-            )
-        ) AS balance_change_cents
+        SUM(transactions.amount_cents) AS balance_change_cents
     FROM transactions
     JOIN banking_accounts
         ON banking_accounts.account_id = transactions.account_id
-    WHERE transactions.transaction_date IS NOT NULL
     GROUP BY transactions.account_id, transactions.transaction_date
 ),
 daily_balances AS (
@@ -505,35 +451,9 @@ dated_intervals AS (
 INSERT INTO banking_account_balance_periods(
     account_id, balance_date, next_balance_date, balance_cents
 )
-SELECT
-    banking_accounts.account_id,
-    NULL AS balance_date,
-    MIN(daily_balances.balance_date) AS next_balance_date,
-    0 AS balance_cents
-FROM banking_accounts
-LEFT JOIN daily_balances
-    ON daily_balances.account_id = banking_accounts.account_id
-GROUP BY banking_accounts.account_id
-UNION ALL
 SELECT account_id, balance_date, next_balance_date, balance_cents
 FROM dated_intervals;
 """
-
-
-def _drop_outdated_tables(connection: sqlite3.Connection) -> None:
-    """Drop tables whose definition is out of date; every export refills them."""
-    existing = dict(connection.execute("SELECT name, sql FROM sqlite_master WHERE type = 'table'"))
-    outdated = [
-        table
-        for table, markers in CONSTRAINED_TABLES.items()
-        if table in existing and any(marker not in existing[table] for marker in markers)
-    ]
-    if outdated:
-        # Later ALTER TABLEs fail on a view whose table is gone; SCHEMA recreates them.
-        for view in re.findall(r"CREATE VIEW (\w+)", SCHEMA):
-            connection.execute(f"DROP VIEW IF EXISTS {view}")
-        for table in outdated:
-            connection.execute(f"DROP TABLE {table}")
 
 
 def _date(value: dt.date | None) -> str | None:
@@ -575,6 +495,9 @@ def _account_id_with_metadata(
 ) -> int | None:
     if not name:
         return None
+    # Placeholder sections ("Transfer", "QDB:0xf7", ...) are not account types.
+    if section not in ACCOUNT_TYPES:
+        section = None
     connection.execute(
         "INSERT INTO accounts(name, account_type, qdb_handle) VALUES (?, ?, ?) "
         "ON CONFLICT(name) DO NOTHING",
@@ -605,34 +528,17 @@ def _tag(connection: sqlite3.Connection, name: str | None) -> None:
 
 
 def _materialize_categories(connection: sqlite3.Connection) -> None:
-    """Rewrite the category rows so the table's physical order is name-ascending.
-
-    Also adds missing ``Parent:Child`` ancestors and relinks every ``category_id``
-    and ``parent_id``, since the rewrite reassigns ids.
-    """
+    """Add missing ``Parent:Child`` ancestors, then link ``parent_id``, ``depth`` and ``category_id``."""
     names = {row[0] for row in connection.execute("SELECT name FROM categories")}
     connection.executemany(
         "INSERT INTO categories(name) VALUES (?) ON CONFLICT(name) DO NOTHING",
         [
             (ancestor,)
-            for name in names
+            for name in sorted(names)
             for ancestor in (name.rsplit(":", depth)[0] for depth in range(1, name.count(":") + 1))
             if ancestor not in names
         ],
     )
-    connection.execute(
-        "CREATE TEMP TABLE ordered_category_names(name TEXT PRIMARY KEY, qdb_handle INTEGER)"
-    )
-    connection.execute(
-        "INSERT INTO ordered_category_names(name, qdb_handle) "
-        "SELECT name, qdb_handle FROM categories ORDER BY name COLLATE BINARY"
-    )
-    connection.execute("DELETE FROM categories")
-    connection.execute(
-        "INSERT INTO categories(name, qdb_handle) "
-        "SELECT name, qdb_handle FROM ordered_category_names ORDER BY name COLLATE BINARY"
-    )
-    connection.execute("DROP TABLE ordered_category_names")
     connection.execute(
         "UPDATE categories SET "
         "depth = LENGTH(name) - LENGTH(REPLACE(name, ':', '')), "
@@ -644,20 +550,6 @@ def _materialize_categories(connection: sqlite3.Connection) -> None:
             f"UPDATE {table} SET category_id = "
             f"(SELECT id FROM categories WHERE categories.name = {table}.category)"
         )
-
-
-def _materialize_tags(connection: sqlite3.Connection) -> None:
-    connection.execute(
-        "CREATE TEMP TABLE ordered_tag_names(name TEXT PRIMARY KEY, qdb_handle INTEGER)"
-    )
-    connection.execute(
-        "INSERT INTO ordered_tag_names SELECT name, qdb_handle FROM tags ORDER BY name COLLATE BINARY"
-    )
-    connection.execute("DELETE FROM tags")
-    connection.execute(
-        "INSERT INTO tags(name, qdb_handle) SELECT name, qdb_handle FROM ordered_tag_names ORDER BY name COLLATE BINARY"
-    )
-    connection.execute("DROP TABLE ordered_tag_names")
 
 
 def _transfer_account(name: str | None) -> str | None:
@@ -679,246 +571,17 @@ def write_transactions(
     """Create/replace a SQLite export and return the transaction count."""
     destination = Path(destination)
     destination.parent.mkdir(parents=True, exist_ok=True)
+    # Every export is a fresh file; there is no in-place upgrade of an older one.
+    for suffix in ("", "-journal", "-wal", "-shm"):
+        Path(f"{destination}{suffix}").unlink(missing_ok=True)
     with sqlite3.connect(destination) as connection:
-        _drop_outdated_tables(connection)
-        existing_price_columns = {
-            row[1] for row in connection.execute("PRAGMA table_info(security_prices)")
-        }
-        if "qdb_date_word" in existing_price_columns:
-            connection.execute("DROP TABLE security_prices")
-        existing_investment_columns = {
-            row[1] for row in connection.execute("PRAGMA table_info(investment_transactions)")
-        }
-        if "register_ref" in existing_investment_columns:
-            connection.execute("ALTER TABLE investment_transactions DROP COLUMN register_ref")
-            existing_investment_columns.remove("register_ref")
-        if "investment_type" in existing_investment_columns:
-            connection.execute("ALTER TABLE investment_transactions DROP COLUMN investment_type")
-        if "investment_type_name" in existing_investment_columns:
-            connection.execute(
-                "ALTER TABLE investment_transactions "
-                "RENAME COLUMN investment_type_name TO transaction_type"
-            )
-        if "transfer_qid" in existing_investment_columns:
-            connection.execute(
-                "ALTER TABLE investment_transactions "
-                "RENAME COLUMN transfer_qid TO transfer_qdb_register_ref"
-            )
-        if existing_investment_columns:
-            if "native_cash_balance" not in existing_investment_columns:
-                raise ValueError(
-                    "existing investment_transactions table lacks required "
-                    "native_cash_balance; create a fresh native export"
-                )
-            native_cash_nulls = connection.execute(
-                "SELECT COUNT(*) FROM investment_transactions WHERE native_cash_balance IS NULL"
-            ).fetchone()[0]
-            if native_cash_nulls:
-                raise ValueError(
-                    "existing investment_transactions contains rows without "
-                    "native_cash_balance; create a fresh native export"
-                )
-            native_cash_notnull = next(
-                row[3]
-                for row in connection.execute("PRAGMA table_info(investment_transactions)")
-                if row[1] == "native_cash_balance"
-            )
-            if not native_cash_notnull:
-                connection.execute(
-                    "ALTER TABLE investment_transactions RENAME TO investment_transactions_previous"
-                )
-                connection.executescript(SCHEMA)
-                connection.execute(
-                    """INSERT INTO investment_transactions(
-                        id, account_id, transaction_id, register_key,
-                        transaction_date, transaction_type, security_id, shares,
-                        price, investment_amount, transaction_amount,
-                        backfill_pair_ref, is_backfill_cash, transfer_qdb_register_ref,
-                        transfer_account, native_cash_balance
-                    )
-                    SELECT id, account_id, transaction_id, register_key,
-                           transaction_date, transaction_type, security_id, shares,
-                           price, investment_amount, transaction_amount,
-                           backfill_pair_ref, is_backfill_cash, transfer_qdb_register_ref,
-                           transfer_account, native_cash_balance
-                    FROM investment_transactions_previous"""
-                )
-                connection.execute("DROP TABLE investment_transactions_previous")
-        existing_transaction_columns = {
-            row[1] for row in connection.execute("PRAGMA table_info(transactions)")
-        }
-        if "address" in existing_transaction_columns:
-            for view_name in (
-                "banking_transaction_balances",
-                "banking_account_balance_intervals",
-                "investment_account_balance_intervals",
-                "investment_position_balance_intervals",
-                "account_transaction_balances",
-            ):
-                connection.execute(f"DROP VIEW IF EXISTS {view_name}")
-            connection.execute("ALTER TABLE transactions DROP COLUMN address")
-        category_columns = {row[1] for row in connection.execute("PRAGMA table_info(categories)")}
-        if category_columns and "qdb_handle" not in category_columns:
-            connection.execute("ALTER TABLE categories ADD COLUMN qdb_handle INTEGER")
-        if category_columns and "parent_id" not in category_columns:
-            connection.execute(
-                "ALTER TABLE categories ADD COLUMN parent_id INTEGER "
-                "REFERENCES categories(id) ON DELETE SET NULL"
-            )
-            connection.execute("ALTER TABLE categories ADD COLUMN depth INTEGER NOT NULL DEFAULT 0")
-        for table in CATEGORY_LINKED_TABLES:
-            table_columns = {row[1] for row in connection.execute(f"PRAGMA table_info({table})")}
-            if table_columns and "category_id" not in table_columns:
-                connection.execute(
-                    f"ALTER TABLE {table} ADD COLUMN category_id INTEGER "
-                    "REFERENCES categories(id) ON DELETE SET NULL"
-                )
-        budget_amounts_exists = bool(
-            connection.execute("PRAGMA table_info(budget_amounts)").fetchall()
-        )
-        budget_years_exists = bool(connection.execute("PRAGMA table_info(budget_years)").fetchall())
-        budgets_exists = bool(connection.execute("PRAGMA table_info(budgets)").fetchall())
-        if budget_amounts_exists or budget_years_exists or budgets_exists:
-            connection.execute("DROP VIEW IF EXISTS budget_amounts_analytics")
-            connection.execute("DROP VIEW IF EXISTS budget_analytics")
-            if budget_amounts_exists:
-                connection.execute("DROP TABLE budget_amounts")
-            if budget_years_exists:
-                connection.execute("DROP TABLE budget_years")
-            if budgets_exists:
-                connection.execute("DROP TABLE budgets")
         connection.executescript(SCHEMA)
-        # Report tables always exist (empty without reports), so one schema_version fits.
-        connection.executescript(REPORT_SCHEMA_DROP)
         connection.executescript(REPORT_SCHEMA)
-        _ensure_generated_columns(connection)
-        for table in CATEGORY_LINKED_TABLES:
-            connection.execute(
-                f"CREATE INDEX IF NOT EXISTS ix_{table}_category_id ON {table}(category_id)"
-            )
-        columns = {row[1] for row in connection.execute("PRAGMA table_info(accounts)")}
-        if "qdb_handle" not in columns:
-            connection.execute("ALTER TABLE accounts ADD COLUMN qdb_handle INTEGER")
-        for column in (
-            "is_closed",
-            "is_separate",
-            "is_hidden",
-            "is_hidden_in_bar",
-            "is_hidden_in_list",
-        ):
-            if column not in columns:
-                connection.execute(
-                    f"ALTER TABLE accounts ADD COLUMN {column} INTEGER NOT NULL DEFAULT 0"
-                )
-        if "raw_json" in columns:
-            connection.execute("ALTER TABLE accounts DROP COLUMN raw_json")
-        transaction_columns = {
-            row[1] for row in connection.execute("PRAGMA table_info(transactions)")
-        }
-        for column in ("section", "qdb_record_type"):
-            if column in transaction_columns:
-                connection.execute(f"ALTER TABLE transactions DROP COLUMN {column}")
-        fi_columns = {row[1] for row in connection.execute("PRAGMA table_info(fi_transactions)")}
-        if "qdb_record_type" in fi_columns:
-            connection.execute("ALTER TABLE fi_transactions DROP COLUMN qdb_record_type")
-        if "qdb_register_ref" not in transaction_columns:
-            connection.execute("ALTER TABLE transactions ADD COLUMN qdb_register_ref INTEGER")
-        if "qdb_internal_id" not in transaction_columns:
-            connection.execute("ALTER TABLE transactions ADD COLUMN qdb_internal_id INTEGER")
-        if "fit_id" not in transaction_columns:
-            connection.execute("ALTER TABLE transactions ADD COLUMN fit_id TEXT")
-        if "raw_json" in transaction_columns:
-            connection.execute("ALTER TABLE transactions DROP COLUMN raw_json")
-        split_columns = {
-            row[1] for row in connection.execute("PRAGMA table_info(transaction_splits)")
-        }
-        if "raw_json" in split_columns:
-            connection.execute("ALTER TABLE transaction_splits DROP COLUMN raw_json")
-        if "tag" not in split_columns:
-            connection.execute("ALTER TABLE transaction_splits ADD COLUMN tag TEXT")
-        if "transfer_transaction_id" not in split_columns:
-            connection.execute(
-                "ALTER TABLE transaction_splits ADD COLUMN transfer_transaction_id INTEGER "
-                "REFERENCES transactions(id) ON DELETE SET NULL"
-            )
-        # Created here, not in SCHEMA: executescript(SCHEMA) runs before this block,
-        # so on an older file the column does not exist yet when SCHEMA runs.
-        connection.execute(
-            "CREATE INDEX IF NOT EXISTS ix_splits_transfer "
-            "ON transaction_splits(transfer_transaction_id)"
-        )
-        if "downloaded_payee" not in transaction_columns:
-            connection.execute("ALTER TABLE transactions ADD COLUMN downloaded_payee TEXT")
-        if "payee_source" not in transaction_columns:
-            connection.execute("ALTER TABLE transactions ADD COLUMN payee_source TEXT")
-        if "tag" not in transaction_columns:
-            connection.execute("ALTER TABLE transactions ADD COLUMN tag TEXT")
-        investment_columns = {
-            row[1] for row in connection.execute("PRAGMA table_info(investment_transactions)")
-        }
-        if "transaction_amount" not in investment_columns:
-            connection.execute(
-                "ALTER TABLE investment_transactions ADD COLUMN transaction_amount TEXT"
-            )
-        if "backfill_pair_ref" not in investment_columns:
-            connection.execute(
-                "ALTER TABLE investment_transactions ADD COLUMN backfill_pair_ref INTEGER"
-            )
-        if "is_backfill_cash" not in investment_columns:
-            connection.execute(
-                "ALTER TABLE investment_transactions ADD COLUMN "
-                "is_backfill_cash INTEGER NOT NULL DEFAULT 0"
-            )
-        if "transfer_qdb_register_ref" not in investment_columns:
-            connection.execute(
-                "ALTER TABLE investment_transactions ADD COLUMN transfer_qdb_register_ref INTEGER"
-            )
-        if "transfer_account" not in investment_columns:
-            connection.execute(
-                "ALTER TABLE investment_transactions ADD COLUMN transfer_account INTEGER"
-            )
-        if "native_cash_balance" not in investment_columns:
-            connection.execute(
-                "ALTER TABLE investment_transactions ADD COLUMN native_cash_balance TEXT"
-            )
-        if "is_cash" in investment_columns:
-            connection.execute("ALTER TABLE investment_transactions DROP COLUMN is_cash")
-        investment_balance_columns = {
-            row[1]
-            for row in connection.execute("PRAGMA table_info(investment_account_balance_periods)")
-        }
-        if "cash_balance_status" not in investment_balance_columns:
-            connection.execute(
-                "ALTER TABLE investment_account_balance_periods ADD COLUMN "
-                "cash_balance_status TEXT NOT NULL DEFAULT 'unanchored_opening_balance'"
-            )
-        if "cash_balance_source" not in investment_balance_columns:
-            connection.execute(
-                "ALTER TABLE investment_account_balance_periods ADD COLUMN "
-                "cash_balance_source TEXT NOT NULL DEFAULT 'native_transaction_types'"
-            )
-        connection.execute("DELETE FROM banking_account_balance_periods")
-        connection.execute("DELETE FROM investment_position_balance_periods")
-        connection.execute("DELETE FROM investment_account_balance_periods")
-        connection.execute("DELETE FROM fi_transactions")
-        connection.execute("DELETE FROM investment_transactions")
-        connection.execute("DELETE FROM budgets")
-        connection.execute("DELETE FROM security_prices")
-        connection.execute("DELETE FROM securities")
-        connection.execute("DELETE FROM transaction_splits")
-        connection.execute("DELETE FROM transactions")
-        connection.execute("DELETE FROM categories")
-        connection.execute("DELETE FROM tags")
-        connection.execute("DELETE FROM accounts")
-        connection.execute("DELETE FROM metadata")
-        export_date = dt.date.today().isoformat()
         connection.executemany(
             "INSERT INTO metadata(key, value) VALUES (?, ?)",
             [
-                ("schema_version", "49"),
-                ("export_date", export_date),
-                # Older name for export_date, still read by existing consumers.
-                ("extract_date", export_date),
+                ("schema_version", "50"),
+                ("export_date", dt.date.today().isoformat()),
             ]
             + ([("source_name", source_name)] if source_name else [])
             + ([("source_as_of", source_as_of)] if source_as_of else []),
@@ -938,19 +601,8 @@ def write_transactions(
                 )
             else:
                 _tag(connection, tag)
-        # SQLite tables are scanned in rowid order when a query has no ORDER BY.
-        # Insert rows newest-first so the physical table has the requested
-        # order without turning ``transactions`` into a view.
-        ordered_transactions = sorted(
-            transactions,
-            key=lambda transaction: (
-                transaction.date is not None,
-                transaction.date or dt.date.min,
-            ),
-            reverse=True,
-        )
         count = 0
-        for transaction in ordered_transactions:
+        for transaction in transactions:
             qdb_handle = transaction.raw.get("qdb_account_handle")
             if not isinstance(qdb_handle, int):
                 qdb_handle = None
@@ -1034,12 +686,27 @@ def write_transactions(
                 )
             count += 1
         _materialize_categories(connection)
-        _materialize_tags(connection)
         connection.execute(
             "INSERT INTO metadata(key, value) VALUES (?, ?)", ("transaction_count", str(count))
         )
         connection.execute(BALANCE_PERIODS_SQL)
     return count
+
+
+def finish_export(connection: sqlite3.Connection) -> None:
+    """Run the last export step: link name ids, check foreign keys, store statistics."""
+    for table, id_column, name_column, catalog in NAME_LINKS:
+        # A name shared by two catalog rows (securities.name is not unique) stays unlinked.
+        connection.execute(
+            f"UPDATE {table} SET {id_column} = (SELECT MIN(id) FROM {catalog} "
+            f"WHERE name = {table}.{name_column} HAVING COUNT(*) = 1)"
+        )
+    # Most writers do not enable foreign_keys, so this is where they are enforced.
+    violations = connection.execute("PRAGMA foreign_key_check").fetchall()
+    if violations:
+        raise ValueError(f"foreign key violations (table, rowid, parent, fk): {violations[:5]}")
+    # Readers open the file read-only, so store the planner statistics for them.
+    connection.execute("ANALYZE")
 
 
 def link_transfers(connection: sqlite3.Connection) -> None:

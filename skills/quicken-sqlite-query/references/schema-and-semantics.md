@@ -80,7 +80,7 @@ SELECT key, value
 FROM metadata
 WHERE key IN (
   'schema_version', 'source_name', 'source',
-  'export_date', 'extract_date', 'source_as_of',
+  'export_date', 'source_as_of',
   'balance_source', 'saved_report_count', 'budget_count',
   'account_count', 'transaction_count', 'fi_transaction_count',
   'fi_linked_count'
@@ -88,15 +88,16 @@ WHERE key IN (
 ORDER BY key;
 ```
 
-When present, `extract_date` is the ISO (`YYYY-MM-DD`) date on which the
-SQLite database was materialized. Validate it with `date(value) IS NOT NULL`
-and report it as unavailable when the key is absent or invalid. Do not use the
-latest transaction date or the database file timestamp as a substitute.
-`export_date` (schema 41+) is the same date under a clearer name.
+`export_date` (schema 41+) is the ISO (`YYYY-MM-DD`) date on which the
+SQLite database was materialized; before schema 50 the same date is also under
+`extract_date`, and before schema 41 only there. Validate it with
+`date(value) IS NOT NULL` and report it as unavailable when the key is absent
+or invalid. Do not use the latest transaction date or the database file
+timestamp as a substitute.
 `source_as_of` (schema 41+) is the source QDF's modification time: use it to say
 how fresh the data is, and report it as unavailable when absent.
 
-`schema_version` identifies the export (49; before 46, an export with saved
+`schema_version` identifies the export (50; before 46, an export with saved
 reports was one higher than one without). Schema 43+
 tables are `STRICT`; a `malformed database schema` error means the reader's
 SQLite is older than 3.37. From schema 46 the saved-report tables always exist
@@ -124,8 +125,11 @@ exports of the same file.
 
 ## Banking balance provenance
 
-Use the interval predicate, including the nullable opening interval, for every
-as-of query. Bind `:account_name` and ISO `:as_of_date`, validate the date, and
+Use the interval predicate for every as-of query. Before schema 50 each
+banking account also has a `NULL`-dated opening row (balance 0 until its
+first date); the `balance_date IS NULL` branch below keeps it for those
+extracts. From schema 50 there is no such row, so a date before an account's
+first transaction matches nothing: the account had no activity yet. Bind `:account_name` and ISO `:as_of_date`, validate the date, and
 apply both boundaries. For positions, select the latest effective row per
 security. If no effective row exists, report that the extract has no balance
 for that account/date.
@@ -155,7 +159,8 @@ register-backed balance when they represent the same ledger entries.
 
 ### Other non-investment accounts
 
-`banking_account_balance_periods` covers only `Bank`, `Banking`, and `Cash`.
+`banking_account_balance_periods` covers only `Banking` and `Cash` (and `Bank`
+before schema 50).
 For credit card, loan, asset, house, and vehicle accounts, sum `transactions`
 up to the date. Opening balances are ordinary rows, so they are included.
 Split parents carry the full amount, so do not add their split lines.
@@ -197,8 +202,10 @@ SELECT SUM(cents) / 100.0 AS net_worth FROM (
 ## Tags
 
 `tags` is the catalog (`name`, `qdb_handle`). `transactions.tag` and
-`transaction_splits.tag` are tag names stored as text, not foreign keys; they are
-filled by resolving the tag handle through the catalog, so join by name. For tag
+`transaction_splits.tag` are tag names resolved through the catalog. On schema
+50+, join `tag_id` → `tags.id`; on older extracts, join by name. Likewise
+`transfer_account_id` (→ `accounts.id`) sits beside every `transfer_account`
+and `transactions.security_id` (→ `securities.id`) beside `security`. For tag
 totals, apply SKILL.md rule 6 (split rows; exclude the `--Split--` parent).
 
 ## Category hierarchy and transfer pairing
@@ -233,11 +240,11 @@ WITH RECURSIVE lineage(id, top_id) AS (
 ),
 lines AS (
   SELECT t.transaction_date, COALESCE(s.category_id, t.category_id) AS category_id,
-         COALESCE(s.amount_numeric, t.amount_numeric) AS amount  -- schema 41+: amount_cents
+         COALESCE(s.amount_cents, t.amount_cents) AS cents  -- schema 41+
   FROM transactions t
   LEFT JOIN transaction_splits s ON s.transaction_id = t.id
 )
-SELECT top.name AS category, SUM(lines.amount) AS total
+SELECT top.name AS category, SUM(lines.cents) / 100.0 AS total
 FROM lines
 JOIN lineage ON lineage.id = lines.category_id
 JOIN categories top ON top.id = lineage.top_id
@@ -305,7 +312,8 @@ Investment amounts and transfer names:
   amount. It is not the cash effect for `SoldX`, `Removed`, `Added`, or `BoughtX`.
 - `transactions.transfer_account` names the other account on investment rows,
   from the linked leg or the transfer handle. It is never the row's own account.
-- `investment_transactions.transfer_account` is a QDB account handle. Join
+- `investment_transactions.transfer_account_qdb_handle` (`transfer_account`
+  before schema 50) is a QDB account handle. Join
   `accounts.qdb_handle`, not `accounts.id`.
 
 For FI/register reconciliation, join only through the recorded register link:
@@ -384,18 +392,18 @@ parent and counts each child again. For a total or a per-top-level rollup,
 exclude the rollup rows and sum the rest:
 
 ```sql
-SELECT category_qid, SUM(budget_amount_numeric) AS planned
+SELECT category_qdb_handle, SUM(budget_amount_cents) / 100.0 AS planned
 FROM budgets
 WHERE budget_qid = :budget_qid AND year = :year
   AND (flags & 0x0020) = 0
-GROUP BY category_qid;
+GROUP BY category_qdb_handle;
 ```
 
 This sums a calendar year. For the budget year Quicken shows (for example
 "2027 (FY)"), filter on `fiscal_year` instead of `year`.
 
 Alternatively, read only the rollup rows for top-level parents. Cross-check
-one parent: rollup = own amount + sum of children. `category_qid` can also be
+one parent: rollup = own amount + sum of children. `category_qdb_handle` (`category_qid` before schema 50) can also be
 an account `qdb_handle` (a budgeted transfer). Use `budget_analytics.category_status`
 to classify each line instead of guessing: `category`, `group` (a `:ZZZZZ`
 sentinel, `category_name` is its parent), `account` (`category_name` is NULL),

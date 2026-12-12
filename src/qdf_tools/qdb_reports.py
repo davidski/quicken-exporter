@@ -709,7 +709,7 @@ CREATE TABLE reports (
 ) STRICT;
 CREATE TABLE report_components (
     id INTEGER PRIMARY KEY,
-    report_definition_id INTEGER NOT NULL REFERENCES reports(id) ON DELETE CASCADE,
+    report_id INTEGER NOT NULL REFERENCES reports(id) ON DELETE CASCADE,
     component_index INTEGER NOT NULL,
     name TEXT NOT NULL,
     report_type INTEGER NOT NULL,
@@ -726,8 +726,8 @@ CREATE TABLE report_components (
     rounding_checked INTEGER,
     date_range_code INTEGER NOT NULL,
     date_range TEXT,
-    custom_start_date TEXT,
-    custom_end_date TEXT,
+    custom_start_date TEXT CHECK (date(custom_start_date) IS custom_start_date),
+    custom_end_date TEXT CHECK (date(custom_end_date) IS custom_end_date),
     interval_code INTEGER NOT NULL,
     interval TEXT,
     subtotal TEXT,
@@ -745,13 +745,13 @@ CREATE TABLE report_components (
     category_filter_mode_code INTEGER,
     category_filter_mode TEXT,
     tag_filter_mode TEXT,
-    UNIQUE(report_definition_id, component_index)
+    UNIQUE(report_id, component_index)
 ) STRICT;
 CREATE TABLE report_filter_groups (
     id INTEGER PRIMARY KEY,
     component_id INTEGER NOT NULL REFERENCES report_components(id) ON DELETE CASCADE,
     group_index INTEGER NOT NULL,
-    semantic_kind TEXT NOT NULL,
+    semantic_kind TEXT NOT NULL CHECK (semantic_kind IN ('account', 'category', 'tag')),
     slot_count INTEGER NOT NULL,
     selected_count INTEGER NOT NULL,
     UNIQUE(component_id, group_index)
@@ -870,22 +870,15 @@ SELECT
     ), '') AS category_filter_values
 FROM reports AS definition
 JOIN report_components AS component
-  ON component.report_definition_id = definition.id;
+  ON component.report_id = definition.id;
 """
 
 REPORT_SCHEMA_DROP = """
 DROP VIEW IF EXISTS report_readable;
 DROP TABLE IF EXISTS report_filter_values;
-DROP TABLE IF EXISTS report_filter_header_words;
-DROP TABLE IF EXISTS report_component_setting_words;
 DROP TABLE IF EXISTS report_filter_groups;
 DROP TABLE IF EXISTS report_components;
 DROP TABLE IF EXISTS reports;
-DROP TABLE IF EXISTS report_definitions;
-DROP TABLE IF EXISTS saved_report_filter_values;
-DROP TABLE IF EXISTS saved_report_filter_groups;
-DROP TABLE IF EXISTS saved_report_components;
-DROP TABLE IF EXISTS saved_reports;
 """
 
 
@@ -923,7 +916,7 @@ def write_qdb_reports_to_sqlite(
             for component in report.components:
                 component_cursor = connection.execute(
                     """INSERT INTO report_components(
-                        report_definition_id, component_index, name, report_type,
+                        report_id, component_index, name, report_type,
                         report_type_name, filter_size,
                         organization_code, organization,
                         header_setting_code, header_setting,
@@ -1088,7 +1081,7 @@ def load_qdb_report_component(
                    component.category_filter_mode
             FROM report_components AS component
             JOIN reports AS definition
-              ON definition.id = component.report_definition_id
+              ON definition.id = component.report_id
             WHERE component.name = ?
             ORDER BY definition.qdb_index, component.component_index
             LIMIT 1

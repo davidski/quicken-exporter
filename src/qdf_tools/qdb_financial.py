@@ -243,8 +243,21 @@ def write_qdb_account_status_to_sqlite(
         catalog_names = parse_qdb_account_names(catalog_path) if catalog_path.is_file() else {}
         for row in reader:
             handle = int(row["qdb_handle"])
+            if catalog_names.get(handle) in exclude_names:
+                continue
             native_code = int(row["account_type"])
-            account_type = NATIVE_ACCOUNT_TYPE_NAMES.get(native_code, f"QDB:{native_code}")
+            account_type = NATIVE_ACCOUNT_TYPE_NAMES.get(native_code)
+            if account_type is None:
+                # Only fail for a row that would reach accounts: a catalog account
+                # (inserted below) or one already written from the registers.
+                if (
+                    handle not in catalog_names
+                    and not connection.execute(
+                        "SELECT 1 FROM accounts WHERE qdb_handle = ?", (handle,)
+                    ).fetchone()
+                ):
+                    continue
+                raise ValueError(f"unknown account type {native_code} for handle {handle}")
             account_subtype = int(row["account_subtype"])
             if not 0 <= account_subtype <= 255:
                 raise ValueError(f"invalid account subtype for handle {handle}")
@@ -260,8 +273,6 @@ def write_qdb_account_status_to_sqlite(
             if any(value not in (0, 1) for value in (closed, separate, hidden_bar, hidden_list)):
                 raise ValueError(f"invalid account status for handle {handle}")
             if handle in catalog_names:
-                if catalog_names[handle] in exclude_names:
-                    continue
                 connection.execute(
                     "INSERT INTO accounts(name, account_type, qdb_handle) VALUES (?, ?, ?) "
                     "ON CONFLICT(name) DO UPDATE SET "
@@ -736,9 +747,6 @@ def write_qdb_tag_catalog_to_sqlite(source: str | Path, destination: str | Path)
             "ON CONFLICT(name) DO UPDATE SET qdb_handle = COALESCE(tags.qdb_handle, excluded.qdb_handle)",
             ((name, handle) for handle, name in tags.items()),
         )
-        from .sqlite_export import _materialize_tags
-
-        _materialize_tags(connection)
     return len(tags)
 
 
@@ -1687,7 +1695,7 @@ def write_qdb_investment_transactions_to_sqlite(
                     account_id, transaction_id, register_key,
                     transaction_date, security_id, shares, price, investment_amount,
                     transaction_amount, backfill_pair_ref, is_backfill_cash,
-                    transfer_qdb_register_ref, transfer_account, native_cash_balance,
+                    transfer_qdb_register_ref, transfer_account_qdb_handle, native_cash_balance,
                     transaction_type
                 ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                 rows,
@@ -1726,12 +1734,12 @@ def write_qdb_investment_transactions_to_sqlite(
                 """UPDATE transactions
                    SET transfer_account = (
                            SELECT a.name FROM investment_transactions i
-                           JOIN accounts a ON a.qdb_handle = i.transfer_account
+                           JOIN accounts a ON a.qdb_handle = i.transfer_account_qdb_handle
                            WHERE i.transaction_id = transactions.id
                              AND a.id <> transactions.account_id)
                    WHERE transfer_account IS NULL
                      AND id IN (SELECT transaction_id FROM investment_transactions
-                                WHERE transfer_account IS NOT NULL)"""
+                                WHERE transfer_account_qdb_handle IS NOT NULL)"""
             )
     return len(rows), linked
 
@@ -2131,6 +2139,8 @@ def write_qdb_investment_balance_periods_to_sqlite(
             "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
             account_rows,
         )
+        # Primary-key order, so the WITHOUT ROWID table is written without page splits.
+        position_rows.sort()
         connection.executemany(
             "INSERT INTO investment_position_balance_periods("
             "account_id, security_id, balance_date, next_balance_date, shares, price, market_value) "
@@ -2169,7 +2179,7 @@ def write_qdb_register_balance_periods_to_sqlite(
     with sqlite3.connect(destination) as connection:
         account_rows = connection.execute(
             "SELECT id, qdb_handle FROM accounts "
-            "WHERE account_type IN ('Bank', 'Banking', 'Cash') "
+            "WHERE account_type IN ('Banking', 'Cash') "
             "AND qdb_handle IS NOT NULL"
         ).fetchall()
         account_ids_by_handle = {
@@ -2195,17 +2205,9 @@ def write_qdb_register_balance_periods_to_sqlite(
             "DELETE FROM banking_account_balance_periods WHERE account_id = ?",
             [(account_id,) for account_id in register_dates],
         )
-        period_rows: list[tuple[int, str | None, str | None, int]] = []
+        period_rows: list[tuple[int, str, str | None, int]] = []
         for account_id, daily_changes in register_dates.items():
             dates = sorted(daily_changes)
-            period_rows.append(
-                (
-                    account_id,
-                    None,
-                    _date(dates[0]),
-                    0,
-                )
-            )
             balance_cents = 0
             for index, balance_date in enumerate(dates):
                 balance_cents += daily_changes[balance_date]
@@ -2254,7 +2256,7 @@ def export_qdb_financial_to_sqlite(
     ``source_as_of`` is the source QDF's modification time; it defaults to the
     current mtime of ``qdf_path`` and is omitted when neither is given.
     """
-    from .sqlite_export import link_transfers, write_transactions
+    from .sqlite_export import finish_export, link_transfers, write_transactions
 
     directory = Path(source)
     if source_as_of is None and qdf_path is not None:
@@ -2277,6 +2279,13 @@ def export_qdb_financial_to_sqlite(
             and (start_date is None or transaction.date >= start_date)
             and (end_date is None or transaction.date <= end_date)
         ]
+    # Internal accounts are deleted at the end anyway; drop their downloads now so
+    # the fi_transactions constraints never see rows that would not be exported.
+    fi_transactions = [
+        transaction
+        for transaction in fi_transactions
+        if transaction.account not in QDB_INTERNAL_ACCOUNT_NAMES
+    ]
     transactions = register_transactions
     count = write_transactions(
         destination,
@@ -2347,6 +2356,7 @@ def export_qdb_financial_to_sqlite(
                 ("investment_transaction_linked_count", str(linked_count)),
             ],
         )
+        finish_export(connection)
     return count
 
 
@@ -2416,7 +2426,9 @@ def write_qdb_scheduled_transactions_to_sqlite(source: str | Path, destination: 
             qid = int(row["qid"])
             category, transfer = target(int(row["category"]), int(row["transfer_account"]))
             remaining = int(row["remaining_payments"])
-            amount_type = int(row["amount_type"])
+            amount_type = SCHEDULED_AMOUNT_TYPES.get(int(row["amount_type"]))
+            if amount_type is None:
+                raise ValueError(f"unknown amount type {row['amount_type']} for schedule {qid}")
             entry_mode = SCHEDULED_ENTRY_MODES.get(int(row["remind_type"]))
             if entry_mode is None:
                 raise ValueError(f"unknown remind type {row['remind_type']} for schedule {qid}")
@@ -2434,7 +2446,7 @@ def write_qdb_scheduled_transactions_to_sqlite(source: str | Path, destination: 
                     None if remaining == SCHEDULED_UNLIMITED_PAYMENTS else remaining,
                     cents(row["amount_cents"]),
                     cents(row["stored_amount_cents"]),
-                    SCHEDULED_AMOUNT_TYPES.get(amount_type, str(amount_type)),
+                    amount_type,
                     row["payee"] or None,
                     row["memo"] or None,
                     category,

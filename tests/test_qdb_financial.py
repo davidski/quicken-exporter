@@ -8,6 +8,7 @@ import pytest
 from qdb_fixtures import write_catalog
 
 from qdf_tools.qdb_financial import (
+    QDB_INTERNAL_ACCOUNT_NAMES,
     _investment_cash_delta,
     _read_qdb_investment_native_balances,
     _read_qdb_investment_register_rows,
@@ -539,7 +540,7 @@ def test_write_qdb_investment_transactions_to_sqlite(tmp_path):
                       investment_transactions.backfill_pair_ref,
                       investment_transactions.is_backfill_cash,
                       investment_transactions.transfer_qdb_register_ref,
-                      investment_transactions.transfer_account,
+                      investment_transactions.transfer_account_qdb_handle,
                       investment_transactions.native_cash_balance
                FROM investment_transactions
                JOIN accounts ON accounts.id = investment_transactions.account_id
@@ -693,7 +694,7 @@ def test_write_qdb_register_balance_periods_uses_register_amounts(tmp_path):
         struct.pack("<II", 211, len(records)) + b"".join(records)
     )
 
-    assert write_qdb_register_balance_periods_to_sqlite(tmp_path, destination) == 3
+    assert write_qdb_register_balance_periods_to_sqlite(tmp_path, destination) == 2
     with sqlite3.connect(destination) as db:
         periods = db.execute(
             """SELECT balance_date, next_balance_date, balance_cents
@@ -702,12 +703,11 @@ def test_write_qdb_register_balance_periods_uses_register_amounts(tmp_path):
         metadata = dict(db.execute("SELECT key, value FROM metadata WHERE key LIKE 'balance_%'"))
 
     assert periods == [
-        (None, "2024-01-01", 0),
         ("2024-01-01", "2024-01-03", 7500),
         ("2024-01-03", None, 8500),
     ]
     assert metadata == {
-        "balance_period_count": "3",
+        "balance_period_count": "2",
         "balance_source": "qdb-register-0xf7-with-transaction-fallback",
     }
 
@@ -1017,7 +1017,15 @@ def test_write_transactions_materializes_tags_table(tmp_path):
     destination = tmp_path / "export.sqlite"
     write_transactions(
         destination,
-        [QifTransaction(account="Checking", payee="Example Airline", tag="Vacation")],
+        [
+            QifTransaction(
+                account="Checking",
+                date=dt.date(2024, 1, 1),
+                amount=Decimal(0),
+                payee="Example Airline",
+                tag="Vacation",
+            )
+        ],
     )
 
     with sqlite3.connect(destination) as connection:
@@ -1122,7 +1130,7 @@ def test_export_records_source_as_of(tmp_path, monkeypatch, explicit):
     with sqlite3.connect(destination) as db:
         metadata = dict(db.execute("SELECT key, value FROM metadata"))
     assert metadata["source_as_of"] == (explicit or modified.isoformat(timespec="seconds"))
-    assert metadata["export_date"] == metadata["extract_date"]
+    assert "extract_date" not in metadata
     assert metadata["export_date"] in {today_before, dt.date.today().isoformat()}
 
 
@@ -1222,19 +1230,76 @@ def test_investment_leg_links_to_split_parent_named_only_by_sidecar(tmp_path, mo
     assert line == [(1, 600)]
 
 
-def test_scheduled_transactions_reject_unknown_remind_type(tmp_path):
+@pytest.mark.parametrize(
+    ("amount_type", "remind_type", "error"),
+    [("0", "2", "unknown remind type 2"), ("3", "0", "unknown amount type 3")],
+)
+def test_scheduled_transactions_reject_unknown_codes(tmp_path, amount_type, remind_type, error):
     destination = tmp_path / "out.sqlite"
     write_transactions(destination, [])
     (tmp_path / "qdb-scheduled-transactions.tsv").write_text(
         "qid\taccount\ttransfer_account\tcategory\tnext_date\tend_date\tremaining_payments\t"
         "amount_cents\tstored_amount_cents\tamount_type\tpayee\tmemo\tfrequency\tmethod\t"
         "lead_days\tremind_type\n"
-        "1\t0\t0\t0\t2026-09-10\t\t999\t-100\t-100\t0\tPayee\t\tMonthly\tPayment\t3\t2\n",
+        f"1\t0\t0\t0\t2026-09-10\t\t999\t-100\t-100\t{amount_type}\tPayee\t\tMonthly\tPayment\t3\t"
+        f"{remind_type}\n",
         encoding="utf-8",
     )
     (tmp_path / "qdb-scheduled-transaction-splits.tsv").write_text(
         "qid\tline\tcategory\ttransfer\tamount_cents\n", encoding="utf-8"
     )
 
-    with pytest.raises(ValueError, match="unknown remind type 2"):
+    with pytest.raises(ValueError, match=error):
         write_qdb_scheduled_transactions_to_sqlite(tmp_path, destination)
+
+
+@pytest.mark.parametrize("exported", ["none", "register", "catalog", "internal"])
+def test_unknown_native_account_type_fails_only_for_an_exported_account(tmp_path, exported):
+    destination = tmp_path / "export.sqlite"
+    write_transactions(destination, [])
+    if exported == "register":
+        with sqlite3.connect(destination) as db:
+            db.execute("INSERT INTO accounts(name, qdb_handle) VALUES ('Example Account', 7)")
+    if exported == "catalog":
+        write_catalog(tmp_path, (7, 3, "Example Account"))
+    if exported == "internal":
+        write_catalog(tmp_path, (7, 3, "Tax Impact of 401(k) Accounts"))
+    (tmp_path / "qdb-account-status.tsv").write_text(
+        "qdb_handle\taccount_type\taccount_subtype\tis_closed\tis_separate\tis_hidden_in_bar\tis_hidden_in_list\n"
+        "7\t9\t0\t0\t0\t0\t0\n",
+        encoding="utf-8",
+    )
+
+    if exported in ("register", "catalog"):
+        with pytest.raises(ValueError, match="unknown account type 9 for handle 7"):
+            write_qdb_account_status_to_sqlite(tmp_path, destination)
+    else:
+        assert (
+            write_qdb_account_status_to_sqlite(
+                tmp_path, destination, exclude_names=QDB_INTERNAL_ACCOUNT_NAMES
+            )
+            == 0
+        )
+        with sqlite3.connect(destination) as db:
+            assert db.execute("SELECT COUNT(*) FROM accounts").fetchone() == (0,)
+
+
+def test_undated_download_in_an_internal_account_does_not_fail_the_export(tmp_path):
+    source = tmp_path / "extract"
+    source.mkdir()
+    record = bytearray(961)
+    struct.pack_into("<I", record, 0, 1)  # internal id 1, no valid date word
+    struct.pack_into("<q", record, 0x61, 1250)
+    (source / "qdb-type-13c.bin").write_bytes(struct.pack("<II", 961, 1) + record)
+    write_catalog(source, (42, 3, "Tax Impact of 401(k) Accounts"))
+    index = bytearray(211)
+    struct.pack_into("<II", index, 0, 1, 42)
+    (source / "qdb-type-134.bin").write_bytes(struct.pack("<II", 211, 1) + index)
+    (source / "qdb-account-map-134.bin").write_bytes(
+        struct.pack("<4sIII", b"QATM", 1, 211, 1) + struct.pack("<II", 42, 1) + index
+    )
+
+    destination = tmp_path / "financial.sqlite"
+    export_qdb_financial_to_sqlite(source, destination)
+    with sqlite3.connect(destination) as db:
+        assert db.execute("SELECT COUNT(*) FROM fi_transactions").fetchone() == (0,)
