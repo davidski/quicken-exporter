@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import csv
+import re
 import sqlite3
 from dataclasses import dataclass
 from datetime import date
@@ -14,6 +15,7 @@ from .qdb_reports import QdbReportDefinition, load_qdb_report_component, report_
 
 GROCERY_REPORT_NAME = "Grocery expenses"
 UNCLEARED_REPORT_NAME = "Uncleared transactions"
+OUTPUT_FORMATS = ("tsv", "csv", "xlsx")
 
 
 @dataclass(frozen=True)
@@ -50,13 +52,13 @@ class ReportRenderer(Protocol):
     """Interface implemented by one decoded QDB report-type renderer."""
 
     report_type: int
-    output_format: str
 
     def write(
         self,
         connection: sqlite3.Connection,
         component: QdbReportDefinition,
         destination: str | Path,
+        output_format: str = "tsv",
     ) -> int:
         """Render one component and return the number of detail rows written."""
 
@@ -196,57 +198,66 @@ def reproduce_uncleared_transactions(
     return reproduce_type4_transactions(connection, UNCLEARED_REPORT_NAME)
 
 
-def _write_transaction_tsv(rows: list[ReproducedTransactionRow], destination: str | Path) -> int:
-    output = Path(destination)
-    output.parent.mkdir(parents=True, exist_ok=True)
-    with output.open("w", newline="", encoding="utf-8") as stream:
-        writer = csv.writer(stream, delimiter="\t", lineterminator="\n")
-        writer.writerow(
-            [
-                "Date",
-                "Account",
-                "Payee",
-                "Category",
-                "Memo",
-                "Amount",
-                "Transaction ID",
-                "Split Line",
-            ]
-        )
-        for row in rows:
-            writer.writerow(
-                [
-                    row.transaction_date,
-                    row.account,
-                    row.payee,
-                    row.category,
-                    row.memo,
-                    f"{row.amount:.2f}",
-                    row.transaction_id,
-                    row.split_line if row.split_line is not None else "",
-                ]
+def _write_transactions(
+    rows: list[ReproducedTransactionRow],
+    destination: str | Path,
+    output_format: str = "tsv",
+    report_name: str = "",
+) -> int:
+    table = ReportTable(
+        (
+            "Date",
+            "Account",
+            "Payee",
+            "Category",
+            "Memo",
+            "Amount",
+            "Transaction ID",
+            "Split Line",
+        ),
+        tuple(
+            (
+                _full_date(row.transaction_date),
+                row.account,
+                row.payee,
+                row.category,
+                row.memo,
+                row.amount,
+                row.transaction_id,
+                row.split_line,
             )
-    return len(rows)
+            for row in rows
+        ),
+    )
+    return _write_report_table(table, destination, output_format, report_name)
 
 
 def write_grocery_expenses_tsv(connection: sqlite3.Connection, destination: str | Path) -> int:
     """Write a Quicken-like Grocery Expenses detail extract and return its row count."""
-    return _write_transaction_tsv(reproduce_grocery_expenses(connection), destination)
+    return _write_transactions(reproduce_grocery_expenses(connection), destination)
 
 
 def write_uncleared_transactions_tsv(
     connection: sqlite3.Connection, destination: str | Path
 ) -> int:
     """Write an Uncleared Transactions detail extract and return its row count."""
-    return _write_transaction_tsv(reproduce_uncleared_transactions(connection), destination)
+    return _write_transactions(reproduce_uncleared_transactions(connection), destination)
 
 
-def reproduce_saved_report(database: str | Path, report_name: str, destination: str | Path) -> int:
-    """Dispatch a saved report from the SQLite export by its report type."""
+def reproduce_saved_report(
+    database: str | Path,
+    report_name: str,
+    destination: str | Path,
+    output_format: str = "tsv",
+) -> int:
+    """Dispatch a saved report from the SQLite export by its report type.
+
+    ``output_format`` is one of ``OUTPUT_FORMATS``; ``xlsx`` needs openpyxl.
+    """
     with sqlite3.connect(database) as connection:
         component = _find_component(connection, report_name)
         renderer = get_report_renderer(component.report_type, component.name)
-        return renderer.write(connection, component, destination)
+        return renderer.write(connection, component, destination, output_format)
 
 
 class UnsupportedReportError(ValueError):
@@ -617,17 +628,47 @@ def reproduce_type4_transactions(
 
 @dataclass(frozen=True)
 class ReportTable:
-    """Tabular renderer result written as a portable TSV."""
+    """Tabular renderer result written as TSV, CSV, or XLSX."""
 
     columns: tuple[str, ...]
     rows: tuple[tuple[object, ...], ...]
 
 
-def _write_report_table(table: ReportTable, destination: str | Path) -> int:
+def _full_date(value: str) -> date | str:
+    """Return a date for an exact YYYY-MM-DD string; keep anything else as text."""
+    if re.fullmatch(r"\d{4}-\d{2}-\d{2}", value):
+        try:
+            return date.fromisoformat(value)
+        except ValueError:
+            pass
+    return value
+
+
+def xlsx_sheet_name(report_name: str) -> str:
+    """Snake-case a report name into a valid Excel sheet name (31 chars max)."""
+    # \W matches every character Excel forbids in sheet names: [ ] : * ? / \
+    name = re.sub(r"[\W_]+", "_", report_name.lower()).strip("_")
+    return name[:31].rstrip("_") or "report"
+
+
+def _write_report_table(
+    table: ReportTable,
+    destination: str | Path,
+    output_format: str = "tsv",
+    report_name: str = "",
+) -> int:
+    if output_format not in OUTPUT_FORMATS:
+        raise ValueError(f"unknown output format {output_format!r}; use one of {OUTPUT_FORMATS}")
     output = Path(destination)
     output.parent.mkdir(parents=True, exist_ok=True)
-    with output.open("w", newline="", encoding="utf-8") as stream:
-        writer = csv.writer(stream, delimiter="\t", lineterminator="\n")
+    if output_format == "xlsx":
+        _write_xlsx(table, output, xlsx_sheet_name(report_name))
+        return len(table.rows)
+    dialect = {"delimiter": "\t", "lineterminator": "\n"} if output_format == "tsv" else {}
+    # Excel only reads a CSV as UTF-8 when it starts with a BOM; TSV stays plain UTF-8.
+    encoding = "utf-8" if output_format == "tsv" else "utf-8-sig"
+    with output.open("w", newline="", encoding=encoding) as stream:
+        writer = csv.writer(stream, **dialect)
         writer.writerow(table.columns)
         for row in table.rows:
             writer.writerow(
@@ -635,6 +676,30 @@ def _write_report_table(table: ReportTable, destination: str | Path) -> int:
                 for value in row
             )
     return len(table.rows)
+
+
+def _write_xlsx(table: ReportTable, output: Path, sheet_name: str) -> None:
+    try:
+        from openpyxl import Workbook
+    except ImportError as error:
+        raise ImportError(
+            "XLSX output needs openpyxl. Run scripts/reproduce_qdb_report.py with uv, "
+            "which installs it from the script metadata, or pip install openpyxl."
+        ) from error
+    workbook = Workbook()
+    sheet = workbook.active
+    sheet.title = sheet_name
+    for row_index, values in enumerate((table.columns, *table.rows), start=1):
+        for column_index, value in enumerate(values, start=1):
+            cell = sheet.cell(row_index, column_index, value)
+            if isinstance(value, str):
+                # openpyxl reads a leading "=" as a formula; keep text as text.
+                cell.data_type = "s"
+            elif isinstance(value, Decimal):
+                cell.number_format = "0.00"
+            elif isinstance(value, date):
+                cell.number_format = "yyyy-mm-dd"
+    workbook.save(output)
 
 
 def _table_exists(connection: sqlite3.Connection, name: str) -> bool:
@@ -993,8 +1058,6 @@ def _render_tag_report(
 class BalanceRenderer:
     """Render report types 1 and 2 from normalized balance periods."""
 
-    output_format = "tsv"
-
     def __init__(self, report_type: int):
         """Create a renderer for one decoded report type."""
         self.report_type = report_type
@@ -1004,31 +1067,40 @@ class BalanceRenderer:
         connection: sqlite3.Connection,
         component: QdbReportDefinition,
         destination: str | Path,
+        output_format: str = "tsv",
     ) -> int:
         """Render the balance table and return its row count."""
-        return _write_report_table(_render_balance_report(connection, component), destination)
+        return _write_report_table(
+            _render_balance_report(connection, component),
+            destination,
+            output_format,
+            component.name,
+        )
 
 
 class ItemizedCategoryRenderer:
     """Render report type 7 as category totals."""
 
     report_type = 7
-    output_format = "tsv"
 
     def write(
         self,
         connection: sqlite3.Connection,
         component: QdbReportDefinition,
         destination: str | Path,
+        output_format: str = "tsv",
     ) -> int:
         """Render the category table and return its row count."""
-        return _write_report_table(_render_itemized(connection, component, "category"), destination)
+        return _write_report_table(
+            _render_itemized(connection, component, "category"),
+            destination,
+            output_format,
+            component.name,
+        )
 
 
 class CashFlowRenderer:
     """Render report types 13 and 29 as inflow/outflow tables."""
-
-    output_format = "tsv"
 
     def __init__(self, report_type: int):
         """Create a renderer for one decoded report type."""
@@ -1039,105 +1111,127 @@ class CashFlowRenderer:
         connection: sqlite3.Connection,
         component: QdbReportDefinition,
         destination: str | Path,
+        output_format: str = "tsv",
     ) -> int:
         """Render the cash-flow table and return its row count."""
-        return _write_report_table(_render_cash_flow(connection, component), destination)
+        return _write_report_table(
+            _render_cash_flow(connection, component), destination, output_format, component.name
+        )
 
 
 class ExpenseSummaryRenderer:
     """Render report type 14 as positive expense totals."""
 
     report_type = 14
-    output_format = "tsv"
 
     def write(
         self,
         connection: sqlite3.Connection,
         component: QdbReportDefinition,
         destination: str | Path,
+        output_format: str = "tsv",
     ) -> int:
         """Render the expense table and return its row count."""
-        return _write_report_table(_render_expense_summary(connection, component), destination)
+        return _write_report_table(
+            _render_expense_summary(connection, component),
+            destination,
+            output_format,
+            component.name,
+        )
 
 
 class BudgetRenderer:
     """Render report type 20 as lossless budget-detail tables."""
 
     report_type = 20
-    output_format = "tsv"
 
     def write(
         self,
         connection: sqlite3.Connection,
         component: QdbReportDefinition,
         destination: str | Path,
+        output_format: str = "tsv",
     ) -> int:
         """Render the report table and return its row count."""
         if not _table_exists(connection, "budgets"):
             raise UnsupportedReportError(f"{component.name!r}: SQLite export has no budgets table")
-        return _write_report_table(_render_budget(connection, component), destination)
+        return _write_report_table(
+            _render_budget(connection, component), destination, output_format, component.name
+        )
 
 
 class SpendingRenderer:
     """Render report type 32 as positive spending totals."""
 
     report_type = 32
-    output_format = "tsv"
 
     def write(
         self,
         connection: sqlite3.Connection,
         component: QdbReportDefinition,
         destination: str | Path,
+        output_format: str = "tsv",
     ) -> int:
         """Render the expense table and return its row count."""
-        return _write_report_table(_render_expense_summary(connection, component), destination)
+        return _write_report_table(
+            _render_expense_summary(connection, component),
+            destination,
+            output_format,
+            component.name,
+        )
 
 
 class ItemizedPayeeRenderer:
     """Render report type 47 as payee totals."""
 
     report_type = 47
-    output_format = "tsv"
 
     def write(
         self,
         connection: sqlite3.Connection,
         component: QdbReportDefinition,
         destination: str | Path,
+        output_format: str = "tsv",
     ) -> int:
         """Render the payee table and return its row count."""
-        return _write_report_table(_render_itemized(connection, component, "payee"), destination)
+        return _write_report_table(
+            _render_itemized(connection, component, "payee"),
+            destination,
+            output_format,
+            component.name,
+        )
 
 
 class ItemizedTagRenderer:
     """Render report type 55 when tag data was exported."""
 
     report_type = 55
-    output_format = "tsv"
 
     def write(
         self,
         connection: sqlite3.Connection,
         component: QdbReportDefinition,
         destination: str | Path,
+        output_format: str = "tsv",
     ) -> int:
         """Render the report table and return its row count."""
         """Render the tag table and return its row count."""
-        return _write_report_table(_render_tag_report(connection, component), destination)
+        return _write_report_table(
+            _render_tag_report(connection, component), destination, output_format, component.name
+        )
 
 
 class TransactionDetailRenderer:
-    """Render report type 4 as a detail TSV."""
+    """Render report type 4 as a transaction-detail table."""
 
     report_type = 4
-    output_format = "tsv"
 
     def write(
         self,
         connection: sqlite3.Connection,
         component: QdbReportDefinition,
         destination: str | Path,
+        output_format: str = "tsv",
     ) -> int:
         """Compile and write one transaction-detail report."""
         if component.report_type != self.report_type:
@@ -1146,7 +1240,9 @@ class TransactionDetailRenderer:
                 f"not type {self.report_type}"
             )
         spec = compile_type4_report(connection, component)
-        return _write_transaction_tsv(_render_type4_transactions(connection, spec), destination)
+        return _write_transactions(
+            _render_type4_transactions(connection, spec), destination, output_format, component.name
+        )
 
 
 REPORT_RENDERERS: dict[int, ReportRenderer] = {
@@ -1185,6 +1281,7 @@ def supported_report_types() -> tuple[int, ...]:
 
 __all__ = [
     "GROCERY_REPORT_NAME",
+    "OUTPUT_FORMATS",
     "REPORT_RENDERERS",
     "REPORT_TYPE_RULES",
     "UNCLEARED_REPORT_NAME",
@@ -1210,6 +1307,7 @@ __all__ = [
     "reproduce_type4_transactions",
     "reproduce_uncleared_transactions",
     "supported_report_types",
+    "xlsx_sheet_name",
     "write_grocery_expenses_tsv",
     "write_uncleared_transactions_tsv",
 ]

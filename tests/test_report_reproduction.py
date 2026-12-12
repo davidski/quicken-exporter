@@ -1,13 +1,18 @@
 import csv
 import sqlite3
 import struct
+import sys
+from datetime import datetime
+from decimal import Decimal
 
 import pytest
 
 from qdf_tools.qdb_reports import write_qdb_reports_to_sqlite
 from qdf_tools.report_reproduction import (
     GROCERY_REPORT_NAME,
+    ReportTable,
     UnsupportedReportError,
+    _write_report_table,
     get_report_renderer,
     reproduce_grocery_expenses,
     reproduce_saved_report,
@@ -16,6 +21,7 @@ from qdf_tools.report_reproduction import (
     supported_report_types,
     write_grocery_expenses_tsv,
     write_uncleared_transactions_tsv,
+    xlsx_sheet_name,
 )
 
 
@@ -294,7 +300,6 @@ def test_renderer_registry_exposes_type4_renderer():
     renderer = get_report_renderer(4)
 
     assert renderer.report_type == 4
-    assert renderer.output_format == "tsv"
     assert supported_report_types() == (1, 2, 4, 7, 13, 14, 20, 29, 32, 47, 55)
 
 
@@ -309,3 +314,146 @@ def test_reproduce_saved_report_rejects_unregistered_report_type(tmp_path):
 
     with pytest.raises(UnsupportedReportError, match="no renderer registered for report type 99"):
         reproduce_saved_report(database, GROCERY_REPORT_NAME, tmp_path / "report.tsv")
+
+
+GROCERY_TSV = (
+    b"Date\tAccount\tPayee\tCategory\tMemo\tAmount\tTransaction ID\tSplit Line\n"
+    b"2024-01-01\tAlpha\tStore\tFood\tproduce\t-5.00\t2\t\n"
+    b"2024-01-02\tBeta\tMarket\tFood\tweekly\t-10.00\t1\t\n"
+    b"2024-01-03\tBeta\tMarket\tFood\tsplit produce\t-2.00\t5\t1\n"
+)
+
+
+def _grocery_database(tmp_path):
+    database = _database(tmp_path)
+    source = tmp_path / "qdb-reports.bin"
+    source.write_bytes(_grocery_report())
+    _materialize_report(database, source)
+    return database
+
+
+def test_reproduce_saved_report_tsv_is_the_default_format(tmp_path):
+    database = _grocery_database(tmp_path)
+
+    assert reproduce_saved_report(database, GROCERY_REPORT_NAME, tmp_path / "a.tsv") == 3
+    assert reproduce_saved_report(database, GROCERY_REPORT_NAME, tmp_path / "b.tsv", "tsv") == 3
+    assert (tmp_path / "a.tsv").read_bytes() == GROCERY_TSV
+    assert (tmp_path / "b.tsv").read_bytes() == GROCERY_TSV
+
+
+def test_reproduce_saved_report_writes_csv(tmp_path):
+    database = _grocery_database(tmp_path)
+    output = tmp_path / "grocery.csv"
+
+    assert reproduce_saved_report(database, GROCERY_REPORT_NAME, output, "csv") == 3
+    assert output.read_bytes().startswith(b"\xef\xbb\xbfDate,Account,")
+    with output.open(newline="", encoding="utf-8-sig") as stream:
+        rows = list(csv.reader(stream))
+    assert rows == [line.split("\t") for line in GROCERY_TSV.decode().splitlines()]
+
+
+def test_csv_has_a_bom_and_tsv_does_not(tmp_path):
+    table = ReportTable(("Payee", "Amount"), (("Café Zoë", Decimal("1.50")),))
+
+    _write_report_table(table, tmp_path / "out.csv", "csv")
+    _write_report_table(table, tmp_path / "out.tsv", "tsv")
+
+    assert (tmp_path / "out.csv").read_bytes() == (
+        b"\xef\xbb\xbfPayee,Amount\r\n" + "Café Zoë,1.50\r\n".encode()
+    )
+    assert (tmp_path / "out.tsv").read_bytes() == ("Payee\tAmount\nCafé Zoë\t1.50\n".encode())
+
+
+def test_reproduce_saved_report_writes_xlsx(tmp_path):
+    openpyxl = pytest.importorskip("openpyxl")
+    database = _grocery_database(tmp_path)
+    output = tmp_path / "grocery.xlsx"
+
+    assert reproduce_saved_report(database, GROCERY_REPORT_NAME, output, "xlsx") == 3
+    sheet = openpyxl.load_workbook(output).active
+    assert list(sheet.iter_rows(values_only=True)) == [
+        (
+            "Date",
+            "Account",
+            "Payee",
+            "Category",
+            "Memo",
+            "Amount",
+            "Transaction ID",
+            "Split Line",
+        ),
+        (datetime(2024, 1, 1), "Alpha", "Store", "Food", "produce", -5, 2, None),
+        (datetime(2024, 1, 2), "Beta", "Market", "Food", "weekly", -10, 1, None),
+        (datetime(2024, 1, 3), "Beta", "Market", "Food", "split produce", -2, 5, 1),
+    ]
+    assert sheet.title == "grocery_expenses"
+    assert sheet["A2"].is_date
+    assert sheet["A2"].number_format == "yyyy-mm-dd"
+    assert sheet["F2"].number_format == "0.00"
+
+
+def test_write_report_table_keeps_xlsx_types(tmp_path):
+    openpyxl = pytest.importorskip("openpyxl")
+    table = ReportTable(
+        ("Name", "Amount", "Count", "Flag", "Empty"),
+        (("=SUM(A1)", Decimal("12.50"), 3, True, None), ("007", Decimal("-0.10"), 0, False, "")),
+    )
+    output = tmp_path / "table.xlsx"
+
+    assert _write_report_table(table, output, "xlsx") == 2
+    sheet = openpyxl.load_workbook(output).active
+    assert sheet["A2"].data_type == "s"
+    assert list(sheet.iter_rows(min_row=2, values_only=True)) == [
+        ("=SUM(A1)", 12.5, 3, True, None),
+        ("007", -0.1, 0, False, None),
+    ]
+
+
+def test_xlsx_keeps_period_labels_and_date_like_text_as_text(tmp_path):
+    openpyxl = pytest.importorskip("openpyxl")
+    table = ReportTable(("Period", "Memo"), (("2024-01", "2024-01-31"), ("Total", "")))
+    output = tmp_path / "periods.xlsx"
+
+    _write_report_table(table, output, "xlsx", "Monthly: Q1/Q2")
+    sheet = openpyxl.load_workbook(output).active
+    assert sheet.title == "monthly_q1_q2"
+    assert [cell.data_type for cell in sheet[2]] == ["s", "s"]
+    assert list(sheet.iter_rows(min_row=2, values_only=True)) == [
+        ("2024-01", "2024-01-31"),
+        ("Total", None),
+    ]
+
+
+@pytest.mark.parametrize(
+    ("report_name", "sheet_name"),
+    [
+        ("Grocery expenses", "grocery_expenses"),
+        ("  [Net]: worth*?/\\ 2024  ", "net_worth_2024"),
+        ("Café -- Zoë's", "café_zoë_s"),
+        ("A" * 40, "a" * 31),
+        ("Spending by payee - last thirty days", "spending_by_payee_last_thirty_d"),
+        ("x" * 30 + " tail", "x" * 30),
+        ("", "report"),
+        ("***", "report"),
+        ("snake__case_", "snake_case"),
+    ],
+)
+def test_xlsx_sheet_name(report_name, sheet_name):
+    assert xlsx_sheet_name(report_name) == sheet_name
+    assert len(sheet_name) <= 31
+    assert not set("[]:*?/\\") & set(sheet_name)
+
+
+def test_write_report_table_rejects_unknown_format(tmp_path):
+    table = ReportTable(("A",), ())
+
+    with pytest.raises(ValueError, match="unknown output format"):
+        _write_report_table(table, tmp_path / "out.json", "json")
+
+
+def test_xlsx_without_openpyxl_explains_how_to_install(tmp_path, monkeypatch):
+    monkeypatch.setitem(sys.modules, "openpyxl", None)
+    table = ReportTable(("A",), ())
+
+    with pytest.raises(ImportError, match="needs openpyxl"):
+        _write_report_table(table, tmp_path / "out.xlsx", "xlsx")

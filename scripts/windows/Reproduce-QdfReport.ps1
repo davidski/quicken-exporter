@@ -3,6 +3,7 @@ param(
     [Parameter(Mandatory = $true)] [ValidateNotNullOrEmpty()] [string]$Database,
     [Parameter(Mandatory = $true)] [ValidateNotNullOrEmpty()] [string]$Output,
     [string]$Report = 'Grocery expenses',
+    [ValidateSet('tsv', 'csv', 'xlsx')] [string]$Format = 'tsv',
     [string]$UvPath = 'uv'
 )
 
@@ -21,7 +22,7 @@ if (-not (Test-Path -LiteralPath $scriptPath -PathType Leaf)) {
     throw "report reproduction script not found: $scriptPath"
 }
 
-& $UvPath run --quiet --script $scriptPath $Database $Output --report $Report
+& $UvPath run --quiet --script $scriptPath $Database $Output --report $Report --format $Format
 if ($LASTEXITCODE -ne 0) {
     throw "Report reproduction failed"
 }
