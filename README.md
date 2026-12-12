@@ -189,9 +189,13 @@ Reproduce-QdfReport `
   -Report 'Grocery expenses'
 ```
 
-Output is TSV unless you pass `-Format csv` or `-Format xlsx`. XLSX writes
-one sheet with amounts and IDs as numbers. Outside the bundle, run the script
-directly; uv installs its `openpyxl` dependency on first run:
+Output is TSV unless you pass `-Format csv` or `-Format xlsx`. CSV is UTF-8
+with a byte-order mark, so Excel reads non-ASCII text correctly; TSV has none.
+XLSX writes one sheet named after the report in snake_case (for example
+`grocery_expenses`, cut to Excel's 31-character limit), with amounts and IDs
+as numbers and transaction dates as Excel dates. Period labels such as
+`2024-01` stay text. Outside the bundle, run the script directly; uv installs
+its `openpyxl` dependency on first run:
 
 ```sh
 uv run scripts/reproduce_qdb_report.py quicken.sqlite report.xlsx --format xlsx

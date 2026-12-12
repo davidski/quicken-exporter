@@ -2,6 +2,7 @@ import csv
 import sqlite3
 import struct
 import sys
+from datetime import datetime
 from decimal import Decimal
 
 import pytest
@@ -20,6 +21,7 @@ from qdf_tools.report_reproduction import (
     supported_report_types,
     write_grocery_expenses_tsv,
     write_uncleared_transactions_tsv,
+    xlsx_sheet_name,
 )
 
 
@@ -344,9 +346,22 @@ def test_reproduce_saved_report_writes_csv(tmp_path):
     output = tmp_path / "grocery.csv"
 
     assert reproduce_saved_report(database, GROCERY_REPORT_NAME, output, "csv") == 3
-    with output.open(newline="", encoding="utf-8") as stream:
+    assert output.read_bytes().startswith(b"\xef\xbb\xbfDate,Account,")
+    with output.open(newline="", encoding="utf-8-sig") as stream:
         rows = list(csv.reader(stream))
     assert rows == [line.split("\t") for line in GROCERY_TSV.decode().splitlines()]
+
+
+def test_csv_has_a_bom_and_tsv_does_not(tmp_path):
+    table = ReportTable(("Payee", "Amount"), (("Café Zoë", Decimal("1.50")),))
+
+    _write_report_table(table, tmp_path / "out.csv", "csv")
+    _write_report_table(table, tmp_path / "out.tsv", "tsv")
+
+    assert (tmp_path / "out.csv").read_bytes() == (
+        b"\xef\xbb\xbfPayee,Amount\r\n" + "Café Zoë,1.50\r\n".encode()
+    )
+    assert (tmp_path / "out.tsv").read_bytes() == ("Payee\tAmount\nCafé Zoë\t1.50\n".encode())
 
 
 def test_reproduce_saved_report_writes_xlsx(tmp_path):
@@ -367,10 +382,13 @@ def test_reproduce_saved_report_writes_xlsx(tmp_path):
             "Transaction ID",
             "Split Line",
         ),
-        ("2024-01-01", "Alpha", "Store", "Food", "produce", -5, 2, None),
-        ("2024-01-02", "Beta", "Market", "Food", "weekly", -10, 1, None),
-        ("2024-01-03", "Beta", "Market", "Food", "split produce", -2, 5, 1),
+        (datetime(2024, 1, 1), "Alpha", "Store", "Food", "produce", -5, 2, None),
+        (datetime(2024, 1, 2), "Beta", "Market", "Food", "weekly", -10, 1, None),
+        (datetime(2024, 1, 3), "Beta", "Market", "Food", "split produce", -2, 5, 1),
     ]
+    assert sheet.title == "grocery_expenses"
+    assert sheet["A2"].is_date
+    assert sheet["A2"].number_format == "yyyy-mm-dd"
     assert sheet["F2"].number_format == "0.00"
 
 
@@ -389,6 +407,41 @@ def test_write_report_table_keeps_xlsx_types(tmp_path):
         ("=SUM(A1)", 12.5, 3, True, None),
         ("007", -0.1, 0, False, None),
     ]
+
+
+def test_xlsx_keeps_period_labels_and_date_like_text_as_text(tmp_path):
+    openpyxl = pytest.importorskip("openpyxl")
+    table = ReportTable(("Period", "Memo"), (("2024-01", "2024-01-31"), ("Total", "")))
+    output = tmp_path / "periods.xlsx"
+
+    _write_report_table(table, output, "xlsx", "Monthly: Q1/Q2")
+    sheet = openpyxl.load_workbook(output).active
+    assert sheet.title == "monthly_q1_q2"
+    assert [cell.data_type for cell in sheet[2]] == ["s", "s"]
+    assert list(sheet.iter_rows(min_row=2, values_only=True)) == [
+        ("2024-01", "2024-01-31"),
+        ("Total", None),
+    ]
+
+
+@pytest.mark.parametrize(
+    ("report_name", "sheet_name"),
+    [
+        ("Grocery expenses", "grocery_expenses"),
+        ("  [Net]: worth*?/\\ 2024  ", "net_worth_2024"),
+        ("Café -- Zoë's", "café_zoë_s"),
+        ("A" * 40, "a" * 31),
+        ("Spending by payee - last thirty days", "spending_by_payee_last_thirty_d"),
+        ("x" * 30 + " tail", "x" * 30),
+        ("", "report"),
+        ("***", "report"),
+        ("snake__case_", "snake_case"),
+    ],
+)
+def test_xlsx_sheet_name(report_name, sheet_name):
+    assert xlsx_sheet_name(report_name) == sheet_name
+    assert len(sheet_name) <= 31
+    assert not set("[]:*?/\\") & set(sheet_name)
 
 
 def test_write_report_table_rejects_unknown_format(tmp_path):

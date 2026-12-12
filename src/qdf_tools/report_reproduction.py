@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import csv
+import re
 import sqlite3
 from dataclasses import dataclass
 from datetime import date
@@ -198,7 +199,10 @@ def reproduce_uncleared_transactions(
 
 
 def _write_transactions(
-    rows: list[ReproducedTransactionRow], destination: str | Path, output_format: str = "tsv"
+    rows: list[ReproducedTransactionRow],
+    destination: str | Path,
+    output_format: str = "tsv",
+    report_name: str = "",
 ) -> int:
     table = ReportTable(
         (
@@ -213,7 +217,7 @@ def _write_transactions(
         ),
         tuple(
             (
-                row.transaction_date,
+                _full_date(row.transaction_date),
                 row.account,
                 row.payee,
                 row.category,
@@ -225,7 +229,7 @@ def _write_transactions(
             for row in rows
         ),
     )
-    return _write_report_table(table, destination, output_format)
+    return _write_report_table(table, destination, output_format, report_name)
 
 
 def write_grocery_expenses_tsv(connection: sqlite3.Connection, destination: str | Path) -> int:
@@ -630,18 +634,40 @@ class ReportTable:
     rows: tuple[tuple[object, ...], ...]
 
 
+def _full_date(value: str) -> date | str:
+    """Return a date for an exact YYYY-MM-DD string; keep anything else as text."""
+    if re.fullmatch(r"\d{4}-\d{2}-\d{2}", value):
+        try:
+            return date.fromisoformat(value)
+        except ValueError:
+            pass
+    return value
+
+
+def xlsx_sheet_name(report_name: str) -> str:
+    """Snake-case a report name into a valid Excel sheet name (31 chars max)."""
+    # \W matches every character Excel forbids in sheet names: [ ] : * ? / \
+    name = re.sub(r"[\W_]+", "_", report_name.lower()).strip("_")
+    return name[:31].rstrip("_") or "report"
+
+
 def _write_report_table(
-    table: ReportTable, destination: str | Path, output_format: str = "tsv"
+    table: ReportTable,
+    destination: str | Path,
+    output_format: str = "tsv",
+    report_name: str = "",
 ) -> int:
     if output_format not in OUTPUT_FORMATS:
         raise ValueError(f"unknown output format {output_format!r}; use one of {OUTPUT_FORMATS}")
     output = Path(destination)
     output.parent.mkdir(parents=True, exist_ok=True)
     if output_format == "xlsx":
-        _write_xlsx(table, output)
+        _write_xlsx(table, output, xlsx_sheet_name(report_name))
         return len(table.rows)
     dialect = {"delimiter": "\t", "lineterminator": "\n"} if output_format == "tsv" else {}
-    with output.open("w", newline="", encoding="utf-8") as stream:
+    # Excel only reads a CSV as UTF-8 when it starts with a BOM; TSV stays plain UTF-8.
+    encoding = "utf-8" if output_format == "tsv" else "utf-8-sig"
+    with output.open("w", newline="", encoding=encoding) as stream:
         writer = csv.writer(stream, **dialect)
         writer.writerow(table.columns)
         for row in table.rows:
@@ -652,7 +678,7 @@ def _write_report_table(
     return len(table.rows)
 
 
-def _write_xlsx(table: ReportTable, output: Path) -> None:
+def _write_xlsx(table: ReportTable, output: Path, sheet_name: str) -> None:
     try:
         from openpyxl import Workbook
     except ImportError as error:
@@ -662,7 +688,7 @@ def _write_xlsx(table: ReportTable, output: Path) -> None:
         ) from error
     workbook = Workbook()
     sheet = workbook.active
-    sheet.title = "Report"
+    sheet.title = sheet_name
     for row_index, values in enumerate((table.columns, *table.rows), start=1):
         for column_index, value in enumerate(values, start=1):
             cell = sheet.cell(row_index, column_index, value)
@@ -671,6 +697,8 @@ def _write_xlsx(table: ReportTable, output: Path) -> None:
                 cell.data_type = "s"
             elif isinstance(value, Decimal):
                 cell.number_format = "0.00"
+            elif isinstance(value, date):
+                cell.number_format = "yyyy-mm-dd"
     workbook.save(output)
 
 
@@ -1043,7 +1071,10 @@ class BalanceRenderer:
     ) -> int:
         """Render the balance table and return its row count."""
         return _write_report_table(
-            _render_balance_report(connection, component), destination, output_format
+            _render_balance_report(connection, component),
+            destination,
+            output_format,
+            component.name,
         )
 
 
@@ -1061,7 +1092,10 @@ class ItemizedCategoryRenderer:
     ) -> int:
         """Render the category table and return its row count."""
         return _write_report_table(
-            _render_itemized(connection, component, "category"), destination, output_format
+            _render_itemized(connection, component, "category"),
+            destination,
+            output_format,
+            component.name,
         )
 
 
@@ -1081,7 +1115,7 @@ class CashFlowRenderer:
     ) -> int:
         """Render the cash-flow table and return its row count."""
         return _write_report_table(
-            _render_cash_flow(connection, component), destination, output_format
+            _render_cash_flow(connection, component), destination, output_format, component.name
         )
 
 
@@ -1099,7 +1133,10 @@ class ExpenseSummaryRenderer:
     ) -> int:
         """Render the expense table and return its row count."""
         return _write_report_table(
-            _render_expense_summary(connection, component), destination, output_format
+            _render_expense_summary(connection, component),
+            destination,
+            output_format,
+            component.name,
         )
 
 
@@ -1119,7 +1156,7 @@ class BudgetRenderer:
         if not _table_exists(connection, "budgets"):
             raise UnsupportedReportError(f"{component.name!r}: SQLite export has no budgets table")
         return _write_report_table(
-            _render_budget(connection, component), destination, output_format
+            _render_budget(connection, component), destination, output_format, component.name
         )
 
 
@@ -1137,7 +1174,10 @@ class SpendingRenderer:
     ) -> int:
         """Render the expense table and return its row count."""
         return _write_report_table(
-            _render_expense_summary(connection, component), destination, output_format
+            _render_expense_summary(connection, component),
+            destination,
+            output_format,
+            component.name,
         )
 
 
@@ -1155,7 +1195,10 @@ class ItemizedPayeeRenderer:
     ) -> int:
         """Render the payee table and return its row count."""
         return _write_report_table(
-            _render_itemized(connection, component, "payee"), destination, output_format
+            _render_itemized(connection, component, "payee"),
+            destination,
+            output_format,
+            component.name,
         )
 
 
@@ -1174,7 +1217,7 @@ class ItemizedTagRenderer:
         """Render the report table and return its row count."""
         """Render the tag table and return its row count."""
         return _write_report_table(
-            _render_tag_report(connection, component), destination, output_format
+            _render_tag_report(connection, component), destination, output_format, component.name
         )
 
 
@@ -1198,7 +1241,7 @@ class TransactionDetailRenderer:
             )
         spec = compile_type4_report(connection, component)
         return _write_transactions(
-            _render_type4_transactions(connection, spec), destination, output_format
+            _render_type4_transactions(connection, spec), destination, output_format, component.name
         )
 
 
@@ -1264,6 +1307,7 @@ __all__ = [
     "reproduce_type4_transactions",
     "reproduce_uncleared_transactions",
     "supported_report_types",
+    "xlsx_sheet_name",
     "write_grocery_expenses_tsv",
     "write_uncleared_transactions_tsv",
 ]
