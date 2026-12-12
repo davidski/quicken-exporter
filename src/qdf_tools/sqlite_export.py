@@ -60,7 +60,7 @@ CREATE TABLE paycheck_items (
     flags INTEGER NOT NULL,
     amount TEXT NOT NULL,
     target_kind TEXT NOT NULL CHECK (
-        target_kind IN ('category', 'account', 'ambiguous', 'unresolved')
+        target_kind IN ('category', 'account', 'unresolved')
     ),
     category_id INTEGER REFERENCES categories(id) ON DELETE SET NULL,
     account_id INTEGER REFERENCES accounts(id) ON DELETE SET NULL,
@@ -84,6 +84,8 @@ CREATE TABLE budgets (
     item_index INTEGER NOT NULL,
     category_qdb_handle INTEGER NOT NULL,
     flags INTEGER NOT NULL,
+    target_kind INTEGER NOT NULL,
+    group_id INTEGER NOT NULL,
     budget_amount TEXT NOT NULL,
     secondary_amount TEXT NOT NULL,
     budget_amount_numeric REAL GENERATED ALWAYS AS (CAST(budget_amount AS REAL)) VIRTUAL,
@@ -380,7 +382,9 @@ SELECT
     budgets.month,
     budgets.item_index,
     budgets.category_qdb_handle,
-    -- A ':ZZZZZ' group sentinel resolves to its parent category; account targets stay NULL.
+    budgets.target_kind,
+    budgets.group_id,
+    -- A ':ZZZZZ' group sentinel resolves to its parent category; other targets stay NULL.
     COALESCE(parents.id, categories.id) AS category_id,
     COALESCE(sentinels.parent_name, categories.name) AS category_name,
     CASE WHEN sentinels.qdb_handle IS NULL THEN 0 ELSE 1 END
@@ -397,25 +401,30 @@ SELECT
     CASE WHEN budgets.secondary_amount_cents <> 0 THEN 1 ELSE 0 END
         AS has_manual_rollover_amount,
     -- Every budget row is kept; this says how its category_qdb_handle resolved.
+    -- Handles collide across tables, so each row looks only in the table its
+    -- target_kind names (joins below); group rows (flag 0x0001) resolve nowhere.
     CASE
-        WHEN paychecks.qdb_handle IS NOT NULL AND (
-            sentinels.qdb_handle IS NOT NULL OR categories.id IS NOT NULL OR
-            EXISTS (SELECT 1 FROM accounts WHERE accounts.qdb_handle = budgets.category_qdb_handle)
-        ) THEN 'ambiguous'
+        WHEN (budgets.flags & 0x0001) <> 0 THEN 'budget_group'
         WHEN sentinels.qdb_handle IS NOT NULL THEN 'group'
         WHEN categories.id IS NOT NULL THEN 'category'
-        WHEN EXISTS (SELECT 1 FROM accounts WHERE accounts.qdb_handle = budgets.category_qdb_handle)
-            THEN 'account'
+        WHEN accounts.id IS NOT NULL THEN 'account'
         WHEN paychecks.qdb_handle IS NOT NULL THEN 'paycheck'
         ELSE 'unresolved'
     END AS category_status
 FROM budgets
 LEFT JOIN categories
     ON categories.qdb_handle = budgets.category_qdb_handle
+    AND budgets.target_kind = 0 AND (budgets.flags & 0x0001) = 0
 LEFT JOIN category_group_sentinels AS sentinels
     ON sentinels.qdb_handle = budgets.category_qdb_handle
+    AND budgets.target_kind = 0 AND (budgets.flags & 0x0001) = 0
+-- 1/2 transfer in/out, 0x11 loan, 0x12 savings goal: all account handles.
+LEFT JOIN accounts
+    ON accounts.qdb_handle = budgets.category_qdb_handle
+    AND budgets.target_kind IN (0x01, 0x02, 0x11, 0x12) AND (budgets.flags & 0x0001) = 0
 LEFT JOIN paychecks
     ON paychecks.qdb_handle = budgets.category_qdb_handle
+    AND budgets.target_kind = 0x10 AND (budgets.flags & 0x0001) = 0
 LEFT JOIN categories AS parents
     ON parents.name = sentinels.parent_name;
 """
@@ -613,7 +622,7 @@ def write_transactions(
         connection.executemany(
             "INSERT INTO metadata(key, value) VALUES (?, ?)",
             [
-                ("schema_version", "52"),
+                ("schema_version", "53"),
                 ("export_date", dt.date.today().isoformat()),
             ]
             + ([("source_name", source_name)] if source_name else [])

@@ -85,8 +85,9 @@ command line. `-KeepExtraction` preserves intermediates; `-StartDate` and
 - Reproduce supported saved reports as TSV, CSV, or XLSX files.
 
 Attachments aren't exported, and detailed loan-payment and net-paycheck budget
-calculations aren't fully supported. Paycheck definitions and their budget
-references are exported. Report reproduction covers selected types; it
+calculations aren't fully supported. Paycheck definitions are exported, but
+their record layout has been checked on one Quicken build only. Report
+reproduction covers selected types; it
 produces tabular data, not a Quicken-style display.
 
 ## Additional workflows

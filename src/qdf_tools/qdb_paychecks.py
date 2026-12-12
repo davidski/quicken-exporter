@@ -85,7 +85,8 @@ def write_qdb_paychecks_to_sqlite(source: str | Path, destination: str | Path) -
     """Materialize type-0xc6 paycheck definitions and resolved line targets."""
     path = Path(source) / PAYCHECK_RECORD
     if not path.is_file():
-        return 0, 0
+        # The extractor writes this file even when there are no paychecks.
+        raise FileNotFoundError(f"paycheck extract missing: {path}")
     paychecks = parse_qdb_paychecks(path)
     line_rows = []
     for paycheck in paychecks:
@@ -108,6 +109,9 @@ def write_qdb_paychecks_to_sqlite(source: str | Path, destination: str | Path) -
                 "SELECT id, qdb_handle FROM categories WHERE qdb_handle IS NOT NULL"
             )
         }
+        # Categories and accounts share the 0x80 catalog's handle space. The only
+        # overlap is an account record named "Cash" that is also kept as a
+        # category; a catalog account record resolves as the account.
         account_ids = {
             handle: account_id
             for account_id, handle in connection.execute(
@@ -130,18 +134,11 @@ def write_qdb_paychecks_to_sqlite(source: str | Path, destination: str | Path) -
             "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (
                 (
-                    *row,
-                    (
-                        "ambiguous"
-                        if row[2] in category_ids and row[2] in account_ids
-                        else "category"
-                        if row[2] in category_ids
-                        else "account"
-                        if row[2] in account_ids
-                        else "unresolved"
-                    ),
-                    category_ids.get(row[2]),
-                    account_ids.get(row[2]),
+                    (*row, "account", None, account_ids[row[2]])
+                    if row[2] in account_ids
+                    else (*row, "category", category_ids[row[2]], None)
+                    if row[2] in category_ids
+                    else (*row, "unresolved", None, None)
                 )
                 for row in line_rows
             ),

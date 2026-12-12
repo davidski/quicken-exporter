@@ -88,7 +88,7 @@ def _database(tmp_path):
             CREATE TABLE budgets(
                 budget_qid INTEGER, budget_name TEXT, budget_date TEXT, year INTEGER,
                 month INTEGER, item_count INTEGER, item_index INTEGER, category_qdb_handle INTEGER,
-                flags INTEGER, budget_amount TEXT, secondary_amount TEXT
+                flags INTEGER, target_kind INTEGER, budget_amount TEXT, secondary_amount TEXT
             );
             CREATE TABLE transactions(
                 id INTEGER PRIMARY KEY, account_id INTEGER, transaction_date TEXT,
@@ -243,8 +243,8 @@ def test_budget_renderer_preserves_budget_detail_rows(tmp_path):
     _materialize_report(database, source)
     with sqlite3.connect(database) as connection:
         connection.execute(
-            "INSERT INTO budgets VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-            (7, "Test budget", "2024-01-01", 2024, 1, 1, 0, 100, 0x0800, "25.00", "2.50"),
+            "INSERT INTO budgets VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (7, "Test budget", "2024-01-01", 2024, 1, 1, 0, 100, 0x0800, 0, "25.00", "2.50"),
         )
         connection.commit()
     output = tmp_path / "budget.tsv"

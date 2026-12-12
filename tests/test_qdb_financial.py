@@ -338,6 +338,7 @@ def test_write_qdb_account_status_rejects_old_header(tmp_path):
 def test_export_qdb_financial_always_excludes_internal_accounts(tmp_path):
     source = tmp_path / "extract"
     source.mkdir()
+    (source / "qdb-type-0c6.bin").write_bytes(struct.pack("<II", 0x61, 0))  # no paychecks
     (source / "qdb-type-13c.bin").write_bytes(struct.pack("<II", 961, 0))
     write_catalog(
         source,
@@ -363,6 +364,7 @@ def test_export_qdb_financial_always_excludes_internal_accounts(tmp_path):
 def test_export_metadata_investment_counts_exclude_internal_account_rows(tmp_path):
     source = tmp_path / "extract"
     source.mkdir()
+    (source / "qdb-type-0c6.bin").write_bytes(struct.pack("<II", 0x61, 0))  # no paychecks
     (source / "qdb-type-13c.bin").write_bytes(struct.pack("<II", 961, 0))
     (source / "qdb-type-134.bin").write_bytes(struct.pack("<II", 211, 0))
     (source / "qdb-account-map-134.bin").write_bytes(struct.pack("<4sIII", b"QATM", 1, 211, 0))
@@ -1129,6 +1131,7 @@ def test_write_qdb_scheduled_transactions_to_sqlite(tmp_path):
 def test_export_records_source_as_of(tmp_path, monkeypatch, explicit):
     source = tmp_path / "extract"
     source.mkdir()
+    (source / "qdb-type-0c6.bin").write_bytes(struct.pack("<II", 0x61, 0))  # no paychecks
     (source / "qdb-type-13c.bin").write_bytes(struct.pack("<II", 961, 0))
     write_catalog(source)
     (source / "qdb-account-map-134.bin").write_bytes(struct.pack("<4sIII", b"QATM", 1, 211, 0))
@@ -1185,6 +1188,7 @@ def test_investment_value_is_the_sum_of_rounded_positions(tmp_path):
 def test_investment_leg_links_to_split_parent_named_only_by_sidecar(tmp_path, monkeypatch):
     source = tmp_path / "extract"
     source.mkdir()
+    (source / "qdb-type-0c6.bin").write_bytes(struct.pack("<II", 0x61, 0))  # no paychecks
     (source / "qdb-type-13c.bin").write_bytes(struct.pack("<II", 961, 0))
     write_catalog(source)
     (source / "qdb-account-map-134.bin").write_bytes(struct.pack("<4sIII", b"QATM", 1, 211, 0))
@@ -1304,6 +1308,7 @@ def test_unknown_native_account_type_fails_only_for_an_exported_account(tmp_path
 def test_undated_download_in_an_internal_account_does_not_fail_the_export(tmp_path):
     source = tmp_path / "extract"
     source.mkdir()
+    (source / "qdb-type-0c6.bin").write_bytes(struct.pack("<II", 0x61, 0))  # no paychecks
     record = bytearray(961)
     struct.pack_into("<I", record, 0, 1)  # internal id 1, no valid date word
     struct.pack_into("<q", record, 0x61, 1250)
