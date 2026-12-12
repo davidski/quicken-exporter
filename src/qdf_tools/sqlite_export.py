@@ -21,7 +21,7 @@ CREATE TABLE accounts (
     id INTEGER PRIMARY KEY,
     name TEXT NOT NULL UNIQUE,
     account_type TEXT,
-    qdb_handle INTEGER,
+    qdb_handle INTEGER UNIQUE,
     is_closed INTEGER NOT NULL DEFAULT 0,
     is_separate INTEGER NOT NULL DEFAULT 0,
     is_hidden INTEGER NOT NULL DEFAULT 0,
@@ -31,7 +31,8 @@ CREATE TABLE accounts (
 CREATE TABLE categories (
     id INTEGER PRIMARY KEY,
     name TEXT NOT NULL UNIQUE,
-    qdb_handle INTEGER,
+    -- Budgets and reports join on the handle, so a duplicate fails the export.
+    qdb_handle INTEGER UNIQUE,
     parent_id INTEGER REFERENCES categories(id) ON DELETE SET NULL,
     depth INTEGER NOT NULL DEFAULT 0
 ) STRICT;
@@ -263,7 +264,6 @@ CREATE INDEX ix_transaction_splits_category_id ON transaction_splits(category_id
 CREATE INDEX ix_scheduled_transactions_category_id ON scheduled_transactions(category_id);
 CREATE INDEX ix_scheduled_transaction_splits_category_id
     ON scheduled_transaction_splits(category_id);
-CREATE INDEX ix_categories_qdb_handle ON categories(qdb_handle);
 CREATE INDEX ix_budgets_category ON budgets(category_qid);
 CREATE INDEX ix_security_prices_date ON security_prices(price_date);
 CREATE INDEX ix_investment_transactions_account_date

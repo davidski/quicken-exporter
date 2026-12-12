@@ -32,7 +32,7 @@ Version 49 made `budgets.year` and `month` the calendar month of each amount
 (they were the storage slot, which is only the calendar month for a budget
 starting in January) and added `budgets.fiscal_year` and
 `budget_analytics.fiscal_year`.
-Version 50 removed `security_prices.id` and made `security_prices`,
+Version 50 made `accounts.qdb_handle` and `categories.qdb_handle` unique, removed `security_prices.id` and made `security_prices`,
 `budgets` and the investment balance-period tables `WITHOUT ROWID`, keyed by
 their natural primary key, and dropped indexes that repeated a key.
 
@@ -141,14 +141,14 @@ One row per Quicken account, including closed and hidden ones.
 | `id` | Primary key. |
 | `name` | Account name (unique). |
 | `account_type` | `Investing`, `Banking`, `Credit Card`, `Loan`, `Asset`, `Vehicle`, `House`, `Cash`. |
-| `qdb_handle` | Account handle in the QDB. |
+| `qdb_handle` | Account handle in the QDB (unique; `NULL` for a name with no catalog entry). |
 | `is_closed` | Account is closed. |
 | `is_separate` | Marked "separate" (excluded from reports/budgets). |
 | `is_hidden`, `is_hidden_in_bar`, `is_hidden_in_list` | Quicken visibility flags. Hidden usually means retired, not junk. |
 
 ### `categories`, `tags`
 
-Name lists. `id`, unique `name`, `qdb_handle`. Category names use Quicken's
+Name lists. `id`, unique `name`, `qdb_handle` (unique in `categories`). Category names use Quicken's
 `Parent:Child` form. `categories` also has `parent_id` (→ `categories.id`,
 `NULL` at the top level) and `depth` (0 at the top level). A parent that
 appears only inside a child's name is added as its own row, with no

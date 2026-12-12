@@ -578,3 +578,15 @@ def test_finish_export_fails_on_a_dangling_foreign_key(tmp_path):
         db.execute("INSERT INTO transactions(account_id) VALUES (999)")
         with pytest.raises(ValueError, match="foreign key violations"):
             finish_export(db)
+
+
+@pytest.mark.parametrize("table", ["accounts", "categories"])
+def test_duplicate_qdb_handle_fails_the_export(tmp_path, table):
+    destination = tmp_path / "export.sqlite"
+    write_transactions(destination, [])
+
+    with sqlite3.connect(destination) as db:
+        db.execute(f"INSERT INTO {table}(name, qdb_handle) VALUES ('One', 7), ('Two', NULL)")
+        db.execute(f"INSERT INTO {table}(name, qdb_handle) VALUES ('Three', NULL)")
+        with pytest.raises(sqlite3.IntegrityError, match=f"{table}.qdb_handle"):
+            db.execute(f"INSERT INTO {table}(name, qdb_handle) VALUES ('Four', 7)")
