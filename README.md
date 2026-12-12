@@ -82,11 +82,11 @@ command line. `-KeepExtraction` preserves intermediates; `-StartDate` and
 - Export budgets on calendar years or fiscal years (a custom start month), by
   calendar month and Quicken fiscal year.
 - Export Quicken Home Inventory (QHI) data to a separate SQLite database.
-- Reproduce supported saved reports as TSV files.
+- Reproduce supported saved reports as TSV, CSV, or XLSX files.
 
 Attachments aren't exported, and detailed loan-payment and net-paycheck budget
 lines aren't fully supported. Report reproduction covers selected types; it
-produces TSV data, not a Quicken-style display.
+produces tabular data, not a Quicken-style display.
 
 ## Additional workflows
 
@@ -188,6 +188,18 @@ Reproduce-QdfReport `
   -Output C:\Exports\report.tsv `
   -Report 'Grocery expenses'
 ```
+
+Output is TSV unless you pass `-Format csv` or `-Format xlsx`. XLSX writes
+one sheet with amounts and IDs as numbers; uv fetches `openpyxl` for it on
+first use. Outside the bundle, run the script directly:
+
+```sh
+uv run scripts/reproduce_qdb_report.py quicken.sqlite report.csv --format csv
+uv run --with openpyxl scripts/reproduce_qdb_report.py quicken.sqlite report.xlsx --format xlsx
+```
+
+In a project environment, `uv sync --extra xlsx` (or
+`pip install 'quicken-exporter[xlsx]'`) installs `openpyxl`.
 
 ## Using the database with chat agents
 

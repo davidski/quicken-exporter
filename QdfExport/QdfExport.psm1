@@ -186,17 +186,21 @@ function Reproduce-QdfReport {
 
     .DESCRIPTION
     Reads a self-contained financial SQLite export and writes the selected
-    saved report as a portable TSV. This is a post-extraction operation; it
+    saved report as TSV (default), CSV, or XLSX. This is a post-extraction operation; it
     does not open or modify a QDF file.
 
     .PARAMETER Database
     Path to the financial SQLite export.
 
     .PARAMETER Output
-    Destination TSV path.
+    Destination file path.
 
     .PARAMETER Report
     Saved report name stored in the SQLite export. Defaults to Grocery expenses.
+
+    .PARAMETER Format
+    Output format: tsv (default), csv, or xlsx. XLSX makes uv fetch openpyxl on
+    first use.
 
     .PARAMETER UvPath
     Command name or path of the uv executable used to run the bundled script.
@@ -206,6 +210,7 @@ function Reproduce-QdfReport {
         [Parameter(Mandatory = $true)] [string]$Database,
         [Parameter(Mandatory = $true)] [string]$Output,
         [string]$Report = 'Grocery expenses',
+        [ValidateSet('tsv', 'csv', 'xlsx')] [string]$Format = 'tsv',
         [string]$UvPath = 'uv'
     )
 
