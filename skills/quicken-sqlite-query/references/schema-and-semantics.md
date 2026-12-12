@@ -96,7 +96,7 @@ latest transaction date or the database file timestamp as a substitute.
 `source_as_of` (schema 41+) is the source QDF's modification time: use it to say
 how fresh the data is, and report it as unavailable when absent.
 
-`schema_version` identifies the export (49; before 46, an export with saved
+`schema_version` identifies the export (50; before 46, an export with saved
 reports was one higher than one without). Schema 43+
 tables are `STRICT`; a `malformed database schema` error means the reader's
 SQLite is older than 3.37. From schema 46 the saved-report tables always exist

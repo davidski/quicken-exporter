@@ -2131,6 +2131,8 @@ def write_qdb_investment_balance_periods_to_sqlite(
             "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
             account_rows,
         )
+        # Primary-key order, so the WITHOUT ROWID table is written without page splits.
+        position_rows.sort()
         connection.executemany(
             "INSERT INTO investment_position_balance_periods("
             "account_id, security_id, balance_date, next_balance_date, shares, price, market_value) "

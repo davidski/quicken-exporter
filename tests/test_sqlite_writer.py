@@ -63,7 +63,7 @@ def test_records_export_with_splits_accounts_and_schema_metadata(tmp_path):
             "Weekly shop",
         )
         assert db.execute("SELECT value FROM metadata WHERE key = 'schema_version'").fetchone() == (
-            "49",
+            "50",
         )
         extract_date = db.execute(
             "SELECT value FROM metadata WHERE key = 'extract_date'"
@@ -522,7 +522,7 @@ def test_export_without_reports_has_empty_report_tables(tmp_path):
         assert db.execute("SELECT COUNT(*) FROM reports").fetchone() == (0,)
         assert db.execute("SELECT COUNT(*) FROM report_readable").fetchone() == (0,)
         assert db.execute("SELECT value FROM metadata WHERE key = 'schema_version'").fetchone() == (
-            "49",
+            "50",
         )
 
 
@@ -547,3 +547,22 @@ def test_export_replaces_an_existing_file(tmp_path):
             100,
             1.0,
         )
+
+
+def test_keyed_tables_are_without_rowid(tmp_path):
+    destination = tmp_path / "export.sqlite"
+    write_transactions(destination, [])
+
+    with sqlite3.connect(destination) as db:
+        without_rowid = {
+            name for name, wr in db.execute("SELECT name, wr FROM pragma_table_list") if wr
+        }
+        price_columns = {row[1] for row in db.execute("PRAGMA table_info(security_prices)")}
+
+    assert without_rowid == {
+        "budgets",
+        "security_prices",
+        "investment_account_balance_periods",
+        "investment_position_balance_periods",
+    }
+    assert "id" not in price_columns

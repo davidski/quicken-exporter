@@ -6,7 +6,7 @@ What the export database contains. The source of truth is `SCHEMA` in
 The home inventory export is a separate database; see
 [qhi-sqlite-schema.md](qhi-sqlite-schema.md).
 
-Current `schema_version`: **49**. Every export has the same tables; the saved-report tables are empty when
+Current `schema_version`: **50**. Every export has the same tables; the saved-report tables are empty when
 the source has no saved reports.
 Version 37 added `transaction_splits.transfer_transaction_id`.
 Version 38 added `budget_analytics.category_status`.
@@ -32,6 +32,9 @@ Version 49 made `budgets.year` and `month` the calendar month of each amount
 (they were the storage slot, which is only the calendar month for a budget
 starting in January) and added `budgets.fiscal_year` and
 `budget_analytics.fiscal_year`.
+Version 50 removed `security_prices.id` and made `security_prices`,
+`budgets` and the investment balance-period tables `WITHOUT ROWID`, keyed by
+their natural primary key, and dropped indexes that repeated a key.
 
 **Reading the file requires SQLite 3.37 or later** (2021-11). Older libraries
 cannot open a database with `STRICT` tables and report a malformed schema.
@@ -60,6 +63,8 @@ cannot open a database with `STRICT` tables and report a malformed schema.
   `investment_account_balance_periods`; and
   `investment_position_balance_periods.market_value_cents`.
   `banking_account_balance_periods.balance_cents` is a stored integer.
+- **`WITHOUT ROWID` tables** (`budgets`, `security_prices` and the investment
+  balance-period tables) have no `rowid`; use their primary key.
 - **Dates are `TEXT`**, ISO `YYYY-MM-DD`.
 - **Booleans are `INTEGER`** 0/1 (`is_*` columns).
 - **`qdb_*` columns** are raw Quicken database (QDB) identifiers: handles,
@@ -224,7 +229,9 @@ longer one is used.
 ### `security_prices`
 
 Price history. `security_id` → `securities.id`, `price_date`, `price`,
-`high`, `low`, `volume`, plus `*_numeric`. One row per security per date.
+`high`, `low`, `volume`, plus `*_numeric`. Primary key
+`(security_id, price_date)`: one row per security per date. There is no `id`
+column (schema 50+).
 
 ### `investment_transactions`
 
@@ -257,6 +264,7 @@ Periods include future-dated rows, so as-of queries must cut at the date.
 
 Account-level investment balance history: `cash_balance`,
 `investment_value`, `total_value` (+ `*_numeric`), over balance periods.
+Primary key `(account_id, balance_date)`.
 
 Each position's `market_value` is rounded to cents first, so `investment_value`
 equals the sum of that date's positions and `total_value` equals
@@ -273,6 +281,7 @@ versions rounded the unrounded sum and could differ by a few cents).
 
 Per-security holdings history: `account_id`, `security_id`, `shares`,
 `price`, `market_value` (+ `*_numeric`), over balance periods.
+Primary key `(account_id, security_id, balance_date)`.
 
 ### `scheduled_transactions`
 
@@ -306,7 +315,7 @@ Split lines of a schedule: `scheduled_transaction_id` →
 
 ### `budgets`
 
-Monthly budget amounts. Primary key `(budget_qid, year, item_index, month)`.
+Monthly budget amounts. Primary key `(budget_qid, year, month, item_index)`.
 
 Quicken stores each budget year as 12 amounts starting from the budget's
 "Start budget on" month. A budget year that would overlap another year of the

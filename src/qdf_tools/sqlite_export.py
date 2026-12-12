@@ -62,8 +62,8 @@ CREATE TABLE budgets (
     secondary_amount_numeric REAL GENERATED ALWAYS AS (CAST(secondary_amount AS REAL)) VIRTUAL,
     budget_amount_cents INTEGER GENERATED ALWAYS AS (CAST(ROUND(CAST(budget_amount AS REAL) * 100) AS INTEGER)) VIRTUAL,
     secondary_amount_cents INTEGER GENERATED ALWAYS AS (CAST(ROUND(CAST(secondary_amount AS REAL) * 100) AS INTEGER)) VIRTUAL,
-    PRIMARY KEY (budget_qid, year, item_index, month)
-) STRICT;
+    PRIMARY KEY (budget_qid, year, month, item_index)
+) STRICT, WITHOUT ROWID;
 CREATE TABLE securities (
     id INTEGER PRIMARY KEY,
     qdb_security_ref INTEGER NOT NULL UNIQUE,
@@ -71,7 +71,6 @@ CREATE TABLE securities (
     symbol TEXT
 ) STRICT;
 CREATE TABLE security_prices (
-    id INTEGER PRIMARY KEY,
     security_id INTEGER NOT NULL REFERENCES securities(id) ON DELETE CASCADE,
     price_date TEXT NOT NULL,
     price TEXT NOT NULL,
@@ -81,8 +80,8 @@ CREATE TABLE security_prices (
     price_numeric REAL GENERATED ALWAYS AS (CAST(price AS REAL)) VIRTUAL,
     high_numeric REAL GENERATED ALWAYS AS (CAST(high AS REAL)) VIRTUAL,
     low_numeric REAL GENERATED ALWAYS AS (CAST(low AS REAL)) VIRTUAL,
-    UNIQUE(security_id, price_date)
-) STRICT;
+    PRIMARY KEY (security_id, price_date)
+) STRICT, WITHOUT ROWID;
 CREATE TABLE investment_transactions (
     id INTEGER PRIMARY KEY,
     account_id INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
@@ -130,8 +129,8 @@ CREATE TABLE investment_account_balance_periods (
     cash_balance_cents INTEGER GENERATED ALWAYS AS (CAST(ROUND(CAST(cash_balance AS REAL) * 100) AS INTEGER)) VIRTUAL,
     investment_value_cents INTEGER GENERATED ALWAYS AS (CAST(ROUND(CAST(investment_value AS REAL) * 100) AS INTEGER)) VIRTUAL,
     total_value_cents INTEGER GENERATED ALWAYS AS (CAST(ROUND(CAST(total_value AS REAL) * 100) AS INTEGER)) VIRTUAL,
-    UNIQUE(account_id, balance_date)
-) STRICT;
+    PRIMARY KEY (account_id, balance_date)
+) STRICT, WITHOUT ROWID;
 CREATE TABLE investment_position_balance_periods (
     account_id INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
     security_id INTEGER NOT NULL REFERENCES securities(id) ON DELETE CASCADE,
@@ -143,8 +142,8 @@ CREATE TABLE investment_position_balance_periods (
     price_numeric REAL GENERATED ALWAYS AS (CAST(price AS REAL)) VIRTUAL,
     market_value_numeric REAL GENERATED ALWAYS AS (CAST(market_value AS REAL)) VIRTUAL,
     market_value_cents INTEGER GENERATED ALWAYS AS (CAST(ROUND(CAST(market_value AS REAL) * 100) AS INTEGER)) VIRTUAL,
-    UNIQUE(account_id, security_id, balance_date)
-) STRICT;
+    PRIMARY KEY (account_id, security_id, balance_date)
+) STRICT, WITHOUT ROWID;
 CREATE TABLE transactions (
     id INTEGER PRIMARY KEY,
     account_id INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
@@ -258,7 +257,6 @@ CREATE INDEX ix_transactions_transfer ON transactions(transfer_transaction_id);
 CREATE INDEX ix_fi_transactions_fit_id ON fi_transactions(fit_id);
 CREATE INDEX ix_fi_transactions_account_date ON fi_transactions(account_id, transaction_date);
 CREATE INDEX ix_fi_transactions_register ON fi_transactions(register_transaction_id);
-CREATE INDEX ix_splits_transaction ON transaction_splits(transaction_id);
 CREATE INDEX ix_splits_transfer ON transaction_splits(transfer_transaction_id);
 CREATE INDEX ix_transactions_category_id ON transactions(category_id);
 CREATE INDEX ix_transaction_splits_category_id ON transaction_splits(category_id);
@@ -266,24 +264,14 @@ CREATE INDEX ix_scheduled_transactions_category_id ON scheduled_transactions(cat
 CREATE INDEX ix_scheduled_transaction_splits_category_id
     ON scheduled_transaction_splits(category_id);
 CREATE INDEX ix_categories_qdb_handle ON categories(qdb_handle);
-CREATE INDEX ix_budgets_budget_year
-    ON budgets(budget_qid, year);
 CREATE INDEX ix_budgets_category ON budgets(category_qid);
-CREATE INDEX ix_budgets_year_month
-    ON budgets(budget_qid, year, month);
 CREATE INDEX ix_security_prices_date ON security_prices(price_date);
-CREATE INDEX ix_security_prices_security_date
-    ON security_prices(security_id, price_date);
 CREATE INDEX ix_investment_transactions_account_date
     ON investment_transactions(account_id, transaction_date);
 CREATE INDEX ix_investment_transactions_security_date
     ON investment_transactions(security_id, transaction_date);
 CREATE INDEX ix_investment_transactions_backfill_pair
     ON investment_transactions(backfill_pair_ref);
-CREATE INDEX ix_investment_account_balance_dates
-    ON investment_account_balance_periods(account_id, balance_date, next_balance_date);
-CREATE INDEX ix_investment_position_balance_dates
-    ON investment_position_balance_periods(account_id, security_id, balance_date, next_balance_date);
 CREATE INDEX ix_balance_periods_account_dates
     ON banking_account_balance_periods(account_id, balance_date, next_balance_date);
 CREATE VIEW unpaired_transfers AS
@@ -603,7 +591,7 @@ def write_transactions(
         connection.executemany(
             "INSERT INTO metadata(key, value) VALUES (?, ?)",
             [
-                ("schema_version", "49"),
+                ("schema_version", "50"),
                 ("export_date", export_date),
                 # Older name for export_date, still read by existing consumers.
                 ("extract_date", export_date),
