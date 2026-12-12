@@ -32,7 +32,10 @@ Version 49 made `budgets.year` and `month` the calendar month of each amount
 (they were the storage slot, which is only the calendar month for a budget
 starting in January) and added `budgets.fiscal_year` and
 `budget_analytics.fiscal_year`.
-Version 50 made `accounts.qdb_handle` and `categories.qdb_handle` unique, removed `security_prices.id` and made `security_prices`,
+Version 50 made `accounts.qdb_handle` and `categories.qdb_handle` unique; made `transactions` and `fi_transactions`
+`transaction_date` and `amount` and `fi_transactions.account_id` `NOT NULL`;
+added `CHECK`s on dates, booleans, `account_type`, `amount_type`, `method`,
+`semantic_kind` and period order; removed `security_prices.id` and made `security_prices`,
 `budgets` and the investment balance-period tables `WITHOUT ROWID`, keyed by
 their natural primary key, and dropped indexes that repeated a key.
 
@@ -67,18 +70,24 @@ cannot open a database with `STRICT` tables and report a malformed schema.
   `banking_account_balance_periods.balance_cents` is a stored integer.
 - **`WITHOUT ROWID` tables** (`budgets`, `security_prices` and the investment
   balance-period tables) have no `rowid`; use their primary key.
-- **Dates are `TEXT`**, ISO `YYYY-MM-DD`.
-- **Booleans are `INTEGER`** 0/1 (`is_*` columns).
+- **Dates are `TEXT`**, ISO `YYYY-MM-DD`. A `CHECK` rejects any other form or
+  an impossible date.
+- **Booleans are `INTEGER`** 0/1 (`is_*` columns), enforced by a `CHECK`.
 - **`qdb_*` columns** are raw Quicken database (QDB) identifiers: handles,
   internal IDs, register refs. Use them to trace a row back to the source or
   to join tables that share a QDB key (for example `budgets.category_qid` →
   `categories.qdb_handle`).
-- **Enumerated text columns** (`cleared`, `payee_source`, `link_method`,
-  `cash_balance_status`, `cash_balance_source`) have `CHECK` constraints, so
-  an unexpected decoded value fails the export instead of reaching queries.
+- **Enumerated text columns** (`accounts.account_type`, `cleared`,
+  `payee_source`, `link_method`, `cash_balance_status`, `cash_balance_source`,
+  `scheduled_transactions.amount_type`, `method` and `entry_mode`,
+  `report_filter_groups.semantic_kind`) have `CHECK` constraints, so an
+  unexpected decoded value fails the export instead of reaching queries.
+  `investment_transactions.transaction_type` is Quicken's action name passed
+  through as is, so it has no `CHECK`.
 - **Balance periods** hold one row per date where a balance changes. A
   row is valid from `balance_date` (inclusive) to `next_balance_date`
-  (exclusive); `next_balance_date` is `NULL` on the latest row. To get the
+  (exclusive), and `next_balance_date` is always later than `balance_date`;
+  it is `NULL` on the latest row. To get the
   balance on day `D`:
   `balance_date <= D AND (next_balance_date IS NULL OR next_balance_date > D)`.
 
@@ -140,7 +149,7 @@ One row per Quicken account, including closed and hidden ones.
 |---|---|
 | `id` | Primary key. |
 | `name` | Account name (unique). |
-| `account_type` | `Investing`, `Banking`, `Credit Card`, `Loan`, `Asset`, `Vehicle`, `House`, `Cash`. |
+| `account_type` | `Investing`, `Banking`, `Credit Card`, `Loan`, `Asset`, `Vehicle`, `House`, `Cash`; `NULL` when the account catalog has no type for it (an account known only as a transfer target, say). |
 | `qdb_handle` | Account handle in the QDB (unique; `NULL` for a name with no catalog entry). |
 | `is_closed` | Account is closed. |
 | `is_separate` | Marked "separate" (excluded from reports/budgets). |
@@ -170,8 +179,8 @@ accounts (plus cash-side investment register entries).
 |---|---|
 | `id` | Primary key. |
 | `account_id` | → `accounts.id`. Never `NULL`. |
-| `transaction_date` | Posting date. |
-| `amount` / `amount_numeric` | Signed amount; negative is money out. For investment rows with a security, the magnitude is the cash amount and the sign is the direction: `Bought`, `SoldX` and `Removed` are negative (cash or shares leave the account); other security actions (`Sold`, `BoughtX`, `Added`, dividends, …) are non-negative. Cash-only rows keep Quicken's signed amount. |
+| `transaction_date` | Posting date. Never `NULL`. |
+| `amount` / `amount_numeric` | Signed amount, never `NULL`; negative is money out. For investment rows with a security, the magnitude is the cash amount and the sign is the direction: `Bought`, `SoldX` and `Removed` are negative (cash or shares leave the account); other security actions (`Sold`, `BoughtX`, `Added`, dividends, …) are non-negative. Cash-only rows keep Quicken's signed amount. |
 | `payee` | Payee as shown in the register. |
 | `downloaded_payee` | Payee as the bank sent it, when different. |
 | `payee_source` | Which source field `payee` came from (often `NULL`). |
@@ -215,8 +224,8 @@ where possible.
 | Column | Meaning |
 |---|---|
 | `register_transaction_id` | → `transactions.id` that this download was matched to, or `NULL`. |
-| `account_id` | → `accounts.id`. |
-| `transaction_date`, `amount` / `amount_numeric`, `payee`, `fit_id`, `cleared` | As downloaded. |
+| `account_id` | → `accounts.id`. Never `NULL`. |
+| `transaction_date`, `amount` / `amount_numeric`, `payee`, `fit_id`, `cleared` | As downloaded. `transaction_date` and `amount` are never `NULL`. |
 | `qdb_internal_id` (unique), `qdb_register_ref` | Source identifiers. |
 | `link_method` | How the match was made: `FITID/0x086`, `0x096` (register link), or `NULL` (unmatched). |
 
@@ -256,7 +265,7 @@ Investment register actions.
 
 ### `banking_account_balance_periods`
 
-Daily balance history for `Bank`, `Banking`, and `Cash` accounts only.
+Daily balance history for `Banking` and `Cash` accounts only.
 `account_id`, `balance_date`, `next_balance_date`, `balance_cents` (integer
 cents). Credit card, loan, asset, house, and vehicle accounts have no stored
 series; compute their balances from `transactions` (see "Example queries").

@@ -20,13 +20,15 @@ CREATE TABLE metadata (
 CREATE TABLE accounts (
     id INTEGER PRIMARY KEY,
     name TEXT NOT NULL UNIQUE,
-    account_type TEXT,
+    account_type TEXT CHECK (account_type IN (
+        'Banking', 'Cash', 'Credit Card', 'Loan', 'Asset', 'House', 'Vehicle', 'Investing'
+    )),
     qdb_handle INTEGER UNIQUE,
-    is_closed INTEGER NOT NULL DEFAULT 0,
-    is_separate INTEGER NOT NULL DEFAULT 0,
-    is_hidden INTEGER NOT NULL DEFAULT 0,
-    is_hidden_in_bar INTEGER NOT NULL DEFAULT 0,
-    is_hidden_in_list INTEGER NOT NULL DEFAULT 0
+    is_closed INTEGER NOT NULL DEFAULT 0 CHECK (is_closed IN (0, 1)),
+    is_separate INTEGER NOT NULL DEFAULT 0 CHECK (is_separate IN (0, 1)),
+    is_hidden INTEGER NOT NULL DEFAULT 0 CHECK (is_hidden IN (0, 1)),
+    is_hidden_in_bar INTEGER NOT NULL DEFAULT 0 CHECK (is_hidden_in_bar IN (0, 1)),
+    is_hidden_in_list INTEGER NOT NULL DEFAULT 0 CHECK (is_hidden_in_list IN (0, 1))
 ) STRICT;
 CREATE TABLE categories (
     id INTEGER PRIMARY KEY,
@@ -49,7 +51,7 @@ CREATE TABLE tags (
 CREATE TABLE budgets (
     budget_qid INTEGER NOT NULL,
     budget_name TEXT NOT NULL,
-    budget_date TEXT NOT NULL,
+    budget_date TEXT NOT NULL CHECK (date(budget_date) IS budget_date),
     fiscal_year INTEGER NOT NULL,
     year INTEGER NOT NULL,
     month INTEGER NOT NULL CHECK (month BETWEEN 1 AND 12),
@@ -73,7 +75,7 @@ CREATE TABLE securities (
 ) STRICT;
 CREATE TABLE security_prices (
     security_id INTEGER NOT NULL REFERENCES securities(id) ON DELETE CASCADE,
-    price_date TEXT NOT NULL,
+    price_date TEXT NOT NULL CHECK (date(price_date) IS price_date),
     price TEXT NOT NULL,
     high TEXT,
     low TEXT,
@@ -88,7 +90,7 @@ CREATE TABLE investment_transactions (
     account_id INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
     transaction_id INTEGER REFERENCES transactions(id) ON DELETE SET NULL,
     register_key INTEGER NOT NULL,
-    transaction_date TEXT NOT NULL,
+    transaction_date TEXT NOT NULL CHECK (date(transaction_date) IS transaction_date),
     transaction_type TEXT NOT NULL,
     security_id INTEGER REFERENCES securities(id) ON DELETE SET NULL,
     shares TEXT NOT NULL,
@@ -99,7 +101,7 @@ CREATE TABLE investment_transactions (
     transaction_amount TEXT NOT NULL,
     transaction_amount_numeric REAL GENERATED ALWAYS AS (CAST(transaction_amount AS REAL)) VIRTUAL,
     backfill_pair_ref INTEGER,
-    is_backfill_cash INTEGER NOT NULL DEFAULT 0,
+    is_backfill_cash INTEGER NOT NULL DEFAULT 0 CHECK (is_backfill_cash IN (0, 1)),
     transfer_qdb_register_ref INTEGER,
     transfer_account INTEGER,
     native_cash_balance TEXT NOT NULL,
@@ -111,8 +113,8 @@ CREATE TABLE investment_transactions (
 ) STRICT;
 CREATE TABLE investment_account_balance_periods (
     account_id INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
-    balance_date TEXT NOT NULL,
-    next_balance_date TEXT,
+    balance_date TEXT NOT NULL CHECK (date(balance_date) IS balance_date),
+    next_balance_date TEXT CHECK (date(next_balance_date) IS next_balance_date),
     cash_balance TEXT NOT NULL,
     cash_balance_status TEXT NOT NULL DEFAULT 'unanchored_opening_balance'
         CHECK (cash_balance_status IN ('anchored', 'unanchored_opening_balance')),
@@ -130,26 +132,28 @@ CREATE TABLE investment_account_balance_periods (
     cash_balance_cents INTEGER GENERATED ALWAYS AS (CAST(ROUND(CAST(cash_balance AS REAL) * 100) AS INTEGER)) VIRTUAL,
     investment_value_cents INTEGER GENERATED ALWAYS AS (CAST(ROUND(CAST(investment_value AS REAL) * 100) AS INTEGER)) VIRTUAL,
     total_value_cents INTEGER GENERATED ALWAYS AS (CAST(ROUND(CAST(total_value AS REAL) * 100) AS INTEGER)) VIRTUAL,
+    CHECK (next_balance_date > balance_date),
     PRIMARY KEY (account_id, balance_date)
 ) STRICT, WITHOUT ROWID;
 CREATE TABLE investment_position_balance_periods (
     account_id INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
     security_id INTEGER NOT NULL REFERENCES securities(id) ON DELETE CASCADE,
-    balance_date TEXT NOT NULL,
-    next_balance_date TEXT,
+    balance_date TEXT NOT NULL CHECK (date(balance_date) IS balance_date),
+    next_balance_date TEXT CHECK (date(next_balance_date) IS next_balance_date),
     shares TEXT NOT NULL,
     price TEXT,
     market_value TEXT NOT NULL,
     price_numeric REAL GENERATED ALWAYS AS (CAST(price AS REAL)) VIRTUAL,
     market_value_numeric REAL GENERATED ALWAYS AS (CAST(market_value AS REAL)) VIRTUAL,
     market_value_cents INTEGER GENERATED ALWAYS AS (CAST(ROUND(CAST(market_value AS REAL) * 100) AS INTEGER)) VIRTUAL,
+    CHECK (next_balance_date > balance_date),
     PRIMARY KEY (account_id, security_id, balance_date)
 ) STRICT, WITHOUT ROWID;
 CREATE TABLE transactions (
     id INTEGER PRIMARY KEY,
     account_id INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
-    transaction_date TEXT,
-    amount TEXT,
+    transaction_date TEXT NOT NULL CHECK (date(transaction_date) IS transaction_date),
+    amount TEXT NOT NULL,
     payee TEXT,
     downloaded_payee TEXT,
     payee_source TEXT
@@ -179,9 +183,9 @@ CREATE TABLE transactions (
 CREATE TABLE fi_transactions (
     id INTEGER PRIMARY KEY,
     register_transaction_id INTEGER REFERENCES transactions(id) ON DELETE SET NULL,
-    account_id INTEGER REFERENCES accounts(id) ON DELETE SET NULL,
-    transaction_date TEXT,
-    amount TEXT,
+    account_id INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+    transaction_date TEXT NOT NULL CHECK (date(transaction_date) IS transaction_date),
+    amount TEXT NOT NULL,
     payee TEXT,
     fit_id TEXT,
     cleared TEXT CHECK (cleared IS NULL OR cleared IN ('c', 'R')),
@@ -210,19 +214,19 @@ CREATE TABLE scheduled_transactions (
     id INTEGER PRIMARY KEY,
     qdb_qid INTEGER NOT NULL UNIQUE,
     account_id INTEGER REFERENCES accounts(id) ON DELETE SET NULL,
-    next_date TEXT,
-    end_date TEXT,
+    next_date TEXT CHECK (date(next_date) IS next_date),
+    end_date TEXT CHECK (date(end_date) IS end_date),
     remaining_payments INTEGER,
     amount TEXT,
     stored_amount TEXT,
-    amount_type TEXT,
+    amount_type TEXT NOT NULL CHECK (amount_type IN ('fixed', 'estimated', 'card_balance')),
     payee TEXT,
     memo TEXT,
     category TEXT,
     category_id INTEGER REFERENCES categories(id) ON DELETE SET NULL,
     transfer_account TEXT,
     frequency TEXT,
-    method TEXT,
+    method TEXT CHECK (method IN ('Payment', 'Deposit', 'Transfer')),
     entry_mode TEXT NOT NULL CHECK (entry_mode IN ('remind', 'auto_enter')),
     lead_days INTEGER,
     amount_numeric REAL GENERATED ALWAYS AS (CAST(amount AS REAL)) VIRTUAL,
@@ -244,9 +248,10 @@ CREATE TABLE scheduled_transaction_splits (
 ) STRICT;
 CREATE TABLE banking_account_balance_periods (
     account_id INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
-    balance_date TEXT,
-    next_balance_date TEXT,
+    balance_date TEXT CHECK (date(balance_date) IS balance_date),
+    next_balance_date TEXT CHECK (date(next_balance_date) IS next_balance_date),
     balance_cents INTEGER NOT NULL,
+    CHECK (next_balance_date > balance_date),
     UNIQUE(account_id, balance_date)
 ) STRICT;
 CREATE INDEX ix_transactions_date ON transactions(transaction_date);
@@ -368,6 +373,11 @@ LEFT JOIN categories AS parents
     ON parents.name = sentinels.parent_name;
 """
 
+# The values allowed by the accounts.account_type CHECK.
+ACCOUNT_TYPES = frozenset(
+    {"Banking", "Cash", "Credit Card", "Loan", "Asset", "House", "Vehicle", "Investing"}
+)
+
 CATEGORY_LINKED_TABLES = (
     "transactions",
     "transaction_splits",
@@ -380,7 +390,7 @@ BALANCE_PERIODS_SQL = """
 WITH banking_accounts AS (
     SELECT id AS account_id
     FROM accounts
-    WHERE account_type IN ('Bank', 'Banking', 'Cash')
+    WHERE account_type IN ('Banking', 'Cash')
 ),
 daily_changes AS (
     SELECT
@@ -477,6 +487,9 @@ def _account_id_with_metadata(
 ) -> int | None:
     if not name:
         return None
+    # Placeholder sections ("Transfer", "QDB:0xf7", ...) are not account types.
+    if section not in ACCOUNT_TYPES:
+        section = None
     connection.execute(
         "INSERT INTO accounts(name, account_type, qdb_handle) VALUES (?, ?, ?) "
         "ON CONFLICT(name) DO NOTHING",

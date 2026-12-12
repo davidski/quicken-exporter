@@ -84,9 +84,15 @@ def test_transactions_are_physically_ordered_by_date_desc(tmp_path):
     write_transactions(
         destination,
         [
-            QifTransaction(account="Checking", date=dt.date(2024, 1, 1), payee="Old"),
-            QifTransaction(account="Checking", date=dt.date(2024, 1, 3), payee="New"),
-            QifTransaction(account="Checking", date=dt.date(2024, 1, 2), payee="Middle"),
+            QifTransaction(
+                account="Checking", date=dt.date(2024, 1, 1), amount=Decimal(0), payee="Old"
+            ),
+            QifTransaction(
+                account="Checking", date=dt.date(2024, 1, 3), amount=Decimal(0), payee="New"
+            ),
+            QifTransaction(
+                account="Checking", date=dt.date(2024, 1, 2), amount=Decimal(0), payee="Middle"
+            ),
         ],
     )
 
@@ -108,6 +114,7 @@ def test_categories_are_physically_ordered_by_name(tmp_path):
             QifTransaction(
                 account="Checking",
                 date=dt.date(2024, 1, 1),
+                amount=Decimal(0),
                 category="middle",
                 splits=[QifSplit(category="alpha")],
             )
@@ -217,6 +224,7 @@ def test_categories_link_by_id_with_parent_hierarchy(tmp_path):
             QifTransaction(
                 account="Checking",
                 date=dt.date(2024, 1, 1),
+                amount=Decimal(0),
                 category="Food:Dining:Lunch",
                 splits=[QifSplit(category="Auto"), QifSplit(category="[Savings]")],
             )
@@ -397,7 +405,11 @@ def test_unexpected_cleared_value_is_rejected(tmp_path):
     with pytest.raises(sqlite3.IntegrityError, match=r"CHECK constraint failed: .*cleared"):
         write_transactions(
             destination,
-            [QifTransaction(account="Checking", date=dt.date(2024, 1, 1), cleared="?")],
+            [
+                QifTransaction(
+                    account="Checking", date=dt.date(2024, 1, 1), amount=Decimal(0), cleared="?"
+                )
+            ],
         )
 
 
@@ -409,10 +421,11 @@ def test_deleting_an_account_cascades_to_its_rows(tmp_path):
             QifTransaction(
                 account="Internal",
                 date=dt.date(2024, 1, 1),
+                amount=Decimal(0),
                 category="--Split--",
                 splits=[QifSplit(category="Food")],
             ),
-            QifTransaction(account="Checking", date=dt.date(2024, 1, 1)),
+            QifTransaction(account="Checking", date=dt.date(2024, 1, 1), amount=Decimal(0)),
         ],
     )
 
@@ -487,10 +500,14 @@ def test_fi_and_stored_amounts_have_numeric_and_cents_columns(tmp_path):
     write_transactions(destination, [])
 
     with sqlite3.connect(destination) as db:
-        db.execute("INSERT INTO fi_transactions(amount, qdb_internal_id) VALUES ('-42.10', 1)")
+        db.execute("INSERT INTO accounts(id, name) VALUES (1, 'Checking')")
         db.execute(
-            "INSERT INTO scheduled_transactions(qdb_qid, stored_amount, entry_mode) "
-            "VALUES (1, '0.29', 'remind')"
+            "INSERT INTO fi_transactions(account_id, transaction_date, amount, qdb_internal_id) "
+            "VALUES (1, '2024-01-01', '-42.10', 1)"
+        )
+        db.execute(
+            "INSERT INTO scheduled_transactions(qdb_qid, stored_amount, amount_type, entry_mode) "
+            "VALUES (1, '0.29', 'fixed', 'remind')"
         )
         assert db.execute(
             "SELECT amount_numeric, amount_cents FROM fi_transactions"
@@ -575,7 +592,10 @@ def test_finish_export_fails_on_a_dangling_foreign_key(tmp_path):
 
     with sqlite3.connect(destination) as db:
         finish_export(db)
-        db.execute("INSERT INTO transactions(account_id) VALUES (999)")
+        db.execute(
+            "INSERT INTO transactions(account_id, transaction_date, amount) "
+            "VALUES (999, '2024-01-01', '0.00')"
+        )
         with pytest.raises(ValueError, match="foreign key violations"):
             finish_export(db)
 
@@ -590,3 +610,33 @@ def test_duplicate_qdb_handle_fails_the_export(tmp_path, table):
         db.execute(f"INSERT INTO {table}(name, qdb_handle) VALUES ('Three', NULL)")
         with pytest.raises(sqlite3.IntegrityError, match=f"{table}.qdb_handle"):
             db.execute(f"INSERT INTO {table}(name, qdb_handle) VALUES ('Four', 7)")
+
+
+def test_placeholder_account_types_are_stored_as_null(tmp_path):
+    destination = tmp_path / "export.sqlite"
+    write_transactions(
+        destination,
+        [_register_row("Checking", 1, None, "-5", "[Savings]")],
+        accounts=[("Card", "Credit Card")],
+    )
+
+    with sqlite3.connect(destination) as db:
+        assert db.execute("SELECT name, account_type FROM accounts ORDER BY name").fetchall() == [
+            ("Card", "Credit Card"),
+            ("Checking", None),
+            ("Savings", None),
+        ]
+
+
+@pytest.mark.parametrize("value", ["2024-02-30", "20240101", "2024-1-01"])
+def test_malformed_date_fails_the_export(tmp_path, value):
+    destination = tmp_path / "export.sqlite"
+    write_transactions(destination, [])
+
+    with sqlite3.connect(destination) as db:
+        db.execute("INSERT INTO accounts(id, name) VALUES (1, 'Checking')")
+        with pytest.raises(sqlite3.IntegrityError, match="CHECK constraint failed"):
+            db.execute(
+                "INSERT INTO transactions(account_id, transaction_date, amount) VALUES (1, ?, '0')",
+                (value,),
+            )

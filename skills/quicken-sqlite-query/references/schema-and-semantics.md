@@ -155,7 +155,8 @@ register-backed balance when they represent the same ledger entries.
 
 ### Other non-investment accounts
 
-`banking_account_balance_periods` covers only `Bank`, `Banking`, and `Cash`.
+`banking_account_balance_periods` covers only `Banking` and `Cash` (and `Bank`
+before schema 50).
 For credit card, loan, asset, house, and vehicle accounts, sum `transactions`
 up to the date. Opening balances are ordinary rows, so they are included.
 Split parents carry the full amount, so do not add their split lines.

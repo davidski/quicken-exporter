@@ -244,7 +244,9 @@ def write_qdb_account_status_to_sqlite(
         for row in reader:
             handle = int(row["qdb_handle"])
             native_code = int(row["account_type"])
-            account_type = NATIVE_ACCOUNT_TYPE_NAMES.get(native_code, f"QDB:{native_code}")
+            account_type = NATIVE_ACCOUNT_TYPE_NAMES.get(native_code)
+            if account_type is None:
+                raise ValueError(f"unknown account type {native_code} for handle {handle}")
             account_subtype = int(row["account_subtype"])
             if not 0 <= account_subtype <= 255:
                 raise ValueError(f"invalid account subtype for handle {handle}")
@@ -2171,7 +2173,7 @@ def write_qdb_register_balance_periods_to_sqlite(
     with sqlite3.connect(destination) as connection:
         account_rows = connection.execute(
             "SELECT id, qdb_handle FROM accounts "
-            "WHERE account_type IN ('Bank', 'Banking', 'Cash') "
+            "WHERE account_type IN ('Banking', 'Cash') "
             "AND qdb_handle IS NOT NULL"
         ).fetchall()
         account_ids_by_handle = {
@@ -2419,7 +2421,9 @@ def write_qdb_scheduled_transactions_to_sqlite(source: str | Path, destination: 
             qid = int(row["qid"])
             category, transfer = target(int(row["category"]), int(row["transfer_account"]))
             remaining = int(row["remaining_payments"])
-            amount_type = int(row["amount_type"])
+            amount_type = SCHEDULED_AMOUNT_TYPES.get(int(row["amount_type"]))
+            if amount_type is None:
+                raise ValueError(f"unknown amount type {row['amount_type']} for schedule {qid}")
             entry_mode = SCHEDULED_ENTRY_MODES.get(int(row["remind_type"]))
             if entry_mode is None:
                 raise ValueError(f"unknown remind type {row['remind_type']} for schedule {qid}")
@@ -2437,7 +2441,7 @@ def write_qdb_scheduled_transactions_to_sqlite(source: str | Path, destination: 
                     None if remaining == SCHEDULED_UNLIMITED_PAYMENTS else remaining,
                     cents(row["amount_cents"]),
                     cents(row["stored_amount_cents"]),
-                    SCHEDULED_AMOUNT_TYPES.get(amount_type, str(amount_type)),
+                    amount_type,
                     row["payee"] or None,
                     row["memo"] or None,
                     category,
