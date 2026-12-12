@@ -157,6 +157,8 @@ def write_qdb_budgets_to_sqlite(
             category_qid, flags = struct.unpack_from("<II", item)
             budget_amounts = struct.unpack_from("<12q", item, 32)
             secondary_amounts = struct.unpack_from("<12q", item, 128)
+            # +0xE0 names the table the handle belongs to; +0xE1 is the budget group.
+            target_kind, group_id = struct.unpack_from("<BI", item, 0xE0)
             amount_rows.extend(
                 (
                     year.budget_qid,
@@ -169,6 +171,8 @@ def write_qdb_budgets_to_sqlite(
                     item_index,
                     category_qid,
                     flags,
+                    target_kind,
+                    group_id,
                     _dollars(budget_amount),
                     _dollars(secondary_amount),
                 )
@@ -185,8 +189,9 @@ def write_qdb_budgets_to_sqlite(
         connection.executemany(
             "INSERT INTO budgets("
             "budget_qid, budget_name, budget_date, fiscal_year, year, month, item_count, "
-            "item_index, category_qdb_handle, flags, budget_amount, secondary_amount) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "item_index, category_qdb_handle, flags, target_kind, group_id, "
+            "budget_amount, secondary_amount) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             amount_rows,
         )
         connection.executemany(

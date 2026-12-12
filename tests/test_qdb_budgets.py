@@ -13,6 +13,7 @@ from qdf_tools.qdb_budgets import (
     write_qdb_budgets_to_sqlite,
 )
 from qdf_tools.qdb_financial import write_qdb_category_catalog_to_sqlite
+from qdf_tools.qdb_paychecks import write_qdb_paychecks_to_sqlite
 from qdf_tools.sqlite_export import write_transactions
 
 
@@ -141,9 +142,12 @@ def test_write_qdb_budgets_materializes_all_budgets_and_preserves_category_join(
             "month",
             "item_index",
             "category_qdb_handle",
+            "target_kind",
+            "group_id",
             "category_id",
             "category_name",
             "is_parent_remainder",
+            "paycheck_name",
             "budget_amount",
             "secondary_amount",
             "budget_amount_numeric",
@@ -182,8 +186,9 @@ def test_budget_only_nested_category_gets_parent_and_resolves_in_budget_analytic
     with sqlite3.connect(destination) as connection:
         connection.execute(
             "INSERT INTO budgets(budget_qid, budget_name, budget_date, fiscal_year, year, month, "
-            "item_count, item_index, category_qdb_handle, flags, budget_amount, secondary_amount) "
-            "VALUES (1, 'Plan', '2026-01-01', 2026, 2026, 1, 1, 0, 11, 0, '100', '0')"
+            "item_count, item_index, category_qdb_handle, flags, target_kind, group_id, "
+            "budget_amount, secondary_amount) "
+            "VALUES (1, 'Plan', '2026-01-01', 2026, 2026, 1, 1, 0, 11, 0, 0, 0, '100', '0')"
         )
         assert connection.execute(
             "SELECT name, depth, parent_id IS NOT NULL FROM categories ORDER BY depth"
@@ -214,8 +219,9 @@ def test_group_sentinel_budget_lines_resolve_to_parent_category(tmp_path):
     with sqlite3.connect(destination) as connection:
         connection.executemany(
             "INSERT INTO budgets(budget_qid, budget_name, budget_date, fiscal_year, year, month, "
-            "item_count, item_index, category_qdb_handle, flags, budget_amount, secondary_amount) "
-            "VALUES (1, 'Plan', '2026-01-01', 2026, 2026, 1, 4, ?, ?, 0, ?, '0')",
+            "item_count, item_index, category_qdb_handle, flags, target_kind, group_id, "
+            "budget_amount, secondary_amount) "
+            "VALUES (1, 'Plan', '2026-01-01', 2026, 2026, 1, 4, ?, ?, 0, 0, 0, ?, '0')",
             [(0, 33, "250.00"), (1, 32, "40.00"), (2, 36, "10.00"), (3, 35, "75.00")],
         )
         category_ids = dict(connection.execute("SELECT name, id FROM categories"))
@@ -253,14 +259,15 @@ def test_budget_analytics_category_status_keeps_every_budget_row(tmp_path):
     with sqlite3.connect(destination) as connection:
         connection.executemany(
             "INSERT INTO budgets(budget_qid, budget_name, budget_date, fiscal_year, year, month, "
-            "item_count, item_index, category_qdb_handle, flags, budget_amount, secondary_amount) "
-            "VALUES (1, 'Plan', '2026-01-01', 2026, 2026, 1, 5, ?, ?, 0, ?, '0')",
+            "item_count, item_index, category_qdb_handle, flags, target_kind, group_id, "
+            "budget_amount, secondary_amount) "
+            "VALUES (1, 'Plan', '2026-01-01', 2026, 2026, 1, 5, ?, ?, 0, ?, 0, ?, '0')",
             [
-                (0, 22, "40.00"),
-                (1, 23, "250.00"),
-                (2, 24, "10.00"),
-                (3, 99, "42.50"),
-                (4, 21, "5.00"),
+                (0, 22, 0, "40.00"),
+                (1, 23, 0, "250.00"),
+                (2, 24, 1, "10.00"),
+                (3, 99, 0, "42.50"),
+                (4, 21, 0, "5.00"),
             ],
         )
         category_ids = dict(connection.execute("SELECT name, id FROM categories"))
@@ -273,6 +280,67 @@ def test_budget_analytics_category_status_keeps_every_budget_row(tmp_path):
             (2, 24, "account", None, None, "10.00"),
             (3, 99, "unresolved", None, None, "42.50"),
             (4, 21, "category", "Food", category_ids["Food"], "5.00"),
+        ]
+
+
+def test_budget_target_kind_picks_the_one_table_a_handle_resolves_in(tmp_path):
+    # Synthetic 0x14b year with offsets written out: item +0x00 handle, +0x04
+    # flags (0x0001 = group row), +0xE0 u8 target kind, +0xE1 u32 group ID.
+    # Paycheck "Payroll" and account "Checking" both use handle 1.
+    items = [
+        # (handle, flags, kind, group)
+        (1, 0x1002, 0x01, 0),  # transfer in -> account
+        (1, 0x0000, 0x02, 0),  # transfer out -> account
+        (1, 0x1000, 0x10, 9),  # paycheck
+        (7, 0x1201, 0x00, 7),  # group row; handle 7 is also a category
+        (7, 0x0000, 0x00, 1),  # category
+        (2, 0x0000, 0x10, 9),  # 2 is only the paycheck's record QID -> unresolved
+        (1, 0x0000, 0x12, 10),  # savings goal -> account
+        (1, 0x0000, 0x05, 0),  # unknown kind -> unresolved
+    ]
+    header = bytearray(256)
+    struct.pack_into("<I", header, 0x00, 40)
+    header[0x04:0x09] = b"PLAN\0"
+    (tmp_path / "qdb-type-144.bin").write_bytes(_variable_extract(256, [(1, header)]))
+    year = bytearray(256 + 256 * len(items))
+    struct.pack_into("<IIIH", year, 0x00, 501, 40, 0x007E0101, len(items))
+    for index, (handle, flags, kind, group) in enumerate(items):
+        item = 256 + 256 * index
+        struct.pack_into("<II", year, item + 0x00, handle, flags)
+        struct.pack_into("<q", year, item + 0x20, (index + 1) * 100)
+        year[item + 0xE0] = kind
+        struct.pack_into("<I", year, item + 0xE1, group)
+    (tmp_path / "qdb-type-14b-full.bin").write_bytes(_variable_extract(512, [(1, year)]))
+    # One 0x61-byte paycheck record: record QID +0x00 (not what budgets use),
+    # name +0x04, paycheck ID +0x53 (what budgets use), line count +0x5B = 0.
+    paycheck = bytearray(0x61)
+    struct.pack_into("<I", paycheck, 0x00, 2)
+    paycheck[0x04:0x0C] = b"Payroll\0"
+    struct.pack_into("<I", paycheck, 0x53, 1)
+    (tmp_path / "qdb-type-0c6.bin").write_bytes(struct.pack("<II", 0x61, 1) + paycheck)
+
+    destination = tmp_path / "kinds.sqlite"
+    write_transactions(destination, [], accounts=[("Checking", "Bank")])
+    with sqlite3.connect(destination) as connection:
+        connection.execute("UPDATE accounts SET qdb_handle = 1 WHERE name = 'Checking'")
+        connection.execute("INSERT INTO categories(name, qdb_handle) VALUES ('Food', 7)")
+    write_qdb_budgets_to_sqlite(tmp_path, destination)
+    write_qdb_paychecks_to_sqlite(tmp_path, destination)
+
+    with sqlite3.connect(destination) as connection:
+        assert connection.execute(
+            "SELECT item_index, category_qdb_handle, target_kind, group_id, category_status, "
+            "category_name, paycheck_name, budget_amount FROM budget_analytics "
+            "WHERE month = 1 ORDER BY item_index"
+        ).fetchall() == [
+            (0, 1, 0x01, 0, "account", None, None, "1.00"),
+            (1, 1, 0x02, 0, "account", None, None, "2.00"),
+            (2, 1, 0x10, 9, "paycheck", None, "Payroll", "3.00"),
+            (3, 7, 0x00, 7, "budget_group", None, None, "4.00"),
+            (4, 7, 0x00, 1, "category", "Food", None, "5.00"),
+            (5, 2, 0x10, 9, "unresolved", None, None, "6.00"),
+            (6, 1, 0x12, 10, "account", None, None, "7.00"),
+            (7, 1, 0x05, 0, "unresolved", None, None, "8.00"),
         ]
 
 

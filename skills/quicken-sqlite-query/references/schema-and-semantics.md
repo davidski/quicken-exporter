@@ -97,7 +97,7 @@ timestamp as a substitute.
 `source_as_of` (schema 41+) is the source QDF's modification time: use it to say
 how fresh the data is, and report it as unavailable when absent.
 
-`schema_version` identifies the export (50; before 46, an export with saved
+`schema_version` identifies the export (53; before 46, an export with saved
 reports was one higher than one without). Schema 43+
 tables are `STRICT`; a `malformed database schema` error means the reader's
 SQLite is older than 3.37. From schema 46 the saved-report tables always exist
@@ -402,14 +402,49 @@ GROUP BY category_qdb_handle;
 This sums a calendar year. For the budget year Quicken shows (for example
 "2027 (FY)"), filter on `fiscal_year` instead of `year`.
 
+### Paycheck definitions
+
+`paychecks` contains native definitions keyed by `qdb_handle`, the paycheck ID
+that budget rows reference (`record_qid` is the record's own QDB ID, a different
+number; don't join on it). `gross_amount`
+is computed from line type 1 amounts, falling back to Quicken's stored gross
+when the definition has no lines. `paycheck_items` preserves every ordered
+line, its raw target handle, `line_type`, flags, and signed amount. Resolve
+`category_id` or `account_id` to the target name (`target_kind` is `category`
+or `account`). `target_kind = 'unresolved'` retains a target not present in
+either catalog. The meanings of line types other than 1, 2, and 6 remain
+unknown; 2 and 6 are recognized by Quicken's 401(k) account updater. The
+layout was decoded from one Quicken build; treat values from other builds with
+care.
+
+Budget rows that target a paycheck have `budgets.target_kind = 16` (`0x10`),
+`budget_analytics.category_status = 'paycheck'` and `paycheck_name` set. A
+paycheck handle can equal an account or category handle; `target_kind` decides
+which one a row means, so never join `budgets` to `paychecks`, `accounts` or
+`categories` on the handle alone.
+
+```sql
+SELECT p.qdb_handle, p.name, p.gross_amount,
+       i.line_number, i.target_kind, i.category_id, i.account_id,
+       i.line_type, i.amount
+FROM paychecks AS p
+LEFT JOIN paycheck_items AS i ON i.paycheck_qdb_handle = p.qdb_handle
+ORDER BY p.name, p.qdb_handle, i.line_number;
+```
+
 Alternatively, read only the rollup rows for top-level parents. Cross-check
 one parent: rollup = own amount + sum of children. `category_qdb_handle` (`category_qid` before schema 50) can also be
-an account `qdb_handle` (a budgeted transfer). Use `budget_analytics.category_status`
-to classify each line instead of guessing: `category`, `group` (a `:ZZZZZ`
-sentinel, `category_name` is its parent), `account` (`category_name` is NULL),
-or `unresolved` (`category_name` is NULL). `unresolved` rows keep their
-`budget_amount`; they are not proof of a deleted category, since some are
-non-category targets such as paycheck objects. Include or exclude them
+an account, paycheck, or budget-group handle; `budgets.target_kind` (schema 53+)
+says which. Use `budget_analytics.category_status` to classify each line
+instead of guessing: `category`, `group` (a `:ZZZZZ` sentinel, `category_name`
+is its parent), `account` (a transfer, loan, or savings-goal account),
+`paycheck` (`paycheck_name` is set), `budget_group` (a group row, flag
+`0x0001`; its handle is a group ID, not a target), or `unresolved` (the handle
+is missing from the table its kind names, or the kind is unknown).
+`category_name` is NULL for every status except `category` and `group`. What a
+group row's amounts mean is not decoded; leave `budget_group` rows out of
+per-target sums unless you have checked them.
+`unresolved` rows keep their `budget_amount`; include or exclude them
 explicitly and say which you did.
 
 ## Saved reports

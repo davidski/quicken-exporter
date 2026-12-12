@@ -338,6 +338,7 @@ def test_write_qdb_account_status_rejects_old_header(tmp_path):
 def test_export_qdb_financial_always_excludes_internal_accounts(tmp_path):
     source = tmp_path / "extract"
     source.mkdir()
+    (source / "qdb-type-0c6.bin").write_bytes(struct.pack("<II", 0x61, 0))  # no paychecks
     (source / "qdb-type-13c.bin").write_bytes(struct.pack("<II", 961, 0))
     write_catalog(
         source,
@@ -363,6 +364,7 @@ def test_export_qdb_financial_always_excludes_internal_accounts(tmp_path):
 def test_export_metadata_investment_counts_exclude_internal_account_rows(tmp_path):
     source = tmp_path / "extract"
     source.mkdir()
+    (source / "qdb-type-0c6.bin").write_bytes(struct.pack("<II", 0x61, 0))  # no paychecks
     (source / "qdb-type-13c.bin").write_bytes(struct.pack("<II", 961, 0))
     (source / "qdb-type-134.bin").write_bytes(struct.pack("<II", 211, 0))
     (source / "qdb-account-map-134.bin").write_bytes(struct.pack("<4sIII", b"QATM", 1, 211, 0))
@@ -1047,7 +1049,8 @@ def test_write_qdb_scheduled_transactions_to_sqlite(tmp_path):
     (tmp_path / "qdb-scheduled-transactions.tsv").write_text(
         header + "\n"
         "3\t901\t0\t7106\t2026-09-10\t\t999\t-11000\t-11000\t0\tExample ISP\tMemo\tMonthly\tPayment\t5\t1\n"
-        "2\t8\t902\t0\t2026-10-02\t2029-10-02\t37\t-12345\t-12345\t1\tBank\t\tMonthly\tPayment\t7\t0\n",
+        "2\t8\t902\t0\t2026-10-02\t2029-10-02\t37\t-12345\t-12345\t1\tBank\t\tMonthly\tPayment\t7\t0\n"
+        "4\t8\t0\t7106\t2026-11-10\t\t999\t125000\t125000\t0\tExample Paycheck\t\tMonthly\tPaycheck Deposit\t3\t0\n",
         encoding="utf-8",
     )
     (tmp_path / "qdb-scheduled-transaction-splits.tsv").write_text(
@@ -1055,11 +1058,11 @@ def test_write_qdb_scheduled_transactions_to_sqlite(tmp_path):
         encoding="utf-8",
     )
 
-    assert write_qdb_scheduled_transactions_to_sqlite(tmp_path, destination) == 2
+    assert write_qdb_scheduled_transactions_to_sqlite(tmp_path, destination) == 3
     with sqlite3.connect(destination) as connection:
         rows = connection.execute(
             "SELECT s.qdb_qid, a.name, s.next_date, s.end_date, s.remaining_payments, s.amount, "
-            "s.amount_type, s.category, s.transfer_account, s.entry_mode, s.lead_days "
+            "s.amount_type, s.category, s.transfer_account, s.entry_mode, s.lead_days, s.method "
             "FROM scheduled_transactions s "
             "JOIN accounts a ON a.id = s.account_id ORDER BY s.qdb_qid"
         ).fetchall()
@@ -1079,6 +1082,7 @@ def test_write_qdb_scheduled_transactions_to_sqlite(tmp_path):
             "Loan",
             "remind",
             7,
+            "Payment",
         ),
         (
             3,
@@ -1092,6 +1096,21 @@ def test_write_qdb_scheduled_transactions_to_sqlite(tmp_path):
             None,
             "auto_enter",
             5,
+            "Payment",
+        ),
+        (
+            4,
+            "Checking",
+            "2026-11-10",
+            None,
+            None,
+            "1250.00",
+            "fixed",
+            "Utilities:Internet",
+            None,
+            "remind",
+            3,
+            "Paycheck Deposit",
         ),
     ]
     assert splits == [(0, None, "Loan", "-123.41"), (1, "Interest", None, "-0.04")]
@@ -1104,7 +1123,7 @@ def test_write_qdb_scheduled_transactions_to_sqlite(tmp_path):
             "SELECT sp.line_number, c.name FROM scheduled_transaction_splits sp "
             "LEFT JOIN categories c ON c.id = sp.category_id ORDER BY sp.line_number"
         ).fetchall()
-    assert linked == [(2, None), (3, "Utilities:Internet")]
+    assert linked == [(2, None), (3, "Utilities:Internet"), (4, "Utilities:Internet")]
     assert linked_splits == [(0, None), (1, "Interest")]
 
 
@@ -1112,6 +1131,7 @@ def test_write_qdb_scheduled_transactions_to_sqlite(tmp_path):
 def test_export_records_source_as_of(tmp_path, monkeypatch, explicit):
     source = tmp_path / "extract"
     source.mkdir()
+    (source / "qdb-type-0c6.bin").write_bytes(struct.pack("<II", 0x61, 0))  # no paychecks
     (source / "qdb-type-13c.bin").write_bytes(struct.pack("<II", 961, 0))
     write_catalog(source)
     (source / "qdb-account-map-134.bin").write_bytes(struct.pack("<4sIII", b"QATM", 1, 211, 0))
@@ -1168,6 +1188,7 @@ def test_investment_value_is_the_sum_of_rounded_positions(tmp_path):
 def test_investment_leg_links_to_split_parent_named_only_by_sidecar(tmp_path, monkeypatch):
     source = tmp_path / "extract"
     source.mkdir()
+    (source / "qdb-type-0c6.bin").write_bytes(struct.pack("<II", 0x61, 0))  # no paychecks
     (source / "qdb-type-13c.bin").write_bytes(struct.pack("<II", 961, 0))
     write_catalog(source)
     (source / "qdb-account-map-134.bin").write_bytes(struct.pack("<4sIII", b"QATM", 1, 211, 0))
@@ -1287,6 +1308,7 @@ def test_unknown_native_account_type_fails_only_for_an_exported_account(tmp_path
 def test_undated_download_in_an_internal_account_does_not_fail_the_export(tmp_path):
     source = tmp_path / "extract"
     source.mkdir()
+    (source / "qdb-type-0c6.bin").write_bytes(struct.pack("<II", 0x61, 0))  # no paychecks
     record = bytearray(961)
     struct.pack_into("<I", record, 0, 1)  # internal id 1, no valid date word
     struct.pack_into("<q", record, 0x61, 1250)

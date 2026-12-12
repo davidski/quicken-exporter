@@ -111,6 +111,8 @@ internal static class ExtractQdbFinancial
                 ExtractType(db, num, spec, get, 0x13c, args[1], true);
                 ExtractType(db, num, spec, get, 0x134, args[1], true);
                 ExtractAccountStatus(db, access, args[1]);
+                // Paycheck definitions use QDB type 0xc6, separate from transactions.
+                ExtractType(db, num, spec, get, 0x0c6, args[1]);
                 // Transaction-family companion records.  These are kept in the
                 // same decoded directory so the category/split investigation can
                 // correlate them with the canonical 0x13c rows.
@@ -118,7 +120,7 @@ internal static class ExtractQdbFinancial
                     0x04f, 0x054, 0x055, 0x056, 0x05a, 0x05b, 0x05d, 0x069,
                     0x079, 0x07f, 0x09d, 0x0a0, 0x0a2, 0x0a3, 0x0a4,
                     0x0a5, 0x0a6, 0x0a7, 0x0a8, 0x0a9, 0x0aa, 0x0ab, 0x0ac,
-                    0x0ae, 0x0c2, 0x0c6, 0x0cc, 0x0cd, 0x0e5, 0x0e7, 0x0e9,
+                    0x0ae, 0x0c2, 0x0cc, 0x0cd, 0x0e5, 0x0e7, 0x0e9,
                     0x0eb, 0x0ee, 0x0ef, 0x0f0, 0x0f1, 0x0f2, 0x0f3, 0x0f4,
                     0x0f5,
                     0xb1, 0xb2, 0xb3, 0xb4, 0xb5, 0xb6, 0xb7, 0xb8, 0xb9,

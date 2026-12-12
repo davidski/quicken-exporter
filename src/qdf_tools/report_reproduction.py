@@ -946,19 +946,30 @@ def _render_balance_report(
     )
 
 
-def _budget_entity(connection: sqlite3.Connection, entity_qid: int) -> tuple[str, str]:
-    """Resolve a budget item to its persisted category/account label."""
-    category = connection.execute(
-        "SELECT name FROM categories WHERE qdb_handle = ?", (entity_qid,)
-    ).fetchone()
-    if category is not None:
-        return "category", category[0]
-    account = connection.execute(
-        "SELECT name FROM accounts WHERE qdb_handle = ?", (entity_qid,)
-    ).fetchone()
-    if account is not None:
-        return "account", account[0]
-    return "unknown", f"#{entity_qid}"
+# Budget item target kind (+0xE0) -> the one table its handle belongs to.
+_BUDGET_TARGETS = {
+    0x00: ("category", "categories"),
+    0x01: ("account", "accounts"),
+    0x02: ("account", "accounts"),
+    0x10: ("paycheck", "paychecks"),
+    0x11: ("account", "accounts"),
+    0x12: ("account", "accounts"),
+}
+
+
+def _budget_entity(
+    connection: sqlite3.Connection, entity_qid: int, target_kind: int, flags: int
+) -> tuple[str, str]:
+    """Resolve a budget item in the table its target kind names."""
+    if flags & 0x0001:
+        return "budget_group", f"#{entity_qid}"
+    kind, table = _BUDGET_TARGETS.get(target_kind, ("unknown", None))
+    row = None
+    if table is not None:
+        row = connection.execute(
+            f"SELECT name FROM {table} WHERE qdb_handle = ?", (entity_qid,)
+        ).fetchone()
+    return (kind, row[0]) if row else ("unknown", f"#{entity_qid}")
 
 
 def _render_budget(connection: sqlite3.Connection, component: QdbReportDefinition) -> ReportTable:
@@ -966,7 +977,8 @@ def _render_budget(connection: sqlite3.Connection, component: QdbReportDefinitio
     start, end = _type4_date_bounds(connection, component)
     query = """
         SELECT b.budget_qid, b.year, b.month, b.budget_name, b.item_index,
-               b.category_qdb_handle, b.flags, b.budget_amount, b.secondary_amount
+               b.category_qdb_handle, b.flags, b.target_kind, b.budget_amount,
+               b.secondary_amount
         FROM budgets AS b
         WHERE date(b.year || '-' || printf('%02d', b.month) || '-01')
               BETWEEN date(?) AND date(?)
@@ -985,10 +997,11 @@ def _render_budget(connection: sqlite3.Connection, component: QdbReportDefinitio
         item_index,
         entity_qid,
         flags,
+        target_kind,
         budget_amount,
         secondary_amount,
     ) in connection.execute(query, parameters):
-        entity_kind, entity_name = _budget_entity(connection, entity_qid)
+        entity_kind, entity_name = _budget_entity(connection, entity_qid, target_kind, flags)
         rows.append(
             (
                 f"{year:04d}-{month:02d}",
