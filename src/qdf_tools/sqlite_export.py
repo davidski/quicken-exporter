@@ -43,6 +43,31 @@ CREATE TABLE category_group_sentinels (
     name TEXT NOT NULL,
     parent_name TEXT NOT NULL
 ) STRICT;
+CREATE TABLE paychecks (
+    qdb_handle INTEGER PRIMARY KEY,
+    name TEXT NOT NULL,
+    gross_amount TEXT NOT NULL,
+    gross_amount_numeric REAL GENERATED ALWAYS AS (CAST(gross_amount AS REAL)) VIRTUAL,
+    gross_amount_cents INTEGER GENERATED ALWAYS AS (
+        CAST(ROUND(CAST(gross_amount AS REAL) * 100) AS INTEGER)
+    ) VIRTUAL
+) STRICT;
+CREATE TABLE paycheck_items (
+    paycheck_qdb_handle INTEGER NOT NULL REFERENCES paychecks(qdb_handle) ON DELETE CASCADE,
+    line_number INTEGER NOT NULL,
+    target_qdb_handle INTEGER NOT NULL,
+    line_type INTEGER NOT NULL,
+    flags INTEGER NOT NULL,
+    amount TEXT NOT NULL,
+    target_kind TEXT NOT NULL CHECK (
+        target_kind IN ('category', 'account', 'ambiguous', 'unresolved')
+    ),
+    category_id INTEGER REFERENCES categories(id) ON DELETE SET NULL,
+    account_id INTEGER REFERENCES accounts(id) ON DELETE SET NULL,
+    amount_numeric REAL GENERATED ALWAYS AS (CAST(amount AS REAL)) VIRTUAL,
+    amount_cents INTEGER GENERATED ALWAYS AS (CAST(ROUND(CAST(amount AS REAL) * 100) AS INTEGER)) VIRTUAL,
+    PRIMARY KEY (paycheck_qdb_handle, line_number)
+) STRICT, WITHOUT ROWID;
 CREATE TABLE tags (
     id INTEGER PRIMARY KEY,
     name TEXT NOT NULL UNIQUE,
@@ -360,6 +385,7 @@ SELECT
     COALESCE(sentinels.parent_name, categories.name) AS category_name,
     CASE WHEN sentinels.qdb_handle IS NULL THEN 0 ELSE 1 END
         AS is_parent_remainder,
+    paychecks.name AS paycheck_name,
     budgets.budget_amount,
     budgets.secondary_amount,
     budgets.budget_amount_numeric,
@@ -372,10 +398,15 @@ SELECT
         AS has_manual_rollover_amount,
     -- Every budget row is kept; this says how its category_qdb_handle resolved.
     CASE
+        WHEN paychecks.qdb_handle IS NOT NULL AND (
+            sentinels.qdb_handle IS NOT NULL OR categories.id IS NOT NULL OR
+            EXISTS (SELECT 1 FROM accounts WHERE accounts.qdb_handle = budgets.category_qdb_handle)
+        ) THEN 'ambiguous'
         WHEN sentinels.qdb_handle IS NOT NULL THEN 'group'
         WHEN categories.id IS NOT NULL THEN 'category'
         WHEN EXISTS (SELECT 1 FROM accounts WHERE accounts.qdb_handle = budgets.category_qdb_handle)
             THEN 'account'
+        WHEN paychecks.qdb_handle IS NOT NULL THEN 'paycheck'
         ELSE 'unresolved'
     END AS category_status
 FROM budgets
@@ -383,6 +414,8 @@ LEFT JOIN categories
     ON categories.qdb_handle = budgets.category_qdb_handle
 LEFT JOIN category_group_sentinels AS sentinels
     ON sentinels.qdb_handle = budgets.category_qdb_handle
+LEFT JOIN paychecks
+    ON paychecks.qdb_handle = budgets.category_qdb_handle
 LEFT JOIN categories AS parents
     ON parents.name = sentinels.parent_name;
 """
@@ -580,7 +613,7 @@ def write_transactions(
         connection.executemany(
             "INSERT INTO metadata(key, value) VALUES (?, ?)",
             [
-                ("schema_version", "50"),
+                ("schema_version", "51"),
                 ("export_date", dt.date.today().isoformat()),
             ]
             + ([("source_name", source_name)] if source_name else [])
