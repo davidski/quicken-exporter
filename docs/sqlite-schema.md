@@ -40,7 +40,10 @@ of the investment interval views to `*_numeric` (`cash_balance_value`,
 `investment_value_amount`, `total_value_amount`, `share_balance`,
 `price_value`, `market_value_amount` before); removed the `extract_date`
 metadata key (use `export_date`); added `security_id`, `tag_id` and
-`transfer_account_id` beside the name columns; made `accounts.qdb_handle` and `categories.qdb_handle` unique; made `transactions` and `fi_transactions`
+`transfer_account_id` beside the name columns; added `shares_numeric` on
+`investment_transactions` and `investment_position_balance_periods` and
+`transactions.quantity_numeric`, and passed `*_cents` through the interval
+views and `budget_analytics`; made `accounts.qdb_handle` and `categories.qdb_handle` unique; made `transactions` and `fi_transactions`
 `transaction_date` and `amount` and `fi_transactions.account_id` `NOT NULL`;
 added `CHECK`s on dates, booleans, `account_type`, `amount_type`, `method`,
 `semantic_kind` and period order; removed `security_prices.id` and made `security_prices`,
@@ -61,7 +64,7 @@ cannot open a database with `STRICT` tables and report a malformed schema.
   money always has two decimal places (`-42.10`, `0.00`); shares and prices
   always have eight (`12.50000000`). Derived values (market and investment
   values) are rounded half-even to that scale. `NaN` and infinite values fail
-  the export. Most such columns have a
+  the export. Every such column has a
   `*_numeric` `REAL` generated column (`CAST(x AS REAL)`) for comparing and
   sorting.
 - **Exact money arithmetic uses `*_cents`**, `INTEGER` generated columns
@@ -75,7 +78,9 @@ cannot open a database with `STRICT` tables and report a malformed schema.
   `cash_balance_cents`, `investment_value_cents` and `total_value_cents` on
   `investment_account_balance_periods`; and
   `investment_position_balance_periods.market_value_cents`.
-  `banking_account_balance_periods.balance_cents` is a stored integer.
+  `banking_account_balance_periods.balance_cents` is a stored integer. The
+  balance-interval views and `budget_analytics` pass the `*_cents` columns
+  through.
 - **`WITHOUT ROWID` tables** (`budgets`, `security_prices` and the investment
   balance-period tables) have no `rowid`; use their primary key.
 - **Dates are `TEXT`**, ISO `YYYY-MM-DD`. A `CHECK` rejects any other form or
@@ -384,9 +389,9 @@ settings.
 | View | What it adds |
 |---|---|
 | `banking_account_balance_intervals` | Banking balance periods with `account_name`, `account_type`, and `balance` in dollars. |
-| `investment_account_balance_intervals` | Investment account periods with account name/type and `cash_balance_numeric`, `investment_value_numeric` and `total_value_numeric` (REAL). |
-| `investment_position_balance_intervals` | Position periods with account and security name/symbol and `shares_numeric`, `price_numeric` and `market_value_numeric` (REAL). |
-| `budget_analytics` | Budgets joined to category, with `fiscal_year`, `year` and `month` as in `budgets`. `category_name` and `category_id` (→ `categories.id`; join `categories` for the parent's `qdb_handle`) come from `categories`, or from the parent for a `:ZZZZZ` sentinel. `is_parent_remainder` is 1 for a sentinel line, else 0. `category_status` says how `category_qdb_handle` resolved: `category` (a `categories` row), `group` (a `:ZZZZZ` sentinel, attributed to its parent; `category_id` is NULL if the parent has no `categories` row), `account` (an `accounts.qdb_handle`, a budgeted transfer; NULL `category_name`/`category_id`), or `unresolved` (none of these; NULL `category_name`/`category_id`). Every `budgets` row is kept, including unresolved ones with their amounts. Unresolved does not mean a deleted category: some are non-category targets, such as paycheck objects the exporter does not decode yet, so include or exclude them explicitly. Also `rollover_enabled` and `has_manual_rollover_amount` flags. |
+| `investment_account_balance_intervals` | Investment account periods with account name/type and `cash_balance_numeric`, `investment_value_numeric` and `total_value_numeric` (REAL), and their `*_cents`. |
+| `investment_position_balance_intervals` | Position periods with account and security name/symbol and `shares_numeric`, `price_numeric` and `market_value_numeric` (REAL), and `market_value_cents`. |
+| `budget_analytics` | Budgets joined to category, with `fiscal_year`, `year` and `month` as in `budgets`. `category_name` and `category_id` (→ `categories.id`; join `categories` for the parent's `qdb_handle`) come from `categories`, or from the parent for a `:ZZZZZ` sentinel. `is_parent_remainder` is 1 for a sentinel line, else 0. `category_status` says how `category_qdb_handle` resolved: `category` (a `categories` row), `group` (a `:ZZZZZ` sentinel, attributed to its parent; `category_id` is NULL if the parent has no `categories` row), `account` (an `accounts.qdb_handle`, a budgeted transfer; NULL `category_name`/`category_id`), or `unresolved` (none of these; NULL `category_name`/`category_id`). Every `budgets` row is kept, including unresolved ones with their amounts. Unresolved does not mean a deleted category: some are non-category targets, such as paycheck objects the exporter does not decode yet, so include or exclude them explicitly. Also `budget_amount_cents`, `secondary_amount_cents`, and the `rollover_enabled` and `has_manual_rollover_amount` flags. |
 | `report_readable` | Reports flattened with their components. |
 | `unpaired_transfers` | Transfer rows with no linked other leg (opening balances excluded), plus `account_name`. May hold a residue of historical or zero-amount rows, so compare against a prior extract rather than expecting zero; new rows point to a decoding gap or a missing leg. |
 

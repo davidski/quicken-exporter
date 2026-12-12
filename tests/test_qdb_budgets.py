@@ -148,6 +148,8 @@ def test_write_qdb_budgets_materializes_all_budgets_and_preserves_category_join(
             "secondary_amount",
             "budget_amount_numeric",
             "secondary_amount_numeric",
+            "budget_amount_cents",
+            "secondary_amount_cents",
             "rollover_enabled",
             "has_manual_rollover_amount",
             "category_status",

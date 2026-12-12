@@ -95,6 +95,7 @@ CREATE TABLE investment_transactions (
     security_id INTEGER REFERENCES securities(id) ON DELETE SET NULL,
     shares TEXT NOT NULL,
     price TEXT NOT NULL,
+    shares_numeric REAL GENERATED ALWAYS AS (CAST(shares AS REAL)) VIRTUAL,
     price_numeric REAL GENERATED ALWAYS AS (CAST(price AS REAL)) VIRTUAL,
     investment_amount TEXT NOT NULL,
     investment_amount_numeric REAL GENERATED ALWAYS AS (CAST(investment_amount AS REAL)) VIRTUAL,
@@ -143,6 +144,7 @@ CREATE TABLE investment_position_balance_periods (
     shares TEXT NOT NULL,
     price TEXT,
     market_value TEXT NOT NULL,
+    shares_numeric REAL GENERATED ALWAYS AS (CAST(shares AS REAL)) VIRTUAL,
     price_numeric REAL GENERATED ALWAYS AS (CAST(price AS REAL)) VIRTUAL,
     market_value_numeric REAL GENERATED ALWAYS AS (CAST(market_value AS REAL)) VIRTUAL,
     market_value_cents INTEGER GENERATED ALWAYS AS (CAST(ROUND(CAST(market_value AS REAL) * 100) AS INTEGER)) VIRTUAL,
@@ -167,6 +169,7 @@ CREATE TABLE transactions (
     quantity TEXT,
     commission TEXT,
     amount_numeric REAL GENERATED ALWAYS AS (CAST(amount AS REAL)) VIRTUAL,
+    quantity_numeric REAL GENERATED ALWAYS AS (CAST(quantity AS REAL)) VIRTUAL,
     price_numeric REAL GENERATED ALWAYS AS (CAST(price AS REAL)) VIRTUAL,
     commission_numeric REAL GENERATED ALWAYS AS (CAST(commission AS REAL)) VIRTUAL,
     category TEXT,
@@ -313,13 +316,16 @@ SELECT
     balance_periods.balance_date,
     balance_periods.next_balance_date,
     balance_periods.cash_balance,
-    CAST(balance_periods.cash_balance AS REAL) AS cash_balance_numeric,
+    balance_periods.cash_balance_numeric,
+    balance_periods.cash_balance_cents,
     balance_periods.cash_balance_status,
     balance_periods.cash_balance_source,
     balance_periods.investment_value,
-    CAST(balance_periods.investment_value AS REAL) AS investment_value_numeric,
+    balance_periods.investment_value_numeric,
+    balance_periods.investment_value_cents,
     balance_periods.total_value,
-    CAST(balance_periods.total_value AS REAL) AS total_value_numeric
+    balance_periods.total_value_numeric,
+    balance_periods.total_value_cents
 FROM investment_account_balance_periods AS balance_periods
 JOIN accounts ON accounts.id = balance_periods.account_id;
 CREATE VIEW investment_position_balance_intervals AS
@@ -333,11 +339,12 @@ SELECT
     position_periods.balance_date,
     position_periods.next_balance_date,
     position_periods.shares,
-    CAST(position_periods.shares AS REAL) AS shares_numeric,
+    position_periods.shares_numeric,
     position_periods.price,
-    CAST(position_periods.price AS REAL) AS price_numeric,
+    position_periods.price_numeric,
     position_periods.market_value,
-    CAST(position_periods.market_value AS REAL) AS market_value_numeric
+    position_periods.market_value_numeric,
+    position_periods.market_value_cents
 FROM investment_position_balance_periods AS position_periods
 JOIN accounts ON accounts.id = position_periods.account_id
 JOIN securities ON securities.id = position_periods.security_id;
@@ -357,11 +364,13 @@ SELECT
         AS is_parent_remainder,
     budgets.budget_amount,
     budgets.secondary_amount,
-    CAST(budgets.budget_amount AS REAL) AS budget_amount_numeric,
-    CAST(budgets.secondary_amount AS REAL) AS secondary_amount_numeric,
+    budgets.budget_amount_numeric,
+    budgets.secondary_amount_numeric,
+    budgets.budget_amount_cents,
+    budgets.secondary_amount_cents,
     CASE WHEN (budgets.flags & 0x0800) <> 0 THEN 1 ELSE 0 END
         AS rollover_enabled,
-    CASE WHEN CAST(budgets.secondary_amount AS REAL) <> 0 THEN 1 ELSE 0 END
+    CASE WHEN budgets.secondary_amount_cents <> 0 THEN 1 ELSE 0 END
         AS has_manual_rollover_amount,
     -- Every budget row is kept; this says how its category_qdb_handle resolved.
     CASE

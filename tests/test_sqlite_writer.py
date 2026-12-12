@@ -456,8 +456,8 @@ def test_money_and_quantities_have_fixed_scale(tmp_path):
 
     with sqlite3.connect(destination) as db:
         assert db.execute(
-            "SELECT amount, commission, price, quantity FROM transactions"
-        ).fetchone() == ("42.10", "0.00", "10.00000000", "2.50000000")
+            "SELECT amount, commission, price, quantity, quantity_numeric FROM transactions"
+        ).fetchone() == ("42.10", "0.00", "10.00000000", "2.50000000", 2.5)
         assert db.execute("SELECT amount FROM transaction_splits").fetchone() == ("42.00",)
         assert db.execute(
             "SELECT amount_cents, commission_cents, typeof(amount_cents) FROM transactions"
@@ -483,6 +483,13 @@ def test_money_and_quantities_have_fixed_scale(tmp_path):
             "scheduled_transactions": {"amount_cents", "stored_amount_cents"},
             "scheduled_transaction_splits": {"amount_cents"},
             "fi_transactions": {"amount_cents"},
+            "investment_account_balance_intervals": {
+                "cash_balance_cents",
+                "investment_value_cents",
+                "total_value_cents",
+            },
+            "investment_position_balance_intervals": {"market_value_cents", "shares_numeric"},
+            "budget_analytics": {"budget_amount_cents", "secondary_amount_cents"},
         }.items():
             columns = {row[1] for row in db.execute(f"PRAGMA table_xinfo({table})")}
             assert cents_columns <= columns, table

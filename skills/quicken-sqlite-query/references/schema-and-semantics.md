@@ -237,11 +237,11 @@ WITH RECURSIVE lineage(id, top_id) AS (
 ),
 lines AS (
   SELECT t.transaction_date, COALESCE(s.category_id, t.category_id) AS category_id,
-         COALESCE(s.amount_numeric, t.amount_numeric) AS amount  -- schema 41+: amount_cents
+         COALESCE(s.amount_cents, t.amount_cents) AS cents  -- schema 41+
   FROM transactions t
   LEFT JOIN transaction_splits s ON s.transaction_id = t.id
 )
-SELECT top.name AS category, SUM(lines.amount) AS total
+SELECT top.name AS category, SUM(lines.cents) / 100.0 AS total
 FROM lines
 JOIN lineage ON lineage.id = lines.category_id
 JOIN categories top ON top.id = lineage.top_id
@@ -389,7 +389,7 @@ parent and counts each child again. For a total or a per-top-level rollup,
 exclude the rollup rows and sum the rest:
 
 ```sql
-SELECT category_qdb_handle, SUM(budget_amount_numeric) AS planned
+SELECT category_qdb_handle, SUM(budget_amount_cents) / 100.0 AS planned
 FROM budgets
 WHERE budget_qid = :budget_qid AND year = :year
   AND (flags & 0x0020) = 0
