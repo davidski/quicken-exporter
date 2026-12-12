@@ -63,7 +63,7 @@ For budgets, identify the budget, period grain, category/account dimension, and 
 
 ## Evidence boundaries
 
-`PRAGMA quick_check = ok`, foreign-key checks, and amount reconciliation support structural consistency. They do not prove that the export contains every Quicken table, that semantic labels match the Quicken UI, or that the extract faithfully represents a full QDF. Say “the extract contains” rather than “Quicken contains” unless independently verified.
+`PRAGMA quick_check = ok`, foreign-key checks, and amount reconciliation support structural consistency. They do not prove that the export contains every Quicken table, that semantic labels match the Quicken UI, or that the extract faithfully represents a full QDF. Say "the extract contains" rather than "Quicken contains" unless independently verified.
 
 ## Export-specific provenance
 
@@ -102,7 +102,7 @@ tables are `STRICT`; a `malformed database schema` error means the reader's
 SQLite is older than 3.37. From schema 46 the saved-report tables always exist
 (empty without reports). Native account handles appear only when the QDF
 extraction contains them. Do not infer that a missing optional
-table means an empty Quicken feature—report it as unavailable in this export.
+table means an empty Quicken feature. Report it as unavailable in this export.
 
 For a quick availability check:
 
@@ -271,7 +271,6 @@ There are three deliberately different transaction representations:
   reference, and the nullable `register_transaction_id` plus `link_method`.
   It is used for download-specific reporting and explicit reconciliation, not
   as an additional spending ledger.
-
 - `investment_transactions` preserves native register rows, including rows
   with no common `transactions` match. It is the source for shares, prices,
   native amounts, transaction types, transfer IDs, and opening or

@@ -20,13 +20,14 @@ description: Query user-selected SQLite databases containing Quicken extracts fo
    on it and query only the printed local path (see Network snapshot).
 3. **Validate the extract.** On one read-only connection, inspect
    `PRAGMA database_list`, `PRAGMA quick_check` (or `integrity_check`),
-   `sqlite_master`, relevant schemas, and `metadata`. Record the SQLite/schema
-   version, source format/name, valid `export_date`/`extract_date`,
-   `source_as_of`, row counts, optional
-   tables, budget/report counts, FI/register links, and balance provenance.
-   `extract_date` (same as `export_date`) is materialization date, and
-   `source_as_of` is the source QDF's modification time; neither is a
-   data-coverage end date. Report unavailable fields.
+   `sqlite_master`, relevant schemas, and `metadata`.
+   - Record the SQLite and schema versions, source format and name,
+     `export_date`/`extract_date`, `source_as_of`, row counts, optional tables,
+     budget and report counts, FI/register links, and balance provenance.
+   - `extract_date` (same as `export_date`) is the date the database was
+     written. `source_as_of` is the source QDF's modification time. Neither is
+     the end of the data's date coverage.
+   - Report fields the extract does not have.
 4. **Use the right ledger.** Use `transactions` as the register-first surface
    for ordinary analysis and `transactions.payee` for displayed payees. Use
    `fi_transactions` only for download-specific data or explicit reconciliation
@@ -38,20 +39,23 @@ description: Query user-selected SQLite databases containing Quicken extracts fo
    `accounts.id`. Use native `accounts.qdb_handle` for QDB references, report
    filters, budget/category references, and `investment_transactions.transfer_account`;
    it is not stable across exports.
-6. **Respect account and transaction semantics.** Exclude closed and separate
-   accounts with `a.is_closed = 0 AND a.is_separate = 0` by default. Remove only
-   the requested predicate when the user opts into one class. Interpret `is_*`
-   and `is_backfill_cash` as booleans, preserve `NULL` as unknown, and decode
-   budget `flags` as a bitmask. For splits, use split rows and exclude a
-   `--Split--` parent from aggregates; otherwise use the transaction row.
-   Resolve bracketed transfer categories through `transfer_account` before
-   calling a category missing. When present (schema 33+), join categories
-   through `category_id` and roll up through `categories.parent_id`/`depth`
-   rather than matching name prefixes; when present (schema 35+), use
-   `transfer_transaction_id` to identify and pair transfer legs; for a transfer
-   line inside a split, use `transaction_splits.transfer_transaction_id` (schema
-   37+), which is `NULL` when the pairing is ambiguous. Fall back to
-   the text columns only on older extracts, and say so.
+6. **Respect account and transaction semantics.**
+   - Accounts: exclude closed and separate accounts by default with
+     `a.is_closed = 0 AND a.is_separate = 0`. When the user opts into one of
+     those classes, remove only that predicate.
+   - Flags: treat `is_*` and `is_backfill_cash` as booleans, and `NULL` as
+     unknown. Decode budget `flags` as a bitmask.
+   - Splits: aggregate split rows and exclude the `--Split--` parent. For
+     unsplit transactions, use the transaction row.
+   - Categories: resolve a bracketed transfer category through
+     `transfer_account` before calling it missing. On schema 33+, join through
+     `category_id` and roll up through `categories.parent_id` and `depth`, not
+     name prefixes.
+   - Transfers: on schema 35+, pair transfer legs with
+     `transfer_transaction_id`. On schema 37+, a transfer line inside a split
+     uses `transaction_splits.transfer_transaction_id`, which is `NULL` when
+     the pairing is ambiguous.
+   - Older extracts: fall back to the text columns, and say so.
 7. **Use effective balances.** For an as-of date, bind `:account_name` and
    ISO `:as_of_date`, validate the date, and apply both interval boundaries.
    Allow a null `balance_date` only for a valid initial banking interval; never
@@ -63,9 +67,9 @@ description: Query user-selected SQLite databases containing Quicken extracts fo
    before reading amounts; if multiple budgets overlap the requested range, ask
    the user to choose. Preserve category hierarchy: parent categories carry
    a rollup row (`flags & 0x0020`) alongside their own-amount row, so exclude
-   rollup rows before summing (see the reference). Saved reports may lack date, grouping, subtotal, or
-   filter semantics; reproduce them only when the requested semantics are
-   confirmed.
+   rollup rows before summing (see the reference). Saved reports may lack
+   date, grouping, subtotal, or filter semantics; reproduce them only when the
+   requested semantics are confirmed.
 9. **Preserve precision and unknowns.** Prefer integer cents (`*_cents`, e.g.
    `amount_cents`, schema 41+) or exact decimal text for totals; `*_numeric`
    generated columns are query conveniences. Do not
@@ -99,8 +103,9 @@ before using them and report deliberate differences:
   rather than expecting zero)
 
 Exports write `schema_version` 47; the saved-report tables always exist and are
-empty when the source has none. Schema 43+ tables are `STRICT` and need SQLite 3.37 or later. Native exports fill `transactions.tag` and `transaction_splits.tag`
-from the `tags` catalog. A report's tag selection is stored in
+empty when the source has none. Schema 43+ tables are `STRICT` and need SQLite
+3.37 or later. Native exports fill `transactions.tag` and
+`transaction_splits.tag` from the `tags` catalog. A report's tag selection is stored in
 `report_filter_values` by native handle and name; map it to `tags` by hand and
 state the mapping used.
 

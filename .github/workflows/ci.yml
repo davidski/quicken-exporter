@@ -39,6 +39,9 @@ jobs:
       - name: Check Ruff format
         run: uv run --frozen --group dev ruff format --check .
 
+      - name: Lint Markdown
+        run: uv run --frozen --group dev rumdl check . --exclude CHANGELOG.md
+
       - name: Run tests
         run: uv run --frozen --group dev python -m pytest
 
