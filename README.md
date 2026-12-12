@@ -77,8 +77,10 @@ command line. `-KeepExtraction` preserves intermediates; `-StartDate` and
 ## Features
 
 - Export spending and investment transactions, categories, and tags.
-- Native QDF exports also include security price history, budgets, and saved
-  report definitions.
+- Native QDF exports also include security price history and saved report
+  definitions.
+- Export budgets on calendar years or fiscal years (a custom start month), by
+  calendar month and Quicken fiscal year.
 - Export Quicken Home Inventory (QHI) data to a separate SQLite database.
 - Reproduce supported saved reports as TSV files.
 
