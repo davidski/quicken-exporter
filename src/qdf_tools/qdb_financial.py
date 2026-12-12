@@ -738,9 +738,6 @@ def write_qdb_tag_catalog_to_sqlite(source: str | Path, destination: str | Path)
             "ON CONFLICT(name) DO UPDATE SET qdb_handle = COALESCE(tags.qdb_handle, excluded.qdb_handle)",
             ((name, handle) for handle, name in tags.items()),
         )
-        from .sqlite_export import _materialize_tags
-
-        _materialize_tags(connection)
     return len(tags)
 
 

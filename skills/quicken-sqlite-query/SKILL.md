@@ -105,7 +105,8 @@ before using them and report deliberate differences:
   rather than expecting zero)
 
 Exports write `schema_version` 50; the saved-report tables always exist and are
-empty when the source has none. Schema 43+ tables are `STRICT` and need SQLite
+empty when the source has none. Rows have no guaranteed order (before schema 50,
+`transactions` happened to come back newest-first), so always use `ORDER BY`. Schema 43+ tables are `STRICT` and need SQLite
 3.37 or later. Native exports fill `transactions.tag` and
 `transaction_splits.tag` from the `tags` catalog. A report's tag selection is stored in
 `report_filter_values` by native handle and name; map it to `tags` by hand and

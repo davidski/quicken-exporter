@@ -79,55 +79,6 @@ def test_records_export_with_splits_accounts_and_schema_metadata(tmp_path):
         ).fetchone() == ("Checking", -4250)
 
 
-def test_transactions_are_physically_ordered_by_date_desc(tmp_path):
-    destination = tmp_path / "export.sqlite"
-    write_transactions(
-        destination,
-        [
-            QifTransaction(
-                account="Checking", date=dt.date(2024, 1, 1), amount=Decimal(0), payee="Old"
-            ),
-            QifTransaction(
-                account="Checking", date=dt.date(2024, 1, 3), amount=Decimal(0), payee="New"
-            ),
-            QifTransaction(
-                account="Checking", date=dt.date(2024, 1, 2), amount=Decimal(0), payee="Middle"
-            ),
-        ],
-    )
-
-    with sqlite3.connect(destination) as db:
-        rows = db.execute("SELECT transaction_date, payee FROM transactions").fetchall()
-
-    assert rows == [
-        ("2024-01-03", "New"),
-        ("2024-01-02", "Middle"),
-        ("2024-01-01", "Old"),
-    ]
-
-
-def test_categories_are_physically_ordered_by_name(tmp_path):
-    destination = tmp_path / "export.sqlite"
-    write_transactions(
-        destination,
-        [
-            QifTransaction(
-                account="Checking",
-                date=dt.date(2024, 1, 1),
-                amount=Decimal(0),
-                category="middle",
-                splits=[QifSplit(category="alpha")],
-            )
-        ],
-        categories=["zebra", "Apple"],
-    )
-
-    with sqlite3.connect(destination) as db:
-        rows = db.execute("SELECT id, name FROM categories NOT INDEXED").fetchall()
-
-    assert rows == [(1, "Apple"), (2, "alpha"), (3, "middle"), (4, "zebra")]
-
-
 def test_banking_account_balance_intervals_accept_as_of_date_and_account_id(tmp_path):
     destination = tmp_path / "export.sqlite"
     write_transactions(

@@ -546,34 +546,17 @@ def _tag(connection: sqlite3.Connection, name: str | None) -> None:
 
 
 def _materialize_categories(connection: sqlite3.Connection) -> None:
-    """Rewrite the category rows so the table's physical order is name-ascending.
-
-    Also adds missing ``Parent:Child`` ancestors and relinks every ``category_id``
-    and ``parent_id``, since the rewrite reassigns ids.
-    """
+    """Add missing ``Parent:Child`` ancestors, then link ``parent_id``, ``depth`` and ``category_id``."""
     names = {row[0] for row in connection.execute("SELECT name FROM categories")}
     connection.executemany(
         "INSERT INTO categories(name) VALUES (?) ON CONFLICT(name) DO NOTHING",
         [
             (ancestor,)
-            for name in names
+            for name in sorted(names)
             for ancestor in (name.rsplit(":", depth)[0] for depth in range(1, name.count(":") + 1))
             if ancestor not in names
         ],
     )
-    connection.execute(
-        "CREATE TEMP TABLE ordered_category_names(name TEXT PRIMARY KEY, qdb_handle INTEGER)"
-    )
-    connection.execute(
-        "INSERT INTO ordered_category_names(name, qdb_handle) "
-        "SELECT name, qdb_handle FROM categories ORDER BY name COLLATE BINARY"
-    )
-    connection.execute("DELETE FROM categories")
-    connection.execute(
-        "INSERT INTO categories(name, qdb_handle) "
-        "SELECT name, qdb_handle FROM ordered_category_names ORDER BY name COLLATE BINARY"
-    )
-    connection.execute("DROP TABLE ordered_category_names")
     connection.execute(
         "UPDATE categories SET "
         "depth = LENGTH(name) - LENGTH(REPLACE(name, ':', '')), "
@@ -585,20 +568,6 @@ def _materialize_categories(connection: sqlite3.Connection) -> None:
             f"UPDATE {table} SET category_id = "
             f"(SELECT id FROM categories WHERE categories.name = {table}.category)"
         )
-
-
-def _materialize_tags(connection: sqlite3.Connection) -> None:
-    connection.execute(
-        "CREATE TEMP TABLE ordered_tag_names(name TEXT PRIMARY KEY, qdb_handle INTEGER)"
-    )
-    connection.execute(
-        "INSERT INTO ordered_tag_names SELECT name, qdb_handle FROM tags ORDER BY name COLLATE BINARY"
-    )
-    connection.execute("DELETE FROM tags")
-    connection.execute(
-        "INSERT INTO tags(name, qdb_handle) SELECT name, qdb_handle FROM ordered_tag_names ORDER BY name COLLATE BINARY"
-    )
-    connection.execute("DROP TABLE ordered_tag_names")
 
 
 def _transfer_account(name: str | None) -> str | None:
@@ -650,19 +619,8 @@ def write_transactions(
                 )
             else:
                 _tag(connection, tag)
-        # SQLite tables are scanned in rowid order when a query has no ORDER BY.
-        # Insert rows newest-first so the physical table has the requested
-        # order without turning ``transactions`` into a view.
-        ordered_transactions = sorted(
-            transactions,
-            key=lambda transaction: (
-                transaction.date is not None,
-                transaction.date or dt.date.min,
-            ),
-            reverse=True,
-        )
         count = 0
-        for transaction in ordered_transactions:
+        for transaction in transactions:
             qdb_handle = transaction.raw.get("qdb_account_handle")
             if not isinstance(qdb_handle, int):
                 qdb_handle = None
@@ -746,7 +704,6 @@ def write_transactions(
                 )
             count += 1
         _materialize_categories(connection)
-        _materialize_tags(connection)
         connection.execute(
             "INSERT INTO metadata(key, value) VALUES (?, ?)", ("transaction_count", str(count))
         )

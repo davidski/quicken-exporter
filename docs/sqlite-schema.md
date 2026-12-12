@@ -43,7 +43,8 @@ metadata key (use `export_date`); added `security_id`, `tag_id` and
 `transfer_account_id` beside the name columns; added `shares_numeric` on
 `investment_transactions` and `investment_position_balance_periods` and
 `transactions.quantity_numeric`, and passed `*_cents` through the interval
-views and `budget_analytics`; made `accounts.qdb_handle` and `categories.qdb_handle` unique; made `transactions` and `fi_transactions`
+views and `budget_analytics`; made `accounts.qdb_handle` and `categories.qdb_handle` unique; stopped writing `transactions` newest-first and
+`categories` and `tags` in name order; made `transactions` and `fi_transactions`
 `transaction_date` and `amount` and `fi_transactions.account_id` `NOT NULL`;
 added `CHECK`s on dates, booleans, `account_type`, `amount_type`, `method`,
 `semantic_kind` and period order; removed `security_prices.id` and made `security_prices`,
@@ -58,6 +59,8 @@ cannot open a database with `STRICT` tables and report a malformed schema.
 - **Every table is `STRICT`**, so a value of the wrong type fails the export.
 - **Each export writes a new file.** An existing file at the destination is
   replaced, never upgraded in place.
+- **Rows have no guaranteed order.** Use `ORDER BY`; ids are assigned in
+  write order and are not stable across exports.
 - **Foreign keys hold.** The export fails if any foreign key points at a
   missing row.
 - **Money, prices, shares are `TEXT`** holding fixed-scale decimal strings:
