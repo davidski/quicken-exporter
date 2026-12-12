@@ -7,7 +7,8 @@
 
 Layout, as implemented by qdf-core's legacy price-history reader:
 
-- Prefix: u32 at 0 is 4; u32 at 4 is the offset of the first series record.
+- Prefix (32 bytes): u32 at 0 is 4; u32 at 4 is the offset of the first series record
+  (0 when there are no prices; the stream is then just the prefix).
 - Series record (51 bytes): u32 at 0 is the next series offset (0 ends the list);
   u32 at 4 is the kind (1 = ticker text at 8..47, 2 = security handle u16 at 45);
   u32 at 47 is the offset of the first quote row of this series.
@@ -29,7 +30,7 @@ from pathlib import Path
 
 import olefile
 
-QPH_PREFIX_SIZE = 36
+QPH_PREFIX_SIZE = 32
 QPH_SERIES_SIZE = 51
 QPH_ROW_SIZE = 54
 QPH_SERIES_TICKER = 1
