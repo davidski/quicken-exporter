@@ -16,3 +16,9 @@ repos:
   rev: v1.7.12.25
   hooks:
     - id: actionlint
+# Keep in step with the rumdl pin in pyproject.toml's dev group.
+- repo: https://github.com/rvben/rumdl-pre-commit
+  rev: v0.3.8
+  hooks:
+    - id: rumdl-check
+      exclude: ^CHANGELOG\.md$
