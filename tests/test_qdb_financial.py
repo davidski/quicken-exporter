@@ -539,7 +539,7 @@ def test_write_qdb_investment_transactions_to_sqlite(tmp_path):
                       investment_transactions.backfill_pair_ref,
                       investment_transactions.is_backfill_cash,
                       investment_transactions.transfer_qdb_register_ref,
-                      investment_transactions.transfer_account,
+                      investment_transactions.transfer_account_qdb_handle,
                       investment_transactions.native_cash_balance
                FROM investment_transactions
                JOIN accounts ON accounts.id = investment_transactions.account_id
@@ -1130,7 +1130,7 @@ def test_export_records_source_as_of(tmp_path, monkeypatch, explicit):
     with sqlite3.connect(destination) as db:
         metadata = dict(db.execute("SELECT key, value FROM metadata"))
     assert metadata["source_as_of"] == (explicit or modified.isoformat(timespec="seconds"))
-    assert metadata["export_date"] == metadata["extract_date"]
+    assert "extract_date" not in metadata
     assert metadata["export_date"] in {today_before, dt.date.today().isoformat()}
 
 

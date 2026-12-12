@@ -57,7 +57,7 @@ CREATE TABLE budgets (
     month INTEGER NOT NULL CHECK (month BETWEEN 1 AND 12),
     item_count INTEGER NOT NULL,
     item_index INTEGER NOT NULL,
-    category_qid INTEGER NOT NULL,
+    category_qdb_handle INTEGER NOT NULL,
     flags INTEGER NOT NULL,
     budget_amount TEXT NOT NULL,
     secondary_amount TEXT NOT NULL,
@@ -103,7 +103,7 @@ CREATE TABLE investment_transactions (
     backfill_pair_ref INTEGER,
     is_backfill_cash INTEGER NOT NULL DEFAULT 0 CHECK (is_backfill_cash IN (0, 1)),
     transfer_qdb_register_ref INTEGER,
-    transfer_account INTEGER,
+    transfer_account_qdb_handle INTEGER,
     native_cash_balance TEXT NOT NULL,
     native_cash_balance_numeric REAL GENERATED ALWAYS AS (CAST(native_cash_balance AS REAL)) VIRTUAL,
     investment_amount_cents INTEGER GENERATED ALWAYS AS (CAST(ROUND(CAST(investment_amount AS REAL) * 100) AS INTEGER)) VIRTUAL,
@@ -269,7 +269,7 @@ CREATE INDEX ix_transaction_splits_category_id ON transaction_splits(category_id
 CREATE INDEX ix_scheduled_transactions_category_id ON scheduled_transactions(category_id);
 CREATE INDEX ix_scheduled_transaction_splits_category_id
     ON scheduled_transaction_splits(category_id);
-CREATE INDEX ix_budgets_category ON budgets(category_qid);
+CREATE INDEX ix_budgets_category ON budgets(category_qdb_handle);
 CREATE INDEX ix_security_prices_date ON security_prices(price_date);
 CREATE INDEX ix_investment_transactions_account_date
     ON investment_transactions(account_id, transaction_date);
@@ -306,13 +306,13 @@ SELECT
     balance_periods.balance_date,
     balance_periods.next_balance_date,
     balance_periods.cash_balance,
-    CAST(balance_periods.cash_balance AS REAL) AS cash_balance_value,
+    CAST(balance_periods.cash_balance AS REAL) AS cash_balance_numeric,
     balance_periods.cash_balance_status,
     balance_periods.cash_balance_source,
     balance_periods.investment_value,
-    CAST(balance_periods.investment_value AS REAL) AS investment_value_amount,
+    CAST(balance_periods.investment_value AS REAL) AS investment_value_numeric,
     balance_periods.total_value,
-    CAST(balance_periods.total_value AS REAL) AS total_value_amount
+    CAST(balance_periods.total_value AS REAL) AS total_value_numeric
 FROM investment_account_balance_periods AS balance_periods
 JOIN accounts ON accounts.id = balance_periods.account_id;
 CREATE VIEW investment_position_balance_intervals AS
@@ -326,11 +326,11 @@ SELECT
     position_periods.balance_date,
     position_periods.next_balance_date,
     position_periods.shares,
-    CAST(position_periods.shares AS REAL) AS share_balance,
+    CAST(position_periods.shares AS REAL) AS shares_numeric,
     position_periods.price,
-    CAST(position_periods.price AS REAL) AS price_value,
+    CAST(position_periods.price AS REAL) AS price_numeric,
     position_periods.market_value,
-    CAST(position_periods.market_value AS REAL) AS market_value_amount
+    CAST(position_periods.market_value AS REAL) AS market_value_numeric
 FROM investment_position_balance_periods AS position_periods
 JOIN accounts ON accounts.id = position_periods.account_id
 JOIN securities ON securities.id = position_periods.security_id;
@@ -342,7 +342,7 @@ SELECT
     budgets.year,
     budgets.month,
     budgets.item_index,
-    budgets.category_qid,
+    budgets.category_qdb_handle,
     -- A ':ZZZZZ' group sentinel resolves to its parent category; account targets stay NULL.
     COALESCE(parents.id, categories.id) AS category_id,
     COALESCE(sentinels.parent_name, categories.name) AS category_name,
@@ -356,19 +356,19 @@ SELECT
         AS rollover_enabled,
     CASE WHEN CAST(budgets.secondary_amount AS REAL) <> 0 THEN 1 ELSE 0 END
         AS has_manual_rollover_amount,
-    -- Every budget row is kept; this says how its category_qid resolved.
+    -- Every budget row is kept; this says how its category_qdb_handle resolved.
     CASE
         WHEN sentinels.qdb_handle IS NOT NULL THEN 'group'
         WHEN categories.id IS NOT NULL THEN 'category'
-        WHEN EXISTS (SELECT 1 FROM accounts WHERE accounts.qdb_handle = budgets.category_qid)
+        WHEN EXISTS (SELECT 1 FROM accounts WHERE accounts.qdb_handle = budgets.category_qdb_handle)
             THEN 'account'
         ELSE 'unresolved'
     END AS category_status
 FROM budgets
 LEFT JOIN categories
-    ON categories.qdb_handle = budgets.category_qid
+    ON categories.qdb_handle = budgets.category_qdb_handle
 LEFT JOIN category_group_sentinels AS sentinels
-    ON sentinels.qdb_handle = budgets.category_qid
+    ON sentinels.qdb_handle = budgets.category_qdb_handle
 LEFT JOIN categories AS parents
     ON parents.name = sentinels.parent_name;
 """
@@ -600,14 +600,11 @@ def write_transactions(
     with sqlite3.connect(destination) as connection:
         connection.executescript(SCHEMA)
         connection.executescript(REPORT_SCHEMA)
-        export_date = dt.date.today().isoformat()
         connection.executemany(
             "INSERT INTO metadata(key, value) VALUES (?, ?)",
             [
                 ("schema_version", "50"),
-                ("export_date", export_date),
-                # Older name for export_date, still read by existing consumers.
-                ("extract_date", export_date),
+                ("export_date", dt.date.today().isoformat()),
             ]
             + ([("source_name", source_name)] if source_name else [])
             + ([("source_as_of", source_as_of)] if source_as_of else []),

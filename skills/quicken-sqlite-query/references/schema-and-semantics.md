@@ -80,7 +80,7 @@ SELECT key, value
 FROM metadata
 WHERE key IN (
   'schema_version', 'source_name', 'source',
-  'export_date', 'extract_date', 'source_as_of',
+  'export_date', 'source_as_of',
   'balance_source', 'saved_report_count', 'budget_count',
   'account_count', 'transaction_count', 'fi_transaction_count',
   'fi_linked_count'
@@ -88,11 +88,12 @@ WHERE key IN (
 ORDER BY key;
 ```
 
-When present, `extract_date` is the ISO (`YYYY-MM-DD`) date on which the
-SQLite database was materialized. Validate it with `date(value) IS NOT NULL`
-and report it as unavailable when the key is absent or invalid. Do not use the
-latest transaction date or the database file timestamp as a substitute.
-`export_date` (schema 41+) is the same date under a clearer name.
+`export_date` (schema 41+) is the ISO (`YYYY-MM-DD`) date on which the
+SQLite database was materialized; before schema 50 the same date is also under
+`extract_date`, and before schema 41 only there. Validate it with
+`date(value) IS NOT NULL` and report it as unavailable when the key is absent
+or invalid. Do not use the latest transaction date or the database file
+timestamp as a substitute.
 `source_as_of` (schema 41+) is the source QDF's modification time: use it to say
 how fresh the data is, and report it as unavailable when absent.
 
@@ -306,7 +307,8 @@ Investment amounts and transfer names:
   amount. It is not the cash effect for `SoldX`, `Removed`, `Added`, or `BoughtX`.
 - `transactions.transfer_account` names the other account on investment rows,
   from the linked leg or the transfer handle. It is never the row's own account.
-- `investment_transactions.transfer_account` is a QDB account handle. Join
+- `investment_transactions.transfer_account_qdb_handle` (`transfer_account`
+  before schema 50) is a QDB account handle. Join
   `accounts.qdb_handle`, not `accounts.id`.
 
 For FI/register reconciliation, join only through the recorded register link:
@@ -385,18 +387,18 @@ parent and counts each child again. For a total or a per-top-level rollup,
 exclude the rollup rows and sum the rest:
 
 ```sql
-SELECT category_qid, SUM(budget_amount_numeric) AS planned
+SELECT category_qdb_handle, SUM(budget_amount_numeric) AS planned
 FROM budgets
 WHERE budget_qid = :budget_qid AND year = :year
   AND (flags & 0x0020) = 0
-GROUP BY category_qid;
+GROUP BY category_qdb_handle;
 ```
 
 This sums a calendar year. For the budget year Quicken shows (for example
 "2027 (FY)"), filter on `fiscal_year` instead of `year`.
 
 Alternatively, read only the rollup rows for top-level parents. Cross-check
-one parent: rollup = own amount + sum of children. `category_qid` can also be
+one parent: rollup = own amount + sum of children. `category_qdb_handle` (`category_qid` before schema 50) can also be
 an account `qdb_handle` (a budgeted transfer). Use `budget_analytics.category_status`
 to classify each line instead of guessing: `category`, `group` (a `:ZZZZZ`
 sentinel, `category_name` is its parent), `account` (`category_name` is NULL),

@@ -103,7 +103,7 @@ def _effective_date_bounds(
     if component.date_range != "Last 12 months":
         raise ValueError(f"unsupported transaction date range: {component.date_range!r}")
     try:
-        row = connection.execute("SELECT value FROM metadata WHERE key = 'extract_date'").fetchone()
+        row = connection.execute("SELECT value FROM metadata WHERE key = 'export_date'").fetchone()
     except sqlite3.OperationalError:
         row = None
     if not row:
@@ -339,7 +339,7 @@ def _type4_category_names(connection: sqlite3.Connection) -> frozenset[str]:
 def _type4_extract_date(connection: sqlite3.Connection, component: QdbReportDefinition) -> date:
     """Resolve the report-relative end date from export metadata or data."""
     try:
-        row = connection.execute("SELECT value FROM metadata WHERE key = 'extract_date'").fetchone()
+        row = connection.execute("SELECT value FROM metadata WHERE key = 'export_date'").fetchone()
     except sqlite3.OperationalError:
         row = None
     if not row or not row[0]:
@@ -901,7 +901,7 @@ def _render_budget(connection: sqlite3.Connection, component: QdbReportDefinitio
     start, end = _type4_date_bounds(connection, component)
     query = """
         SELECT b.budget_qid, b.year, b.month, b.budget_name, b.item_index,
-               b.category_qid, b.flags, b.budget_amount, b.secondary_amount
+               b.category_qdb_handle, b.flags, b.budget_amount, b.secondary_amount
         FROM budgets AS b
         WHERE date(b.year || '-' || printf('%02d', b.month) || '-01')
               BETWEEN date(?) AND date(?)

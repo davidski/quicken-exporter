@@ -66,10 +66,10 @@ def test_records_export_with_splits_accounts_and_schema_metadata(tmp_path):
         assert db.execute("SELECT value FROM metadata WHERE key = 'schema_version'").fetchone() == (
             "50",
         )
-        extract_date = db.execute(
-            "SELECT value FROM metadata WHERE key = 'extract_date'"
-        ).fetchone()[0]
-        assert extract_date in {today_before, dt.date.today().isoformat()}
+        export_date = db.execute("SELECT value FROM metadata WHERE key = 'export_date'").fetchone()[
+            0
+        ]
+        assert export_date in {today_before, dt.date.today().isoformat()}
         columns = {row[1] for row in db.execute("PRAGMA table_info(transactions)")}
         assert "address" not in columns
         assert db.execute(

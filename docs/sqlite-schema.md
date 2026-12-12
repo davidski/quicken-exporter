@@ -32,7 +32,14 @@ Version 49 made `budgets.year` and `month` the calendar month of each amount
 (they were the storage slot, which is only the calendar month for a budget
 starting in January) and added `budgets.fiscal_year` and
 `budget_analytics.fiscal_year`.
-Version 50 made `accounts.qdb_handle` and `categories.qdb_handle` unique; made `transactions` and `fi_transactions`
+Version 50 renamed `investment_transactions.transfer_account` to
+`transfer_account_qdb_handle`, `budgets.category_qid` (and the
+`budget_analytics` column) to `category_qdb_handle`,
+`report_components.report_definition_id` to `report_id`, and the REAL columns
+of the investment interval views to `*_numeric` (`cash_balance_value`,
+`investment_value_amount`, `total_value_amount`, `share_balance`,
+`price_value`, `market_value_amount` before); removed the `extract_date`
+metadata key (use `export_date`); made `accounts.qdb_handle` and `categories.qdb_handle` unique; made `transactions` and `fi_transactions`
 `transaction_date` and `amount` and `fi_transactions.account_id` `NOT NULL`;
 added `CHECK`s on dates, booleans, `account_type`, `amount_type`, `method`,
 `semantic_kind` and period order; removed `security_prices.id` and made `security_prices`,
@@ -75,7 +82,7 @@ cannot open a database with `STRICT` tables and report a malformed schema.
 - **Booleans are `INTEGER`** 0/1 (`is_*` columns), enforced by a `CHECK`.
 - **`qdb_*` columns** are raw Quicken database (QDB) identifiers: handles,
   internal IDs, register refs. Use them to trace a row back to the source or
-  to join tables that share a QDB key (for example `budgets.category_qid` →
+  to join tables that share a QDB key (for example `budgets.category_qdb_handle` →
   `categories.qdb_handle`).
 - **Enumerated text columns** (`accounts.account_type`, `cleared`,
   `payee_source`, `link_method`, `cash_balance_status`, `cash_balance_source`,
@@ -116,8 +123,8 @@ erDiagram
     securities ||--o{ security_prices : security_id
     securities |o--o{ investment_transactions : security_id
     securities ||--o{ investment_position_balance_periods : security_id
-    categories ||--o{ budgets : "qdb_handle = category_qid"
-    reports ||--o{ report_components : report_definition_id
+    categories ||--o{ budgets : "qdb_handle = category_qdb_handle"
+    reports ||--o{ report_components : report_id
     report_components ||--o{ report_filter_groups : component_id
     report_filter_groups ||--o{ report_filter_values : filter_group_id
 ```
@@ -135,8 +142,8 @@ Common keys: `schema_version`, `source_name`, `export_date`, `source_as_of`,
 `transaction_count`, `security_count`, `security_price_count`,
 `budget_count`, `budget_year_count`, `saved_report_count`.
 
-- `export_date`: the day the database was written. `extract_date` holds the
-  same value under its older name.
+- `export_date`: the day the database was written. Exports before schema 50
+  also hold it as `extract_date`.
 - `source_as_of`: the source QDF file's modification time (ISO 8601 with UTC
   offset), so an old source stays visible even in a new export. Absent when the
   export ran from an extraction directory without `--qdf-path`.
@@ -260,7 +267,7 @@ Investment register actions.
 | `transaction_amount` | Quicken's signed cash amount for the row. It is not the effect on cash for `SoldX`, `Removed`, `Added` or `BoughtX`; use `transactions.amount` for the exported sign. |
 | `backfill_pair_ref`, `is_backfill_cash` | Links the synthetic cash leg Quicken creates for some actions to its partner. |
 | `transfer_qdb_register_ref` | Other side of a cash transfer (`transactions.qdb_register_ref` of the other leg). |
-| `transfer_account` | QDB account handle of the other side, not `accounts.id`. Join `accounts.qdb_handle`. Self-referencing handles are not transfers. The name is `transactions.transfer_account`. |
+| `transfer_account_qdb_handle` | QDB account handle of the other side, not `accounts.id`. Join `accounts.qdb_handle`. Self-referencing handles are not transfers. The name is `transactions.transfer_account`. Called `transfer_account` before schema 50. |
 | `native_cash_balance` | Quicken's own running cash balance after this row. |
 
 ### `banking_account_balance_periods`
@@ -341,7 +348,7 @@ tested.
 | `fiscal_year` | Quicken's label for this budget year: the calendar year for a January start, else the year it ends (an April 2026 start is `2027`, shown as "2027 (FY)"). |
 | `year`, `month` | Calendar year and month (1–12) of this amount. An April 2026 start covers 2026-04 through 2027-03. |
 | `item_count`, `item_index` | Line position within the budget. |
-| `category_qid` | → `categories.qdb_handle`, or → `category_group_sentinels.qdb_handle` for a `:ZZZZZ` group line. Account-target lines match neither. |
+| `category_qdb_handle` | → `categories.qdb_handle`, or → `category_group_sentinels.qdb_handle` for a `:ZZZZZ` group line. Account-target lines match neither. |
 | `flags` | Raw flags; bit `0x0800` = rollover enabled. |
 | `budget_amount` | Budgeted amount. |
 | `secondary_amount` | Manual rollover amount, if set. |
@@ -368,9 +375,9 @@ settings.
 | View | What it adds |
 |---|---|
 | `banking_account_balance_intervals` | Banking balance periods with `account_name`, `account_type`, and `balance` in dollars. |
-| `investment_account_balance_intervals` | Investment account periods with account name/type and REAL value columns. |
-| `investment_position_balance_intervals` | Position periods with account and security name/symbol and REAL values. |
-| `budget_analytics` | Budgets joined to category, with `fiscal_year`, `year` and `month` as in `budgets`. `category_name` and `category_id` (→ `categories.id`; join `categories` for the parent's `qdb_handle`) come from `categories`, or from the parent for a `:ZZZZZ` sentinel. `is_parent_remainder` is 1 for a sentinel line, else 0. `category_status` says how `category_qid` resolved: `category` (a `categories` row), `group` (a `:ZZZZZ` sentinel, attributed to its parent; `category_id` is NULL if the parent has no `categories` row), `account` (an `accounts.qdb_handle`, a budgeted transfer; NULL `category_name`/`category_id`), or `unresolved` (none of these; NULL `category_name`/`category_id`). Every `budgets` row is kept, including unresolved ones with their amounts. Unresolved does not mean a deleted category: some are non-category targets, such as paycheck objects the exporter does not decode yet, so include or exclude them explicitly. Also `rollover_enabled` and `has_manual_rollover_amount` flags. |
+| `investment_account_balance_intervals` | Investment account periods with account name/type and `cash_balance_numeric`, `investment_value_numeric` and `total_value_numeric` (REAL). |
+| `investment_position_balance_intervals` | Position periods with account and security name/symbol and `shares_numeric`, `price_numeric` and `market_value_numeric` (REAL). |
+| `budget_analytics` | Budgets joined to category, with `fiscal_year`, `year` and `month` as in `budgets`. `category_name` and `category_id` (→ `categories.id`; join `categories` for the parent's `qdb_handle`) come from `categories`, or from the parent for a `:ZZZZZ` sentinel. `is_parent_remainder` is 1 for a sentinel line, else 0. `category_status` says how `category_qdb_handle` resolved: `category` (a `categories` row), `group` (a `:ZZZZZ` sentinel, attributed to its parent; `category_id` is NULL if the parent has no `categories` row), `account` (an `accounts.qdb_handle`, a budgeted transfer; NULL `category_name`/`category_id`), or `unresolved` (none of these; NULL `category_name`/`category_id`). Every `budgets` row is kept, including unresolved ones with their amounts. Unresolved does not mean a deleted category: some are non-category targets, such as paycheck objects the exporter does not decode yet, so include or exclude them explicitly. Also `rollover_enabled` and `has_manual_rollover_amount` flags. |
 | `report_readable` | Reports flattened with their components. |
 | `unpaired_transfers` | Transfer rows with no linked other leg (opening balances excluded), plus `account_name`. May hold a residue of historical or zero-amount rows, so compare against a prior extract rather than expecting zero; new rows point to a decoding gap or a missing leg. |
 

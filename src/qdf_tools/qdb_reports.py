@@ -709,7 +709,7 @@ CREATE TABLE reports (
 ) STRICT;
 CREATE TABLE report_components (
     id INTEGER PRIMARY KEY,
-    report_definition_id INTEGER NOT NULL REFERENCES reports(id) ON DELETE CASCADE,
+    report_id INTEGER NOT NULL REFERENCES reports(id) ON DELETE CASCADE,
     component_index INTEGER NOT NULL,
     name TEXT NOT NULL,
     report_type INTEGER NOT NULL,
@@ -745,7 +745,7 @@ CREATE TABLE report_components (
     category_filter_mode_code INTEGER,
     category_filter_mode TEXT,
     tag_filter_mode TEXT,
-    UNIQUE(report_definition_id, component_index)
+    UNIQUE(report_id, component_index)
 ) STRICT;
 CREATE TABLE report_filter_groups (
     id INTEGER PRIMARY KEY,
@@ -870,7 +870,7 @@ SELECT
     ), '') AS category_filter_values
 FROM reports AS definition
 JOIN report_components AS component
-  ON component.report_definition_id = definition.id;
+  ON component.report_id = definition.id;
 """
 
 REPORT_SCHEMA_DROP = """
@@ -916,7 +916,7 @@ def write_qdb_reports_to_sqlite(
             for component in report.components:
                 component_cursor = connection.execute(
                     """INSERT INTO report_components(
-                        report_definition_id, component_index, name, report_type,
+                        report_id, component_index, name, report_type,
                         report_type_name, filter_size,
                         organization_code, organization,
                         header_setting_code, header_setting,
@@ -1081,7 +1081,7 @@ def load_qdb_report_component(
                    component.category_filter_mode
             FROM report_components AS component
             JOIN reports AS definition
-              ON definition.id = component.report_definition_id
+              ON definition.id = component.report_id
             WHERE component.name = ?
             ORDER BY definition.qdb_index, component.component_index
             LIMIT 1

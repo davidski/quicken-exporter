@@ -22,9 +22,9 @@ description: Query user-selected SQLite databases containing Quicken extracts fo
    `PRAGMA database_list`, `PRAGMA quick_check` (or `integrity_check`),
    `sqlite_master`, relevant schemas, and `metadata`.
    - Record the SQLite and schema versions, source format and name,
-     `export_date`/`extract_date`, `source_as_of`, row counts, optional tables,
+     `export_date` (`extract_date` before schema 50), `source_as_of`, row counts, optional tables,
      budget and report counts, FI/register links, and balance provenance.
-   - `extract_date` (same as `export_date`) is the date the database was
+   - `export_date` is the date the database was
      written. `source_as_of` is the source QDF's modification time. Neither is
      the end of the data's date coverage.
    - Report fields the extract does not have.
@@ -37,7 +37,9 @@ description: Query user-selected SQLite databases containing Quicken extracts fo
    date and amount.
 5. **Keep identifiers distinct.** Join ordinary foreign keys through
    `accounts.id`. Use native `accounts.qdb_handle` for QDB references, report
-   filters, budget/category references, and `investment_transactions.transfer_account`;
+   filters, budget/category references, and
+   `investment_transactions.transfer_account_qdb_handle` (`transfer_account`
+   before schema 50);
    it is not stable across exports.
 6. **Respect account and transaction semantics.**
    - Accounts: exclude closed and separate accounts by default with

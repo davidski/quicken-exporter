@@ -99,9 +99,9 @@ def test_write_qdb_budgets_materializes_all_budgets_and_preserves_category_join(
         ).fetchone() == (2,)
         assert connection.execute("SELECT COUNT(*) FROM budgets").fetchone() == (24,)
         assert connection.execute(
-            "SELECT budget_name, year, category_qid, month, "
+            "SELECT budget_name, year, category_qdb_handle, month, "
             "budget_amount, secondary_amount "
-            "FROM budgets JOIN categories ON categories.qdb_handle = budgets.category_qid "
+            "FROM budgets JOIN categories ON categories.qdb_handle = budgets.category_qdb_handle "
             "WHERE month = 1 ORDER BY budget_qid"
         ).fetchall() == [
             ("CARVE", 2026, 7101, 1, "12.34", "0.56"),
@@ -140,7 +140,7 @@ def test_write_qdb_budgets_materializes_all_budgets_and_preserves_category_join(
             "year",
             "month",
             "item_index",
-            "category_qid",
+            "category_qdb_handle",
             "category_id",
             "category_name",
             "is_parent_remainder",
@@ -180,14 +180,14 @@ def test_budget_only_nested_category_gets_parent_and_resolves_in_budget_analytic
     with sqlite3.connect(destination) as connection:
         connection.execute(
             "INSERT INTO budgets(budget_qid, budget_name, budget_date, fiscal_year, year, month, "
-            "item_count, item_index, category_qid, flags, budget_amount, secondary_amount) "
+            "item_count, item_index, category_qdb_handle, flags, budget_amount, secondary_amount) "
             "VALUES (1, 'Plan', '2026-01-01', 2026, 2026, 1, 1, 0, 11, 0, '100', '0')"
         )
         assert connection.execute(
             "SELECT name, depth, parent_id IS NOT NULL FROM categories ORDER BY depth"
         ).fetchall() == [("Food", 0, 0), ("Food:Groceries", 1, 1)]
         assert connection.execute(
-            "SELECT category_name FROM budget_analytics WHERE category_qid = 11"
+            "SELECT category_name FROM budget_analytics WHERE category_qdb_handle = 11"
         ).fetchone() == ("Food:Groceries",)
 
 
@@ -212,7 +212,7 @@ def test_group_sentinel_budget_lines_resolve_to_parent_category(tmp_path):
     with sqlite3.connect(destination) as connection:
         connection.executemany(
             "INSERT INTO budgets(budget_qid, budget_name, budget_date, fiscal_year, year, month, "
-            "item_count, item_index, category_qid, flags, budget_amount, secondary_amount) "
+            "item_count, item_index, category_qdb_handle, flags, budget_amount, secondary_amount) "
             "VALUES (1, 'Plan', '2026-01-01', 2026, 2026, 1, 4, ?, ?, 0, ?, '0')",
             [(0, 33, "250.00"), (1, 32, "40.00"), (2, 36, "10.00"), (3, 35, "75.00")],
         )
@@ -227,7 +227,7 @@ def test_group_sentinel_budget_lines_resolve_to_parent_category(tmp_path):
             "SELECT qdb_handle, name, parent_name FROM category_group_sentinels ORDER BY qdb_handle"
         ).fetchall() == [(33, "Food:ZZZZZ", "Food"), (35, "Home:Garden:ZZZZZ", "Home:Garden")]
         assert connection.execute(
-            "SELECT item_index, category_qid, category_name, category_id, "
+            "SELECT item_index, category_qdb_handle, category_name, category_id, "
             "is_parent_remainder, budget_amount FROM budget_analytics ORDER BY item_index"
         ).fetchall() == [
             (0, 33, "Food", category_ids["Food"], 1, "250.00"),
@@ -251,7 +251,7 @@ def test_budget_analytics_category_status_keeps_every_budget_row(tmp_path):
     with sqlite3.connect(destination) as connection:
         connection.executemany(
             "INSERT INTO budgets(budget_qid, budget_name, budget_date, fiscal_year, year, month, "
-            "item_count, item_index, category_qid, flags, budget_amount, secondary_amount) "
+            "item_count, item_index, category_qdb_handle, flags, budget_amount, secondary_amount) "
             "VALUES (1, 'Plan', '2026-01-01', 2026, 2026, 1, 5, ?, ?, 0, ?, '0')",
             [
                 (0, 22, "40.00"),
@@ -263,7 +263,7 @@ def test_budget_analytics_category_status_keeps_every_budget_row(tmp_path):
         )
         category_ids = dict(connection.execute("SELECT name, id FROM categories"))
         assert connection.execute(
-            "SELECT item_index, category_qid, category_status, category_name, category_id, "
+            "SELECT item_index, category_qdb_handle, category_status, category_name, category_id, "
             "budget_amount FROM budget_analytics ORDER BY item_index"
         ).fetchall() == [
             (0, 22, "category", "Food:Groceries", category_ids["Food:Groceries"], "40.00"),

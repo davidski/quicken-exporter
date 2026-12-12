@@ -185,7 +185,7 @@ def write_qdb_budgets_to_sqlite(
         connection.executemany(
             "INSERT INTO budgets("
             "budget_qid, budget_name, budget_date, fiscal_year, year, month, item_count, "
-            "item_index, category_qid, flags, budget_amount, secondary_amount) "
+            "item_index, category_qdb_handle, flags, budget_amount, secondary_amount) "
             "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             amount_rows,
         )

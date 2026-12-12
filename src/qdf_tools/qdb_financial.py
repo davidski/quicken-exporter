@@ -1689,7 +1689,7 @@ def write_qdb_investment_transactions_to_sqlite(
                     account_id, transaction_id, register_key,
                     transaction_date, security_id, shares, price, investment_amount,
                     transaction_amount, backfill_pair_ref, is_backfill_cash,
-                    transfer_qdb_register_ref, transfer_account, native_cash_balance,
+                    transfer_qdb_register_ref, transfer_account_qdb_handle, native_cash_balance,
                     transaction_type
                 ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                 rows,
@@ -1728,12 +1728,12 @@ def write_qdb_investment_transactions_to_sqlite(
                 """UPDATE transactions
                    SET transfer_account = (
                            SELECT a.name FROM investment_transactions i
-                           JOIN accounts a ON a.qdb_handle = i.transfer_account
+                           JOIN accounts a ON a.qdb_handle = i.transfer_account_qdb_handle
                            WHERE i.transaction_id = transactions.id
                              AND a.id <> transactions.account_id)
                    WHERE transfer_account IS NULL
                      AND id IN (SELECT transaction_id FROM investment_transactions
-                                WHERE transfer_account IS NOT NULL)"""
+                                WHERE transfer_account_qdb_handle IS NOT NULL)"""
             )
     return len(rows), linked
 
