@@ -15,6 +15,11 @@
   "pre-commit": {
     "enabled": true
   },
+  "pep723": {
+    "managerFilePatterns": [
+      "/^scripts/.+\\.py$/"
+    ]
+  },
   "packageRules": [
     {
       "description": "Automerge after CI: GitHub Actions (non-major)",
@@ -46,6 +51,13 @@
       "matchPackageNames": [
         "ruff",
         "astral-sh/ruff-pre-commit"
+      ]
+    },
+    {
+      "description": "openpyxl in the script header and dev group update together, one PR",
+      "groupName": "openpyxl",
+      "matchPackageNames": [
+        "openpyxl"
       ]
     },
     {
