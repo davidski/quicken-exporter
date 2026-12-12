@@ -5,6 +5,7 @@ import struct
 from decimal import Decimal
 
 import pytest
+from qdb_fixtures import write_catalog
 
 from qdf_tools.qdb_financial import (
     _investment_cash_delta,
@@ -56,11 +57,7 @@ def test_parse_qdb_type13c(tmp_path):
 
 
 def test_qdb_register_clear_status_is_decoded(tmp_path):
-    catalog = bytearray(850)
-    struct.pack_into("<I", catalog, 0, 42)
-    catalog[4] = 3
-    catalog[5 : 5 + len(b"Checking\x00")] = b"Checking\x00"
-    (tmp_path / "qdb-type-080.bin").write_bytes(struct.pack("<II", 850, 1) + catalog)
+    write_catalog(tmp_path, (42, 3, "Checking"))
 
     records = []
     for register_ref, day in ((1001, 15), (1002, 27), (1003, 30)):
@@ -74,9 +71,9 @@ def test_qdb_register_clear_status_is_decoded(tmp_path):
     )
     (tmp_path / "qdb-register-splits.tsv").write_text(
         "register_ref\tsplit_index\tcategory_handle\ttransfer_handle\tmemo_ref\tamount_cents\traw_hex\taccount\tkey\n"
-        "142662\t0\t4198\t42\t0\t12345\t00\t14\t2626\n"
-        "142662\t1\t5077\t42\t0\t-678\t00\t14\t2626\n"
-        "142662\t2\t0\t42\t0\t0\t00\t14\t2626\n",
+        "800002\t0\t7103\t42\t0\t12345\t00\t14\t5002\n"
+        "800002\t1\t7104\t42\t0\t-678\t00\t14\t5002\n"
+        "800002\t2\t0\t42\t0\t0\t00\t14\t5002\n",
         encoding="utf-8",
     )
     (tmp_path / "qdb-register-clear-status.tsv").write_text(
@@ -101,14 +98,7 @@ def test_qdb_register_clear_status_is_decoded(tmp_path):
 
 
 def test_qdb_register_and_split_tags_are_exported(tmp_path):
-    catalog = bytearray(850)
-    struct.pack_into("<I", catalog, 0, 42)
-    catalog[4] = 3
-    catalog[5 : 5 + len(b"Checking\x00")] = b"Checking\x00"
-    groceries = bytearray(850)
-    struct.pack_into("<I", groceries, 0, 5)
-    groceries[5 : 5 + len(b"Groceries\x00")] = b"Groceries\x00"
-    (tmp_path / "qdb-type-080.bin").write_bytes(struct.pack("<II", 850, 2) + catalog + groceries)
+    write_catalog(tmp_path, (42, 3, "Checking"), (5, 0, "Groceries"))
     tag = bytearray(135)
     struct.pack_into("<I", tag, 0, 7)
     tag[4 : 4 + len(b"Vacation\x00")] = b"Vacation\x00"
@@ -147,11 +137,7 @@ def test_qdb_register_and_split_tags_are_exported(tmp_path):
 
 
 def test_qdb_register_commission_is_decoded(tmp_path):
-    catalog = bytearray(850)
-    struct.pack_into("<I", catalog, 0, 42)
-    catalog[4] = 3
-    catalog[5 : 5 + len(b"Brokerage\x00")] = b"Brokerage\x00"
-    (tmp_path / "qdb-type-080.bin").write_bytes(struct.pack("<II", 850, 1) + catalog)
+    write_catalog(tmp_path, (42, 3, "Brokerage"))
 
     records = []
     for register_ref, commission_cents in ((2001, 1995), (2002, 0)):
@@ -181,11 +167,7 @@ def test_qdb_register_commission_is_decoded(tmp_path):
 
 
 def test_investment_register_amount_sign_follows_action(tmp_path):
-    catalog = bytearray(850)
-    struct.pack_into("<I", catalog, 0, 42)
-    catalog[4] = 8
-    catalog[5 : 5 + len(b"Brokerage\x00")] = b"Brokerage\x00"
-    (tmp_path / "qdb-type-080.bin").write_bytes(struct.pack("<II", 850, 1) + catalog)
+    write_catalog(tmp_path, (42, 8, "Brokerage"))
     records = []
     for register_ref in (4001, 4002, 4003):
         record = bytearray(211)
@@ -228,15 +210,7 @@ def test_investment_register_amount_sign_follows_action(tmp_path):
 
 
 def test_qdb_register_number_falls_back_to_register_body(tmp_path):
-    catalog = bytearray(850)
-    struct.pack_into("<I", catalog, 0, 42)
-    catalog[4] = 3
-    catalog[5 : 5 + len(b"Checking\x00")] = b"Checking\x00"
-    brokerage = bytearray(850)
-    struct.pack_into("<I", brokerage, 0, 43)
-    brokerage[4] = 8
-    brokerage[5 : 5 + len(b"Brokerage\x00")] = b"Brokerage\x00"
-    (tmp_path / "qdb-type-080.bin").write_bytes(struct.pack("<II", 850, 2) + catalog + brokerage)
+    write_catalog(tmp_path, (42, 3, "Checking"), (43, 8, "Brokerage"))
 
     records = []
     for register_ref, account, inline, encoded in (
@@ -312,15 +286,7 @@ def test_write_qdb_account_status_to_sqlite(tmp_path):
 def test_write_qdb_account_status_materializes_native_catalog_accounts(tmp_path):
     destination = tmp_path / "export.sqlite"
     write_transactions(destination, [])
-    record = bytearray(850)
-    struct.pack_into("<I", record, 0, 9)
-    record[4] = 6
-    record[5 : 5 + len(b"Main Home") + 1] = b"Main Home\x00"
-    asset = bytearray(850)
-    struct.pack_into("<I", asset, 0, 10)
-    asset[4] = 6
-    asset[5 : 5 + len(b"Car One") + 1] = b"Car One\x00"
-    (tmp_path / "qdb-type-080.bin").write_bytes(struct.pack("<II", 850, 2) + record + asset)
+    write_catalog(tmp_path, (9, 6, "Main Home"), (10, 6, "Car One"))
     (tmp_path / "qdb-account-status.tsv").write_text(
         "qdb_handle\taccount_type\taccount_subtype\tis_closed\tis_separate\tis_hidden_in_bar\tis_hidden_in_list\n"
         "9\t2\t3\t0\t0\t0\t0\n"
@@ -338,16 +304,7 @@ def test_write_qdb_account_status_materializes_native_catalog_accounts(tmp_path)
 def test_write_qdb_account_status_classifies_asset_subtypes(tmp_path):
     destination = tmp_path / "export.sqlite"
     write_transactions(destination, [])
-    catalog = bytearray(850 * 2)
-    for offset, handle, name in (
-        (0, 9, "Main Home"),
-        (850, 10, "Car One"),
-    ):
-        struct.pack_into("<I", catalog, offset, handle)
-        catalog[offset + 4] = 6
-        encoded = name.encode() + b"\x00"
-        catalog[offset + 5 : offset + 5 + len(encoded)] = encoded
-    (tmp_path / "qdb-type-080.bin").write_bytes(struct.pack("<II", 850, 2) + catalog)
+    write_catalog(tmp_path, (9, 6, "Main Home"), (10, 6, "Car One"))
     (tmp_path / "qdb-account-status.tsv").write_text(
         "qdb_handle\taccount_type\taccount_subtype\tis_closed\tis_separate\t"
         "is_hidden_in_bar\tis_hidden_in_list\n"
@@ -373,7 +330,7 @@ def test_write_qdb_account_status_rejects_old_header(tmp_path):
         encoding="utf-8",
     )
 
-    with pytest.raises(ValueError, match="unexpected"):
+    with pytest.raises(ValueError, match=r"unexpected qdb-account-status\.tsv header"):
         write_qdb_account_status_to_sqlite(tmp_path, destination)
 
 
@@ -381,16 +338,11 @@ def test_export_qdb_financial_always_excludes_internal_accounts(tmp_path):
     source = tmp_path / "extract"
     source.mkdir()
     (source / "qdb-type-13c.bin").write_bytes(struct.pack("<II", 961, 0))
-    catalog = bytearray(850 * 2)
-    for offset, handle, name in (
-        (0, 1, "Tax Impact of 401(k) Accounts"),
-        (850, 2, "Unspecified Bill Presentment Account"),
-    ):
-        struct.pack_into("<I", catalog, offset, handle)
-        catalog[offset + 4] = 3
-        encoded = name.encode() + b"\x00"
-        catalog[offset + 5 : offset + 5 + len(encoded)] = encoded
-    (source / "qdb-type-080.bin").write_bytes(struct.pack("<II", 850, 2) + catalog)
+    write_catalog(
+        source,
+        (1, 3, "Tax Impact of 401(k) Accounts"),
+        (2, 3, "Unspecified Bill Presentment Account"),
+    )
     (source / "qdb-type-134.bin").write_bytes(struct.pack("<II", 211, 0))
     (source / "qdb-account-map-134.bin").write_bytes(struct.pack("<4sIII", b"QATM", 1, 211, 0))
     (source / "qdb-account-status.tsv").write_text(
@@ -413,12 +365,7 @@ def test_export_metadata_investment_counts_exclude_internal_account_rows(tmp_pat
     (source / "qdb-type-13c.bin").write_bytes(struct.pack("<II", 961, 0))
     (source / "qdb-type-134.bin").write_bytes(struct.pack("<II", 211, 0))
     (source / "qdb-account-map-134.bin").write_bytes(struct.pack("<4sIII", b"QATM", 1, 211, 0))
-    catalog = bytearray(850)
-    struct.pack_into("<I", catalog, 0, 1)
-    catalog[4] = 3
-    name = b"Tax Impact of 401(k) Accounts\x00"
-    catalog[5 : 5 + len(name)] = name
-    (source / "qdb-type-080.bin").write_bytes(struct.pack("<II", 850, 1) + bytes(catalog))
+    write_catalog(source, (1, 3, "Tax Impact of 401(k) Accounts"))
     (source / "qdb-investment-transactions.tsv").write_text(
         "register_ref\taccount\tkey\tsecurity_ref\tshares\tprice\tinvestment_amount\t"
         "transaction_amount\tbackfill_pair\tis_backfill_cash\ttransfer_qid\t"
@@ -772,11 +719,7 @@ def test_parse_qdb_financial_extract_joins_account_name(tmp_path):
     struct.pack_into("<q", record, 0x61, 1250)
     (tmp_path / "qdb-type-13c.bin").write_bytes(struct.pack("<II", 961, 1) + record)
 
-    catalog = bytearray(850)
-    struct.pack_into("<I", catalog, 0, 42)
-    catalog[4] = 3
-    catalog[5:16] = b"Checking X\x00"
-    (tmp_path / "qdb-type-080.bin").write_bytes(struct.pack("<II", 850, 1) + catalog)
+    write_catalog(tmp_path, (42, 3, "Checking X"))
 
     index = bytearray(211)
     struct.pack_into("<II", index, 0, 1, 42)
@@ -799,11 +742,7 @@ def test_parse_qdb_financial_extract_resolves_category_string_slot(tmp_path):
     struct.pack_into("<I", record, 0xA0, 9001)
     (tmp_path / "qdb-type-13c.bin").write_bytes(struct.pack("<II", 961, 1) + record)
 
-    catalog = bytearray(850)
-    struct.pack_into("<I", catalog, 0, 42)
-    catalog[4] = 7
-    catalog[5:16] = b"Checking X\x00"
-    (tmp_path / "qdb-type-080.bin").write_bytes(struct.pack("<II", 850, 1) + catalog)
+    write_catalog(tmp_path, (42, 7, "Checking X"))
 
     index = bytearray(211)
     struct.pack_into("<II", index, 0, 1, 42)
@@ -824,19 +763,11 @@ def test_parse_qdb_financial_extract_resolves_category_handle(tmp_path):
     struct.pack_into("<I", record, 0, 1)
     (tmp_path / "qdb-type-13c.bin").write_bytes(struct.pack("<II", 961, 1) + record)
 
-    account = bytearray(850)
-    struct.pack_into("<I", account, 0, 42)
-    account[4] = 3
-    account[5:14] = b"Checking\x00"
-    category = bytearray(850)
-    struct.pack_into("<I", category, 0, 4241)
-    category[4] = 1
-    category[5:15] = b"Utilities\x00"
-    (tmp_path / "qdb-type-080.bin").write_bytes(struct.pack("<II", 850, 2) + account + category)
+    write_catalog(tmp_path, (42, 3, "Checking"), (7105, 1, "Utilities"))
 
     index = bytearray(211)
     struct.pack_into("<I", index, 0, 1)
-    struct.pack_into("<I", index, 0x4E, 4241)
+    struct.pack_into("<I", index, 0x4E, 7105)
     (tmp_path / "qdb-type-134.bin").write_bytes(struct.pack("<II", 211, 1) + index)
     (tmp_path / "qdb-account-map-134.bin").write_bytes(
         struct.pack("<4sIII", b"QATM", 1, 211, 1) + struct.pack("<II", 42, 1) + index
@@ -845,16 +776,16 @@ def test_parse_qdb_financial_extract_resolves_category_handle(tmp_path):
     transaction = parse_qdb_financial_extract(tmp_path)[0]
 
     assert transaction.category == "Utilities"
-    assert transaction.raw["qdb_category_string_id"] == 4241
+    assert transaction.raw["qdb_category_string_id"] == 7105
 
 
 def test_parse_qdb_financial_extract_prefers_normalized_pending_payee(tmp_path):
     record = bytearray(961)
     struct.pack_into("<I", record, 0, 1)
-    struct.pack_into("<I", record, 0x74, (126 << 24) | (8 << 16) | (17 << 8))
+    struct.pack_into("<I", record, 0x74, (125 << 24) | (2 << 16) | (3 << 8))
     struct.pack_into("<q", record, 0x61, -300)
     record[0x15 : 0x15 + 17] = b"ACME NORTH GARAGE"
-    record[0x81 : 0x81 + 11] = b"33164828940"
+    record[0x81 : 0x81 + 11] = b"90000000011"
     header = struct.pack("<II", 961, 1)
     (tmp_path / "qdb-type-13c.bin").write_bytes(header + record)
     (tmp_path / "qdb-type-08e.bin").write_bytes(header + record)
@@ -864,11 +795,7 @@ def test_parse_qdb_financial_extract_prefers_normalized_pending_payee(tmp_path):
     struct.pack_into("<I", payee_record, 0x67, 52847)
     (tmp_path / "qdb-type-0b7.bin").write_bytes(struct.pack("<II", 211, 1) + payee_record)
 
-    catalog = bytearray(850)
-    struct.pack_into("<I", catalog, 0, 42)
-    catalog[4] = 3
-    catalog[5:14] = b"Checking\x00"
-    (tmp_path / "qdb-type-080.bin").write_bytes(struct.pack("<II", 850, 1) + catalog)
+    write_catalog(tmp_path, (42, 3, "Checking"))
     index = bytearray(211)
     struct.pack_into("<II", index, 0, 1, 42)
     (tmp_path / "qdb-type-134.bin").write_bytes(struct.pack("<II", 211, 1) + index)
@@ -905,18 +832,18 @@ def test_parse_qdb_financial_extract_prefers_normalized_pending_payee(tmp_path):
 def test_parse_qdb_financial_extract_uses_native_register_memo(tmp_path):
     record = bytearray(961)
     struct.pack_into("<I", record, 0, 1)
-    struct.pack_into("<I", record, 0x74, (126 << 24) | (8 << 16) | (17 << 8))
-    struct.pack_into("<q", record, 0x61, -10066)
-    record[0x15:0x1B] = b"LTCINS"
-    record[0x81 : 0x81 + 15] = b"202608050000001"
+    struct.pack_into("<I", record, 0x74, (125 << 24) | (2 << 16) | (3 << 8))
+    struct.pack_into("<q", record, 0x61, -4321)
+    record[0x15:0x1B] = b"PAYEE1"
+    record[0x81 : 0x81 + 15] = b"900000000000015"
     (tmp_path / "qdb-type-13c.bin").write_bytes(struct.pack("<II", 961, 1) + record)
 
     legacy = bytearray(record)
-    struct.pack_into("<I", legacy, 0, 142661)
+    struct.pack_into("<I", legacy, 0, 800001)
     (tmp_path / "qdb-type-086.bin").write_bytes(struct.pack("<II", 961, 1) + legacy)
     (tmp_path / "qdb-register-memo.tsv").write_text(
         "register_ref\tmemo_ref\tmemo\tpayee\tcheck_number\taccount\tkey\n"
-        "142661\t39783\tLong term care insurance\tLTCINS\t1234\t8\t12196\n",
+        "800001\t6001\tSynthetic memo text\tPAYEE1\t1234\t8\t5001\n",
         encoding="utf-8",
     )
     (tmp_path / "qdb-canonical-check-numbers.tsv").write_text(
@@ -924,11 +851,7 @@ def test_parse_qdb_financial_extract_uses_native_register_memo(tmp_path):
         encoding="utf-8",
     )
 
-    catalog = bytearray(850)
-    struct.pack_into("<I", catalog, 0, 8)
-    catalog[4] = 3
-    catalog[5:14] = b"Checking\x00"
-    (tmp_path / "qdb-type-080.bin").write_bytes(struct.pack("<II", 850, 1) + catalog)
+    write_catalog(tmp_path, (8, 3, "Checking"))
     index = bytearray(211)
     struct.pack_into("<II", index, 0, 1, 8)
     (tmp_path / "qdb-type-134.bin").write_bytes(struct.pack("<II", 211, 1) + index)
@@ -938,43 +861,38 @@ def test_parse_qdb_financial_extract_uses_native_register_memo(tmp_path):
 
     transaction = parse_qdb_financial_extract(tmp_path)[0]
 
-    assert transaction.memo == "Long term care insurance"
+    assert transaction.memo == "Synthetic memo text"
     assert transaction.number == "1234"
-    assert transaction.fit_id == "202608050000001"
+    assert transaction.fit_id == "900000000000015"
 
 
 def test_parse_qdb_financial_extract_uses_native_register_splits(tmp_path):
     record = bytearray(961)
     struct.pack_into("<I", record, 0, 1)
-    struct.pack_into("<I", record, 0x74, (126 << 24) | (7 << 16) | (27 << 8))
-    struct.pack_into("<q", record, 0x61, 41774)
+    struct.pack_into("<I", record, 0x74, (125 << 24) | (2 << 16) | (3 << 8))
+    struct.pack_into("<q", record, 0x61, 11667)
     record[0x15 : 0x15 + 14] = b"Example Mutual"
     record[0x81 : 0x81 + 15] = b"202607270000001"
     header = struct.pack("<II", 961, 1)
     (tmp_path / "qdb-type-13c.bin").write_bytes(header + record)
     legacy = bytearray(record)
-    struct.pack_into("<I", legacy, 0, 142662)
+    struct.pack_into("<I", legacy, 0, 800002)
     (tmp_path / "qdb-type-086.bin").write_bytes(header + legacy)
     (tmp_path / "qdb-register-splits.tsv").write_text(
         "register_ref\tsplit_index\tcategory_handle\ttransfer_handle\tmemo_ref\tamount_cents\traw_hex\taccount\tkey\n"
-        "142662\t0\t4198\t42\t0\t12345\t00\t14\t2626\n"
-        "142662\t1\t5077\t42\t0\t-678\t00\t14\t2626\n"
-        "142662\t2\t0\t42\t0\t0\t00\t14\t2626\n",
+        "800002\t0\t7103\t42\t0\t12345\t00\t14\t5002\n"
+        "800002\t1\t7104\t42\t0\t-678\t00\t14\t5002\n"
+        "800002\t2\t0\t42\t0\t0\t00\t14\t5002\n",
         encoding="utf-8",
     )
 
-    catalog = bytearray(850 * 4)
-    struct.pack_into("<I", catalog, 0, 14)
-    catalog[4] = 3
-    catalog[5 : 5 + len(b"Pat\x00")] = b"Pat\x00"
-    struct.pack_into("<I", catalog, 850, 4198)
-    catalog[850 + 5 : 850 + 5 + len(b"Pension\x00")] = b"Pension\x00"
-    struct.pack_into("<I", catalog, 1700, 5077)
-    catalog[1700 + 5 : 1700 + 5 + len(b"Tax Spouse:State\x00")] = b"Tax Spouse:State\x00"
-    struct.pack_into("<I", catalog, 2550, 42)
-    catalog[2550 + 4] = 3
-    catalog[2550 + 5 : 2550 + 5 + len(b"Checking (Bank)\x00")] = b"Checking (Bank)\x00"
-    (tmp_path / "qdb-type-080.bin").write_bytes(struct.pack("<II", 850, 4) + catalog)
+    write_catalog(
+        tmp_path,
+        (14, 3, "Pat"),
+        (7103, 0, "Pension"),
+        (7104, 0, "Tax:State"),
+        (42, 3, "Checking (Bank)"),
+    )
     index = bytearray(211)
     struct.pack_into("<II", index, 0, 1, 14)
     (tmp_path / "qdb-type-134.bin").write_bytes(struct.pack("<II", 211, 1) + index)
@@ -987,19 +905,19 @@ def test_parse_qdb_financial_extract_uses_native_register_splits(tmp_path):
     assert transaction.category == "--Split--"
     assert [(split.category, split.amount) for split in transaction.splits] == [
         ("Pension", Decimal("123.45")),
-        ("Tax Spouse:State", Decimal("-6.78")),
+        ("Tax:State", Decimal("-6.78")),
         ("[Checking (Bank)]", Decimal("0")),
     ]
 
     # The transfer line's leg sits in its account and points back at the split parent,
     # which carries the register ref its split lines are keyed on.
-    transaction.raw["qdb_register_ref"] = 142662
+    transaction.raw["qdb_register_ref"] = 800002
     leg = QifTransaction(
         account="Checking (Bank)",
         date=transaction.date,
         amount=Decimal("0"),
         category="[Pat]",
-        raw={"qdb_register_ref": 900001, "qdb_transfer_register_ref": 142662},
+        raw={"qdb_register_ref": 900001, "qdb_transfer_register_ref": 800002},
     )
     destination = tmp_path / "export.sqlite"
     write_transactions(destination, [transaction, leg])
@@ -1021,7 +939,7 @@ def test_parse_qdb_financial_extract_uses_fitid_register_category_and_transfer(t
     ):
         record = bytearray(961)
         struct.pack_into("<I", record, 0, internal_id)
-        struct.pack_into("<I", record, 0x74, (126 << 24) | (8 << 16) | (17 << 8))
+        struct.pack_into("<I", record, 0x74, (125 << 24) | (2 << 16) | (3 << 8))
         struct.pack_into("<q", record, 0x61, amount)
         record[0x15 : 0x15 + len(payee)] = payee.encode()
         record[0x81 : 0x81 + len(fit_id)] = fit_id.encode()
@@ -1041,7 +959,7 @@ def test_parse_qdb_financial_extract_uses_fitid_register_category_and_transfer(t
 
     register_records = []
     for register_ref, amount, payee_id, category_handle in (
-        (9001, -1250, 1001, 4241),
+        (9001, -1250, 1001, 7105),
         (9002, -5000, 1002, 43),
     ):
         register = bytearray(211)
@@ -1056,17 +974,7 @@ def test_parse_qdb_financial_extract_uses_fitid_register_category_and_transfer(t
         struct.pack("<II", 211, len(register_records)) + b"".join(register_records)
     )
 
-    catalog = bytearray(850 * 3)
-    for offset, handle, account_type, name in (
-        (0, 42, 3, "Checking"),
-        (850, 43, 3, "Savings"),
-        (1700, 4241, 1, "Groceries"),
-    ):
-        struct.pack_into("<I", catalog, offset, handle)
-        catalog[offset + 4] = account_type
-        encoded = name.encode() + bytes([0])
-        catalog[offset + 5 : offset + 5 + len(encoded)] = encoded
-    (tmp_path / "qdb-type-080.bin").write_bytes(struct.pack("<II", 850, 3) + catalog)
+    write_catalog(tmp_path, (42, 3, "Checking"), (43, 3, "Savings"), (7105, 1, "Groceries"))
 
     indexes = []
     for internal_id in (1, 2):
@@ -1109,7 +1017,7 @@ def test_write_transactions_materializes_tags_table(tmp_path):
     destination = tmp_path / "export.sqlite"
     write_transactions(
         destination,
-        [QifTransaction(account="Checking", payee="Airline", tag="Vacation")],
+        [QifTransaction(account="Checking", payee="Example Airline", tag="Vacation")],
     )
 
     with sqlite3.connect(destination) as connection:
@@ -1122,20 +1030,20 @@ def test_write_qdb_scheduled_transactions_to_sqlite(tmp_path):
     write_transactions(destination, [], source_name="test")
     with sqlite3.connect(destination) as connection:
         connection.execute(
-            "INSERT INTO accounts(name, qdb_handle) VALUES ('Checking', 8), ('Visa', 816), ('Loan', 1032)"
+            "INSERT INTO accounts(name, qdb_handle) VALUES ('Checking', 8), ('Visa', 901), ('Loan', 902)"
         )
         connection.execute(
-            "INSERT INTO categories(name, qdb_handle) VALUES ('Utilities:Internet', 4344), ('Interest', 6005)"
+            "INSERT INTO categories(name, qdb_handle) VALUES ('Utilities:Internet', 7106), ('Interest', 7107)"
         )
     header = "qid\taccount\ttransfer_account\tcategory\tnext_date\tend_date\tremaining_payments\tamount_cents\tstored_amount_cents\tamount_type\tpayee\tmemo\tfrequency\tmethod\tlead_days\tremind_type"
     (tmp_path / "qdb-scheduled-transactions.tsv").write_text(
         header + "\n"
-        "3\t816\t0\t4344\t2026-09-10\t\t999\t-11000\t-11000\t0\tSpectrum\tAcct 1\tMonthly\tPayment\t5\t1\n"
-        "2\t8\t1032\t0\t2026-10-02\t2029-10-02\t37\t-22384\t-22384\t1\tBank\t\tMonthly\tPayment\t7\t0\n",
+        "3\t901\t0\t7106\t2026-09-10\t\t999\t-11000\t-11000\t0\tExample ISP\tMemo\tMonthly\tPayment\t5\t1\n"
+        "2\t8\t902\t0\t2026-10-02\t2029-10-02\t37\t-12345\t-12345\t1\tBank\t\tMonthly\tPayment\t7\t0\n",
         encoding="utf-8",
     )
     (tmp_path / "qdb-scheduled-transaction-splits.tsv").write_text(
-        "qid\tline\tcategory\ttransfer\tamount_cents\n2\t0\t1032\t0\t-22380\n2\t1\t6005\t0\t-4\n",
+        "qid\tline\tcategory\ttransfer\tamount_cents\n2\t0\t902\t0\t-12341\n2\t1\t7107\t0\t-4\n",
         encoding="utf-8",
     )
 
@@ -1157,7 +1065,7 @@ def test_write_qdb_scheduled_transactions_to_sqlite(tmp_path):
             "2026-10-02",
             "2029-10-02",
             37,
-            "-223.84",
+            "-123.45",
             "estimated",
             None,
             "Loan",
@@ -1178,7 +1086,7 @@ def test_write_qdb_scheduled_transactions_to_sqlite(tmp_path):
             5,
         ),
     ]
-    assert splits == [(0, None, "Loan", "-223.80"), (1, "Interest", None, "-0.04")]
+    assert splits == [(0, None, "Loan", "-123.41"), (1, "Interest", None, "-0.04")]
     with sqlite3.connect(destination) as connection:
         linked = connection.execute(
             "SELECT s.qdb_qid, c.name FROM scheduled_transactions s "
@@ -1197,7 +1105,7 @@ def test_export_records_source_as_of(tmp_path, monkeypatch, explicit):
     source = tmp_path / "extract"
     source.mkdir()
     (source / "qdb-type-13c.bin").write_bytes(struct.pack("<II", 961, 0))
-    (source / "qdb-type-080.bin").write_bytes(struct.pack("<II", 850, 0))
+    write_catalog(source)
     (source / "qdb-account-map-134.bin").write_bytes(struct.pack("<4sIII", b"QATM", 1, 211, 0))
     qdf = tmp_path / "source.QDF"
     qdf.write_bytes(b"")
@@ -1208,12 +1116,14 @@ def test_export_records_source_as_of(tmp_path, monkeypatch, explicit):
     )
 
     destination = tmp_path / "financial.sqlite"
+    today_before = dt.date.today().isoformat()
     export_qdb_financial_to_sqlite(source, destination, qdf_path=qdf, source_as_of=explicit)
 
     with sqlite3.connect(destination) as db:
         metadata = dict(db.execute("SELECT key, value FROM metadata"))
     assert metadata["source_as_of"] == (explicit or modified.isoformat(timespec="seconds"))
-    assert metadata["export_date"] == metadata["extract_date"] == dt.date.today().isoformat()
+    assert metadata["export_date"] == metadata["extract_date"]
+    assert metadata["export_date"] in {today_before, dt.date.today().isoformat()}
 
 
 def test_investment_value_is_the_sum_of_rounded_positions(tmp_path):
@@ -1251,7 +1161,7 @@ def test_investment_leg_links_to_split_parent_named_only_by_sidecar(tmp_path, mo
     source = tmp_path / "extract"
     source.mkdir()
     (source / "qdb-type-13c.bin").write_bytes(struct.pack("<II", 961, 0))
-    (source / "qdb-type-080.bin").write_bytes(struct.pack("<II", 850, 0))
+    write_catalog(source)
     (source / "qdb-account-map-134.bin").write_bytes(struct.pack("<4sIII", b"QATM", 1, 211, 0))
     rows = [
         QifTransaction(
@@ -1280,6 +1190,8 @@ def test_investment_leg_links_to_split_parent_named_only_by_sidecar(tmp_path, mo
             },
         ),
     ]
+    # Register decoding has its own tests above; stubbing it here keeps this test on the
+    # investment-sidecar linking step without hand-building 0xf7 split records.
     monkeypatch.setattr(
         "qdf_tools.qdb_financial.parse_qdb_register_transactions", lambda directory: rows
     )

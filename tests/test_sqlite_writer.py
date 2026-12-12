@@ -7,7 +7,6 @@ import pytest
 from qdf_tools.qdb_reports import REPORT_SCHEMA
 from qdf_tools.qif import QifCategory, QifSplit, QifTransaction
 from qdf_tools.sqlite_export import (
-    CENTS_SOURCE_COLUMNS,
     SCHEMA,
     _money,
     _quantity,
@@ -24,6 +23,8 @@ def _write_linked(destination, rows):
 
 def test_records_export_with_splits_accounts_and_schema_metadata(tmp_path):
     destination = tmp_path / "export.sqlite"
+    # Read the clock on both sides of the export so a run across midnight still passes.
+    today_before = dt.date.today().isoformat()
     count = write_transactions(
         destination,
         [
@@ -69,8 +70,7 @@ def test_records_export_with_splits_accounts_and_schema_metadata(tmp_path):
         extract_date = db.execute(
             "SELECT value FROM metadata WHERE key = 'extract_date'"
         ).fetchone()[0]
-        assert extract_date == dt.date.today().isoformat()
-        assert dt.date.fromisoformat(extract_date).isoformat() == extract_date
+        assert extract_date in {today_before, dt.date.today().isoformat()}
         columns = {row[1] for row in db.execute("PRAGMA table_info(transactions)")}
         assert "address" not in columns
         assert db.execute(
@@ -265,13 +265,13 @@ def test_category_and_tag_are_stored_in_separate_columns(tmp_path):
         [
             QifTransaction(
                 account="Checking",
-                date=dt.date(2022, 3, 14),
-                amount=Decimal("-30"),
-                payee="American Airlines",
+                date=dt.date(2021, 5, 6),
+                amount=Decimal("-45"),
+                payee="Example Airline",
                 category="Travel:Air Travel",
                 tag="Vacation",
                 splits=[
-                    QifSplit(category="Travel:Air Travel", tag="Vacation", amount=Decimal("-30"))
+                    QifSplit(category="Travel:Air Travel", tag="Vacation", amount=Decimal("-45"))
                 ],
             )
         ],
@@ -517,15 +517,11 @@ def test_split_transfer_column_migrates_from_previous_shape(tmp_path):
 
 def test_unexpected_cleared_value_is_rejected(tmp_path):
     destination = tmp_path / "export.sqlite"
-    try:
+    with pytest.raises(sqlite3.IntegrityError, match=r"CHECK constraint failed: .*cleared"):
         write_transactions(
             destination,
             [QifTransaction(account="Checking", date=dt.date(2024, 1, 1), cleared="?")],
         )
-    except sqlite3.IntegrityError as error:
-        assert "CHECK constraint failed" in str(error)
-    else:
-        raise AssertionError("cleared='?' was accepted")
 
 
 def test_old_unconstrained_tables_are_recreated_with_checks(tmp_path):
@@ -591,9 +587,29 @@ def test_money_and_quantities_have_fixed_scale(tmp_path):
             "SELECT amount_cents, commission_cents, typeof(amount_cents) FROM transactions"
         ).fetchone() == (4210, 0, "integer")
         assert db.execute("SELECT amount_cents FROM transaction_splits").fetchone() == (4200,)
-        for table, sources in CENTS_SOURCE_COLUMNS.items():
+        # The documented money columns, listed independently of CENTS_SOURCE_COLUMNS
+        # so dropping one from that constant fails here.
+        for table, cents_columns in {
+            "budgets": {"budget_amount_cents", "secondary_amount_cents"},
+            "investment_transactions": {
+                "investment_amount_cents",
+                "transaction_amount_cents",
+                "native_cash_balance_cents",
+            },
+            "investment_account_balance_periods": {
+                "cash_balance_cents",
+                "investment_value_cents",
+                "total_value_cents",
+            },
+            "investment_position_balance_periods": {"market_value_cents"},
+            "transactions": {"amount_cents", "commission_cents"},
+            "transaction_splits": {"amount_cents"},
+            "scheduled_transactions": {"amount_cents", "stored_amount_cents"},
+            "scheduled_transaction_splits": {"amount_cents"},
+            "fi_transactions": {"amount_cents"},
+        }.items():
             columns = {row[1] for row in db.execute(f"PRAGMA table_xinfo({table})")}
-            assert {f"{source}_cents" for source in sources} <= columns
+            assert cents_columns <= columns, table
 
 
 @pytest.mark.parametrize("value", ["NaN", "sNaN", "Infinity", "-Infinity"])
