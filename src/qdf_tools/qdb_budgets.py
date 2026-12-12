@@ -39,6 +39,29 @@ class QdbBudgetYear:
     item_count: int
     record: bytes
 
+    @property
+    def fiscal_year(self) -> int:
+        """Quicken's label: a budget not starting in January is named by its end year."""
+        return self.date.year + (self.date.month != 1)
+
+    @property
+    def calendar_months(self) -> list[tuple[int, int]]:
+        """Calendar (year, month) of each of the 12 slots; slot 1 is the start month."""
+        start = self.date.year * 12 + self.date.month - 1
+        return [(index // 12, index % 12 + 1) for index in range(start, start + 12)]
+
+
+def _check_budget_month_overlaps(years: list[QdbBudgetYear]) -> None:
+    owners: dict[tuple[int, int, int], int] = {}
+    for year in years:
+        for calendar_year, month in year.calendar_months:
+            owner = owners.setdefault((year.budget_qid, calendar_year, month), year.qid)
+            if owner != year.qid:
+                raise ValueError(
+                    f"budget {year.budget_qid} year records {owner} and {year.qid} "
+                    f"both cover {calendar_year}-{month:02d}"
+                )
+
 
 def _cstring(value: bytes) -> str:
     return value.split(b"\0", 1)[0].decode("cp1252", errors="replace").strip()
@@ -123,6 +146,7 @@ def write_qdb_budgets_to_sqlite(
             "budget years reference missing budget headers: "
             + ", ".join(str(qid) for qid in missing_headers)
         )
+    _check_budget_month_overlaps(years)
 
     header_by_qid = {header.qid: header for header in headers}
     amount_rows = []
@@ -138,7 +162,8 @@ def write_qdb_budgets_to_sqlite(
                     year.budget_qid,
                     header_by_qid[year.budget_qid].name,
                     year.date.isoformat(),
-                    year.date.year,
+                    year.fiscal_year,
+                    calendar_year,
                     month,
                     year.item_count,
                     item_index,
@@ -147,8 +172,8 @@ def write_qdb_budgets_to_sqlite(
                     _dollars(budget_amount),
                     _dollars(secondary_amount),
                 )
-                for month, (budget_amount, secondary_amount) in enumerate(
-                    zip(budget_amounts, secondary_amounts, strict=True), start=1
+                for (calendar_year, month), budget_amount, secondary_amount in zip(
+                    year.calendar_months, budget_amounts, secondary_amounts, strict=True
                 )
             )
 
@@ -157,9 +182,9 @@ def write_qdb_budgets_to_sqlite(
         connection.execute("DELETE FROM budgets")
         connection.executemany(
             "INSERT INTO budgets("
-            "budget_qid, budget_name, budget_date, year, month, item_count, item_index, "
-            "category_qid, flags, budget_amount, secondary_amount) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "budget_qid, budget_name, budget_date, fiscal_year, year, month, item_count, "
+            "item_index, category_qid, flags, budget_amount, secondary_amount) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             amount_rows,
         )
         connection.executemany(
@@ -235,6 +260,7 @@ def write_budget_exports(
             raise ValueError(f"budget not found: {selected_name}")
     selected_qids = {header.qid for header in headers}
     years = [year for year in years if year.budget_qid in selected_qids]
+    _check_budget_month_overlaps(years)
     header_by_qid = {header.qid: header for header in headers}
 
     with (output_directory / "budgets.tsv").open("w", newline="", encoding="utf-8") as stream:
@@ -252,6 +278,7 @@ def write_budget_exports(
                 "budget_qid",
                 "budget_name",
                 "year_qid",
+                "fiscal_year",
                 "year",
                 "item_index",
                 "category_qid",
@@ -269,15 +296,16 @@ def write_budget_exports(
                 category_qid, flags = struct.unpack_from("<II", item)
                 budget_amounts = struct.unpack_from("<12q", item, 32)
                 secondary_amounts = struct.unpack_from("<12q", item, 128)
-                for month, (budget_amount, secondary_amount) in enumerate(
-                    zip(budget_amounts, secondary_amounts, strict=True), start=1
+                for (calendar_year, month), budget_amount, secondary_amount in zip(
+                    year.calendar_months, budget_amounts, secondary_amounts, strict=True
                 ):
                     writer.writerow(
                         [
                             year.budget_qid,
                             header_by_qid[year.budget_qid].name,
                             year.qid,
-                            year.date.year,
+                            year.fiscal_year,
+                            calendar_year,
                             item_index,
                             category_qid,
                             names.get(category_qid, ""),

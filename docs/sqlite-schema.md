@@ -6,7 +6,7 @@ What the export database contains. The source of truth is `SCHEMA` in
 The home inventory export is a separate database; see
 [qhi-sqlite-schema.md](qhi-sqlite-schema.md).
 
-Current `schema_version`: **48**. Every export has the same tables; the saved-report tables are empty when
+Current `schema_version`: **49**. Every export has the same tables; the saved-report tables are empty when
 the source has no saved reports.
 Version 37 added `transaction_splits.transfer_transaction_id`.
 Version 38 added `budget_analytics.category_status`.
@@ -28,6 +28,10 @@ Version 47 added `scheduled_transactions.entry_mode` and renamed
 Version 48 removed the raw `report_component_setting_words` and
 `report_filter_header_words` tables and the `unknown` filter groups, labelled
 filter group 9 `tag`, and added `report_components.status_filter_all`.
+Version 49 made `budgets.year` and `month` the calendar month of each amount
+(they were the storage slot, which is only the calendar month for a budget
+starting in January) and added `budgets.fiscal_year` and
+`budget_analytics.fiscal_year`.
 
 **Reading the file requires SQLite 3.37 or later** (2021-11). Older libraries
 cannot open a database with `STRICT` tables and report a malformed schema.
@@ -303,10 +307,18 @@ Split lines of a schedule: `scheduled_transaction_id` →
 
 Monthly budget amounts. Primary key `(budget_qid, year, item_index, month)`.
 
+Quicken stores each budget year as 12 amounts starting from the budget's
+"Start budget on" month. A budget year that would overlap another year of the
+same budget fails the export. Only the per-budget start month has been checked
+against Quicken; a file-wide fiscal year (Edit → Preferences) has not been
+tested.
+
 | Column | Meaning |
 |---|---|
-| `budget_qid`, `budget_name`, `budget_date` | Which budget. |
-| `year`, `month` | Budget month (1–12). |
+| `budget_qid`, `budget_name` | Which budget. |
+| `budget_date` | First day of this budget year (its start month), for example `2026-04-01`. |
+| `fiscal_year` | Quicken's label for this budget year: the calendar year for a January start, else the year it ends (an April 2026 start is `2027`, shown as "2027 (FY)"). |
+| `year`, `month` | Calendar year and month (1–12) of this amount. An April 2026 start covers 2026-04 through 2027-03. |
 | `item_count`, `item_index` | Line position within the budget. |
 | `category_qid` | → `categories.qdb_handle`, or → `category_group_sentinels.qdb_handle` for a `:ZZZZZ` group line. Account-target lines match neither. |
 | `flags` | Raw flags; bit `0x0800` = rollover enabled. |
@@ -337,7 +349,7 @@ settings.
 | `banking_account_balance_intervals` | Banking balance periods with `account_name`, `account_type`, and `balance` in dollars. |
 | `investment_account_balance_intervals` | Investment account periods with account name/type and REAL value columns. |
 | `investment_position_balance_intervals` | Position periods with account and security name/symbol and REAL values. |
-| `budget_analytics` | Budgets joined to category. `category_name` and `category_id` (→ `categories.id`; join `categories` for the parent's `qdb_handle`) come from `categories`, or from the parent for a `:ZZZZZ` sentinel. `is_parent_remainder` is 1 for a sentinel line, else 0. `category_status` says how `category_qid` resolved: `category` (a `categories` row), `group` (a `:ZZZZZ` sentinel, attributed to its parent; `category_id` is NULL if the parent has no `categories` row), `account` (an `accounts.qdb_handle`, a budgeted transfer; NULL `category_name`/`category_id`), or `unresolved` (none of these; NULL `category_name`/`category_id`). Every `budgets` row is kept, including unresolved ones with their amounts. Unresolved does not mean a deleted category: some are non-category targets, such as paycheck objects the exporter does not decode yet, so include or exclude them explicitly. Also `rollover_enabled` and `has_manual_rollover_amount` flags. |
+| `budget_analytics` | Budgets joined to category, with `fiscal_year`, `year` and `month` as in `budgets`. `category_name` and `category_id` (→ `categories.id`; join `categories` for the parent's `qdb_handle`) come from `categories`, or from the parent for a `:ZZZZZ` sentinel. `is_parent_remainder` is 1 for a sentinel line, else 0. `category_status` says how `category_qid` resolved: `category` (a `categories` row), `group` (a `:ZZZZZ` sentinel, attributed to its parent; `category_id` is NULL if the parent has no `categories` row), `account` (an `accounts.qdb_handle`, a budgeted transfer; NULL `category_name`/`category_id`), or `unresolved` (none of these; NULL `category_name`/`category_id`). Every `budgets` row is kept, including unresolved ones with their amounts. Unresolved does not mean a deleted category: some are non-category targets, such as paycheck objects the exporter does not decode yet, so include or exclude them explicitly. Also `rollover_enabled` and `has_manual_rollover_amount` flags. |
 | `report_readable` | Reports flattened with their components. |
 | `unpaired_transfers` | Transfer rows with no linked other leg (opening balances excluded), plus `account_name`. May hold a residue of historical or zero-amount rows, so compare against a prior extract rather than expecting zero; new rows point to a decoding gap or a missing leg. |
 

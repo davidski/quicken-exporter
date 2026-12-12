@@ -1,12 +1,15 @@
+import csv
 import datetime as dt
 import sqlite3
 import struct
 
+import pytest
 from qdb_fixtures import write_catalog
 
 from qdf_tools.qdb_budgets import (
     parse_qdb_budget_headers,
     parse_qdb_budget_years,
+    write_budget_exports,
     write_qdb_budgets_to_sqlite,
 )
 from qdf_tools.qdb_financial import write_qdb_category_catalog_to_sqlite
@@ -133,6 +136,7 @@ def test_write_qdb_budgets_materializes_all_budgets_and_preserves_category_join(
         assert view_columns == [
             "budget_qid",
             "budget_name",
+            "fiscal_year",
             "year",
             "month",
             "item_index",
@@ -175,9 +179,9 @@ def test_budget_only_nested_category_gets_parent_and_resolves_in_budget_analytic
 
     with sqlite3.connect(destination) as connection:
         connection.execute(
-            "INSERT INTO budgets(budget_qid, budget_name, budget_date, year, month, item_count, "
-            "item_index, category_qid, flags, budget_amount, secondary_amount) "
-            "VALUES (1, 'Plan', '2026-01-01', 2026, 1, 1, 0, 11, 0, '100', '0')"
+            "INSERT INTO budgets(budget_qid, budget_name, budget_date, fiscal_year, year, month, "
+            "item_count, item_index, category_qid, flags, budget_amount, secondary_amount) "
+            "VALUES (1, 'Plan', '2026-01-01', 2026, 2026, 1, 1, 0, 11, 0, '100', '0')"
         )
         assert connection.execute(
             "SELECT name, depth, parent_id IS NOT NULL FROM categories ORDER BY depth"
@@ -207,9 +211,9 @@ def test_group_sentinel_budget_lines_resolve_to_parent_category(tmp_path):
 
     with sqlite3.connect(destination) as connection:
         connection.executemany(
-            "INSERT INTO budgets(budget_qid, budget_name, budget_date, year, month, item_count, "
-            "item_index, category_qid, flags, budget_amount, secondary_amount) "
-            "VALUES (1, 'Plan', '2026-01-01', 2026, 1, 4, ?, ?, 0, ?, '0')",
+            "INSERT INTO budgets(budget_qid, budget_name, budget_date, fiscal_year, year, month, "
+            "item_count, item_index, category_qid, flags, budget_amount, secondary_amount) "
+            "VALUES (1, 'Plan', '2026-01-01', 2026, 2026, 1, 4, ?, ?, 0, ?, '0')",
             [(0, 33, "250.00"), (1, 32, "40.00"), (2, 36, "10.00"), (3, 35, "75.00")],
         )
         category_ids = dict(connection.execute("SELECT name, id FROM categories"))
@@ -246,9 +250,9 @@ def test_budget_analytics_category_status_keeps_every_budget_row(tmp_path):
 
     with sqlite3.connect(destination) as connection:
         connection.executemany(
-            "INSERT INTO budgets(budget_qid, budget_name, budget_date, year, month, item_count, "
-            "item_index, category_qid, flags, budget_amount, secondary_amount) "
-            "VALUES (1, 'Plan', '2026-01-01', 2026, 1, 5, ?, ?, 0, ?, '0')",
+            "INSERT INTO budgets(budget_qid, budget_name, budget_date, fiscal_year, year, month, "
+            "item_count, item_index, category_qid, flags, budget_amount, secondary_amount) "
+            "VALUES (1, 'Plan', '2026-01-01', 2026, 2026, 1, 5, ?, ?, 0, ?, '0')",
             [
                 (0, 22, "40.00"),
                 (1, 23, "250.00"),
@@ -286,3 +290,99 @@ def test_budget_analytics_category_status_reaches_existing_exports(tmp_path):
     # budgets is dropped and rebuilt on every export, so the view is empty here
     # but must still be queryable.
     assert count == 0
+
+
+def _budget_year(qid, budget_qid, date, category_qid, amounts):
+    record = bytearray(512)
+    date_word = ((date.year - 1900) << 16) | (date.month << 8) | date.day
+    struct.pack_into("<IIIH", record, 0, qid, budget_qid, date_word, 1)
+    struct.pack_into("<II", record, 256, category_qid, 0)
+    struct.pack_into("<12q", record, 288, *amounts)
+    return record
+
+
+def _fiscal_budget_extract(directory, *years):
+    header = bytearray(256)
+    struct.pack_into("<I", header, 0, 40)
+    header[4:11] = b"FISCAL\0"
+    (directory / "qdb-type-144.bin").write_bytes(_variable_extract(256, [(1, header)]))
+    (directory / "qdb-type-14b-full.bin").write_bytes(
+        _variable_extract(512, [(key, year) for key, year in enumerate(years, start=1)])
+    )
+
+
+def test_april_start_budget_maps_slots_to_calendar_months(tmp_path):
+    # Synthetic: slot n holds n * 100 cents in the first year and n * 1000 in
+    # the next, so each row's amount names its slot.
+    _fiscal_budget_extract(
+        tmp_path,
+        _budget_year(501, 40, dt.date(2030, 4, 1), 9001, [n * 100 for n in range(1, 13)]),
+        _budget_year(502, 40, dt.date(2031, 4, 1), 9001, [n * 1000 for n in range(1, 13)]),
+    )
+    destination = tmp_path / "fiscal.sqlite"
+    write_transactions(destination, [])
+    assert write_qdb_budgets_to_sqlite(tmp_path, destination) == (1, 2, 24)
+
+    with sqlite3.connect(destination) as connection:
+        rows = connection.execute(
+            "SELECT budget_date, fiscal_year, year, month, budget_amount FROM budgets "
+            "ORDER BY year, month"
+        ).fetchall()
+        assert connection.execute(
+            "SELECT DISTINCT fiscal_year FROM budget_analytics ORDER BY 1"
+        ).fetchall() == [(2031,), (2032,)]
+    assert rows[:3] == [
+        ("2030-04-01", 2031, 2030, 4, "1.00"),
+        ("2030-04-01", 2031, 2030, 5, "2.00"),
+        ("2030-04-01", 2031, 2030, 6, "3.00"),
+    ]
+    # Slot 9 is December; slot 10 rolls over into January of the next year.
+    assert rows[8:13] == [
+        ("2030-04-01", 2031, 2030, 12, "9.00"),
+        ("2030-04-01", 2031, 2031, 1, "10.00"),
+        ("2030-04-01", 2031, 2031, 2, "11.00"),
+        ("2030-04-01", 2031, 2031, 3, "12.00"),
+        ("2031-04-01", 2032, 2031, 4, "10.00"),
+    ]
+    assert rows[-1] == ("2031-04-01", 2032, 2032, 3, "120.00")
+
+
+def test_overlapping_budget_years_fail_the_export(tmp_path):
+    # Synthetic: a January-start year followed by an April-start year of the
+    # same budget would both claim April-December 2030.
+    _fiscal_budget_extract(
+        tmp_path,
+        _budget_year(601, 40, dt.date(2030, 1, 1), 9001, [0] * 12),
+        _budget_year(602, 40, dt.date(2030, 4, 1), 9001, [0] * 12),
+    )
+    destination = tmp_path / "overlap.sqlite"
+    write_transactions(destination, [])
+    with pytest.raises(ValueError, match="budget 40 year records 601 and 602 both cover 2030-04"):
+        write_qdb_budgets_to_sqlite(tmp_path, destination)
+    write_catalog(tmp_path, (9001, 1, "Synthetic"))
+    with pytest.raises(ValueError, match="both cover 2030-04"):
+        write_budget_exports(
+            tmp_path / "qdb-type-144.bin",
+            tmp_path / "qdb-type-14b-full.bin",
+            tmp_path / "qdb-type-080.bin",
+            tmp_path / "carve",
+        )
+
+
+def test_budget_tsv_uses_calendar_months_and_fiscal_year(tmp_path):
+    _fiscal_budget_extract(
+        tmp_path,
+        _budget_year(701, 40, dt.date(2030, 10, 1), 9001, [n * 100 for n in range(1, 13)]),
+    )
+    write_catalog(tmp_path, (9001, 1, "Synthetic"))
+    assert write_budget_exports(
+        tmp_path / "qdb-type-144.bin",
+        tmp_path / "qdb-type-14b-full.bin",
+        tmp_path / "qdb-type-080.bin",
+        tmp_path / "carve",
+    ) == (1, 12)
+    with (tmp_path / "carve" / "budget-amounts.tsv").open(newline="") as stream:
+        rows = list(csv.DictReader(stream, delimiter="\t"))
+    assert [(row["fiscal_year"], row["year"], row["month"], row["budget_amount"]) for row in rows][
+        2:4
+    ] == [("2031", "2030", "12", "3.00"), ("2031", "2031", "1", "4.00")]

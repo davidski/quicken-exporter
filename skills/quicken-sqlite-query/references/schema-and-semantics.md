@@ -96,7 +96,7 @@ latest transaction date or the database file timestamp as a substitute.
 `source_as_of` (schema 41+) is the source QDF's modification time: use it to say
 how fresh the data is, and report it as unavailable when absent.
 
-`schema_version` identifies the export (48; before 46, an export with saved
+`schema_version` identifies the export (49; before 46, an export with saved
 reports was one higher than one without). Schema 43+
 tables are `STRICT`; a `malformed database schema` error means the reader's
 SQLite is older than 3.37. From schema 46 the saved-report tables always exist
@@ -344,6 +344,13 @@ investment materialization, not ordinary signed share deltas.
 
 ## Budgets
 
+`year` and `month` are the calendar month of each amount (schema 49+).
+A budget can start in any month: `budget_date` is the first day of each budget
+year and `fiscal_year` is Quicken's label for it, the calendar year for a
+January start, else the year it ends (an April 2026 start is `2027`, covering
+2026-04 through 2027-03). Before schema 49, `month` was the storage slot, so
+for a budget not starting in January slot 1 is the `budget_date` month.
+
 First discover budget candidates covering the requested year range:
 
 ```sql
@@ -351,7 +358,8 @@ SELECT budget_qid,
        budget_name,
        MIN(year) AS first_year,
        MAX(year) AS last_year,
-       COUNT(DISTINCT year) AS covered_years
+       COUNT(DISTINCT year) AS covered_years,
+       GROUP_CONCAT(DISTINCT substr(budget_date, 6, 2)) AS start_months
 FROM budgets
 WHERE year BETWEEN :year_from AND :year_to
 GROUP BY budget_qid, budget_name
@@ -382,6 +390,9 @@ WHERE budget_qid = :budget_qid AND year = :year
   AND (flags & 0x0020) = 0
 GROUP BY category_qid;
 ```
+
+This sums a calendar year. For the budget year Quicken shows (for example
+"2027 (FY)"), filter on `fiscal_year` instead of `year`.
 
 Alternatively, read only the rollup rows for top-level parents. Cross-check
 one parent: rollup = own amount + sum of children. `category_qid` can also be
