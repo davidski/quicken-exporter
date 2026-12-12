@@ -8,6 +8,7 @@ from qdf_tools.qif import QifCategory, QifSplit, QifTransaction
 from qdf_tools.sqlite_export import (
     _money,
     _quantity,
+    finish_export,
     link_transfers,
     write_transactions,
 )
@@ -566,3 +567,14 @@ def test_keyed_tables_are_without_rowid(tmp_path):
         "investment_position_balance_periods",
     }
     assert "id" not in price_columns
+
+
+def test_finish_export_fails_on_a_dangling_foreign_key(tmp_path):
+    destination = tmp_path / "export.sqlite"
+    write_transactions(destination, [])
+
+    with sqlite3.connect(destination) as db:
+        finish_export(db)
+        db.execute("INSERT INTO transactions(account_id) VALUES (999)")
+        with pytest.raises(ValueError, match="foreign key violations"):
+            finish_export(db)

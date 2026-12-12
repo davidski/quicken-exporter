@@ -2256,7 +2256,7 @@ def export_qdb_financial_to_sqlite(
     ``source_as_of`` is the source QDF's modification time; it defaults to the
     current mtime of ``qdf_path`` and is omitted when neither is given.
     """
-    from .sqlite_export import link_transfers, write_transactions
+    from .sqlite_export import finish_export, link_transfers, write_transactions
 
     directory = Path(source)
     if source_as_of is None and qdf_path is not None:
@@ -2349,6 +2349,7 @@ def export_qdb_financial_to_sqlite(
                 ("investment_transaction_linked_count", str(linked_count)),
             ],
         )
+        finish_export(connection)
     return count
 
 

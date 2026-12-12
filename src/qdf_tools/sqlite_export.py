@@ -718,6 +718,14 @@ def write_transactions(
     return count
 
 
+def finish_export(connection: sqlite3.Connection) -> None:
+    """Run the last export step: fail on any foreign key that points at no row."""
+    # Most writers do not enable foreign_keys, so this is where they are enforced.
+    violations = connection.execute("PRAGMA foreign_key_check").fetchall()
+    if violations:
+        raise ValueError(f"foreign key violations (table, rowid, parent, fk): {violations[:5]}")
+
+
 def link_transfers(connection: sqlite3.Connection) -> None:
     """Link transfer legs and split lines once ``transfer_account`` is known."""
     # Quicken's transfer-ref field is reused on non-transfer rows, so a ref is
