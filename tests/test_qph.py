@@ -2,6 +2,8 @@ import datetime as dt
 import struct
 from decimal import Decimal
 
+import pytest
+
 from qdf_tools.qph import parse_qph_bytes
 
 
@@ -68,3 +70,13 @@ def test_parse_qph_bytes_keeps_integer_prices_intact():
     quotes = parse_qph_bytes(data, {"VOO"})
 
     assert sorted(q.price for q in quotes) == ["10.5", "470"]
+
+
+def test_parse_qph_bytes_treats_prefix_only_stream_as_no_prices():
+    # Stream of a QDF with securities but no prices: 32 bytes, header 4, no series.
+    assert parse_qph_bytes(bytes.fromhex("04000000" + "00" * 28), {"VTI"}) == []
+
+
+def test_parse_qph_bytes_still_rejects_truncated_stream():
+    with pytest.raises(ValueError, match="truncated"):
+        parse_qph_bytes(struct.pack("<I", 4), {"VTI"})
