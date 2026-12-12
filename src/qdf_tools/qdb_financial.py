@@ -1873,6 +1873,10 @@ def _read_qdb_investment_native_balances(
     return result
 
 
+# Same rounding as _money, without the text round-trip.
+_CENT = Decimal("0.01")
+
+
 def write_qdb_investment_balance_periods_to_sqlite(
     source: str | Path | None, destination: str | Path
 ) -> int:
@@ -1964,6 +1968,10 @@ def write_qdb_investment_balance_periods_to_sqlite(
                 )
             )
 
+        price_dates_by_security = {
+            security_id: [price_date for price_date, _ in history]
+            for security_id, history in prices.items()
+        }
         account_rows: list[tuple[object, ...]] = []
         position_rows: list[tuple[object, ...]] = []
         for account_id, account_transactions in transactions.items():
@@ -2046,7 +2054,7 @@ def write_qdb_investment_balance_periods_to_sqlite(
                 for security_id in securities:
                     share_balance = shares_by_security[security_id]
                     price_history = prices.get(security_id, ())
-                    price_dates = [item[0] for item in price_history]
+                    price_dates = price_dates_by_security.get(security_id, ())
                     price_index = bisect_right(price_dates, balance_date) - 1
                     if price_index >= 0:
                         price = price_history[price_index][1]
@@ -2059,7 +2067,9 @@ def write_qdb_investment_balance_periods_to_sqlite(
                         price = transaction_price[1]
                     # Round per position so the stored rows add up to the stored totals.
                     market_value = (
-                        Decimal(_money(share_balance * price)) if price is not None else Decimal(0)
+                        (share_balance * price).quantize(_CENT) + 0
+                        if price is not None
+                        else Decimal(0)
                     )
                     investment_value += market_value
                     if share_balance or price is not None:
@@ -2072,7 +2082,7 @@ def write_qdb_investment_balance_periods_to_sqlite(
                                 market_value,
                             )
                         )
-                rounded_cash = Decimal(_money(cash))
+                rounded_cash = cash.quantize(_CENT) + 0
                 account_values.append(
                     (balance_date, rounded_cash, investment_value, rounded_cash + investment_value)
                 )
