@@ -39,7 +39,8 @@ cannot open a database with `STRICT` tables and report a malformed schema.
 ## Conventions
 
 - **Every table is `STRICT`**, so a value of the wrong type fails the export.
-  Writing into an older export recreates its non-`STRICT` tables.
+- **Each export writes a new file.** An existing file at the destination is
+  replaced, never upgraded in place.
 - **Money, prices, shares are `TEXT`** holding fixed-scale decimal strings:
   money always has two decimal places (`-42.10`, `0.00`); shares and prices
   always have eight (`12.50000000`). Derived values (market and investment

@@ -876,16 +876,9 @@ JOIN report_components AS component
 REPORT_SCHEMA_DROP = """
 DROP VIEW IF EXISTS report_readable;
 DROP TABLE IF EXISTS report_filter_values;
-DROP TABLE IF EXISTS report_filter_header_words;
-DROP TABLE IF EXISTS report_component_setting_words;
 DROP TABLE IF EXISTS report_filter_groups;
 DROP TABLE IF EXISTS report_components;
 DROP TABLE IF EXISTS reports;
-DROP TABLE IF EXISTS report_definitions;
-DROP TABLE IF EXISTS saved_report_filter_values;
-DROP TABLE IF EXISTS saved_report_filter_groups;
-DROP TABLE IF EXISTS saved_report_components;
-DROP TABLE IF EXISTS saved_reports;
 """
 
 
