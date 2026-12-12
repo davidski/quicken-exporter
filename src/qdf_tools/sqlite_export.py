@@ -258,12 +258,12 @@ CREATE TABLE scheduled_transaction_splits (
 ) STRICT;
 CREATE TABLE banking_account_balance_periods (
     account_id INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
-    balance_date TEXT CHECK (date(balance_date) IS balance_date),
+    balance_date TEXT NOT NULL CHECK (date(balance_date) IS balance_date),
     next_balance_date TEXT CHECK (date(next_balance_date) IS next_balance_date),
     balance_cents INTEGER NOT NULL,
     CHECK (next_balance_date > balance_date),
-    UNIQUE(account_id, balance_date)
-) STRICT;
+    PRIMARY KEY (account_id, balance_date)
+) STRICT, WITHOUT ROWID;
 CREATE INDEX ix_transactions_date ON transactions(transaction_date);
 CREATE INDEX ix_transactions_account_date ON transactions(account_id, transaction_date);
 CREATE INDEX ix_transactions_payee ON transactions(payee);
@@ -287,8 +287,6 @@ CREATE INDEX ix_investment_transactions_security_date
     ON investment_transactions(security_id, transaction_date);
 CREATE INDEX ix_investment_transactions_backfill_pair
     ON investment_transactions(backfill_pair_ref);
-CREATE INDEX ix_balance_periods_account_dates
-    ON banking_account_balance_periods(account_id, balance_date, next_balance_date);
 CREATE VIEW unpaired_transfers AS
 SELECT transactions.*, accounts.name AS account_name
 FROM transactions
@@ -422,16 +420,10 @@ daily_changes AS (
     SELECT
         transactions.account_id,
         transactions.transaction_date AS balance_date,
-        SUM(
-            COALESCE(
-                CAST(ROUND(CAST(transactions.amount AS REAL) * 100.0) AS INTEGER),
-                0
-            )
-        ) AS balance_change_cents
+        SUM(transactions.amount_cents) AS balance_change_cents
     FROM transactions
     JOIN banking_accounts
         ON banking_accounts.account_id = transactions.account_id
-    WHERE transactions.transaction_date IS NOT NULL
     GROUP BY transactions.account_id, transactions.transaction_date
 ),
 daily_balances AS (
@@ -459,16 +451,6 @@ dated_intervals AS (
 INSERT INTO banking_account_balance_periods(
     account_id, balance_date, next_balance_date, balance_cents
 )
-SELECT
-    banking_accounts.account_id,
-    NULL AS balance_date,
-    MIN(daily_balances.balance_date) AS next_balance_date,
-    0 AS balance_cents
-FROM banking_accounts
-LEFT JOIN daily_balances
-    ON daily_balances.account_id = banking_accounts.account_id
-GROUP BY banking_accounts.account_id
-UNION ALL
 SELECT account_id, balance_date, next_balance_date, balance_cents
 FROM dated_intervals;
 """

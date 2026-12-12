@@ -2196,17 +2196,9 @@ def write_qdb_register_balance_periods_to_sqlite(
             "DELETE FROM banking_account_balance_periods WHERE account_id = ?",
             [(account_id,) for account_id in register_dates],
         )
-        period_rows: list[tuple[int, str | None, str | None, int]] = []
+        period_rows: list[tuple[int, str, str | None, int]] = []
         for account_id, daily_changes in register_dates.items():
             dates = sorted(daily_changes)
-            period_rows.append(
-                (
-                    account_id,
-                    None,
-                    _date(dates[0]),
-                    0,
-                )
-            )
             balance_cents = 0
             for index, balance_date in enumerate(dates):
                 balance_cents += daily_changes[balance_date]

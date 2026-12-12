@@ -125,8 +125,11 @@ exports of the same file.
 
 ## Banking balance provenance
 
-Use the interval predicate, including the nullable opening interval, for every
-as-of query. Bind `:account_name` and ISO `:as_of_date`, validate the date, and
+Use the interval predicate for every as-of query. Before schema 50 each
+banking account also has a `NULL`-dated opening row (balance 0 until its
+first date); the `balance_date IS NULL` branch below keeps it for those
+extracts. From schema 50 there is no such row, so a date before an account's
+first transaction matches nothing: the account had no activity yet. Bind `:account_name` and ISO `:as_of_date`, validate the date, and
 apply both boundaries. For positions, select the latest effective row per
 security. If no effective row exists, report that the extract has no balance
 for that account/date.

@@ -32,24 +32,33 @@ Version 49 made `budgets.year` and `month` the calendar month of each amount
 (they were the storage slot, which is only the calendar month for a budget
 starting in January) and added `budgets.fiscal_year` and
 `budget_analytics.fiscal_year`.
-Version 50 renamed `investment_transactions.transfer_account` to
-`transfer_account_qdb_handle`, `budgets.category_qid` (and the
-`budget_analytics` column) to `category_qdb_handle`,
-`report_components.report_definition_id` to `report_id`, and the REAL columns
-of the investment interval views to `*_numeric` (`cash_balance_value`,
-`investment_value_amount`, `total_value_amount`, `share_balance`,
-`price_value`, `market_value_amount` before); removed the `extract_date`
-metadata key (use `export_date`); added `security_id`, `tag_id` and
-`transfer_account_id` beside the name columns; added `shares_numeric` on
-`investment_transactions` and `investment_position_balance_periods` and
-`transactions.quantity_numeric`, and passed `*_cents` through the interval
-views and `budget_analytics`; made `accounts.qdb_handle` and `categories.qdb_handle` unique; stopped writing `transactions` newest-first and
-`categories` and `tags` in name order; made `transactions` and `fi_transactions`
-`transaction_date` and `amount` and `fi_transactions.account_id` `NOT NULL`;
-added `CHECK`s on dates, booleans, `account_type`, `amount_type`, `method`,
-`semantic_kind` and period order; removed `security_prices.id` and made `security_prices`,
-`budgets` and the investment balance-period tables `WITHOUT ROWID`, keyed by
-their natural primary key, and dropped indexes that repeated a key.
+Version 50 (breaking):
+
+- Renamed `investment_transactions.transfer_account` to
+  `transfer_account_qdb_handle`, `budgets.category_qid` (and the
+  `budget_analytics` column) to `category_qdb_handle`,
+  `report_components.report_definition_id` to `report_id`, and the REAL
+  columns of the investment interval views to `*_numeric`
+  (`cash_balance_value`, `investment_value_amount`, `total_value_amount`,
+  `share_balance`, `price_value` and `market_value_amount` before).
+- Removed the `extract_date` metadata key (use `export_date`),
+  `security_prices.id`, and the `NULL`-dated opening row of
+  `banking_account_balance_periods`.
+- Made `security_prices`, `budgets` and the balance-period tables
+  `WITHOUT ROWID`, keyed by their natural primary key, and dropped indexes
+  that repeated a key.
+- Added `security_id`, `tag_id` and `transfer_account_id` beside the name
+  columns; `shares_numeric` on `investment_transactions` and
+  `investment_position_balance_periods`; `transactions.quantity_numeric`; and
+  `*_cents` in the interval views and `budget_analytics`.
+- Made `accounts.qdb_handle` and `categories.qdb_handle` unique;
+  `transaction_date` and `amount` on `transactions` and `fi_transactions`, and
+  `fi_transactions.account_id`, `NOT NULL`; and added `CHECK`s on dates,
+  booleans, `account_type`, `amount_type`, `method`, `semantic_kind` and
+  period order. `account_type` is `NULL` instead of a placeholder such as
+  `Bank` or `Transfer`.
+- Stopped writing `transactions` newest-first and `categories` and `tags` in
+  name order.
 
 **Reading the file requires SQLite 3.37 or later** (2021-11). Older libraries
 cannot open a database with `STRICT` tables and report a malformed schema.
@@ -84,7 +93,7 @@ cannot open a database with `STRICT` tables and report a malformed schema.
   `banking_account_balance_periods.balance_cents` is a stored integer. The
   balance-interval views and `budget_analytics` pass the `*_cents` columns
   through.
-- **`WITHOUT ROWID` tables** (`budgets`, `security_prices` and the investment
+- **`WITHOUT ROWID` tables** (`budgets`, `security_prices` and the
   balance-period tables) have no `rowid`; use their primary key.
 - **Dates are `TEXT`**, ISO `YYYY-MM-DD`. A `CHECK` rejects any other form or
   an impossible date.
@@ -185,7 +194,7 @@ Name lists. `id`, unique `name`, `qdb_handle` (unique in `categories`). Category
 appears only inside a child's name is added as its own row, with no
 `qdb_handle`.
 
-`category_group_sentinels` (native exports only) holds Quicken's hidden
+`category_group_sentinels` holds Quicken's hidden
 `Parent:ZZZZZ` group-remainder entries: `qdb_handle`, `name` (the sentinel,
 e.g. `Food:ZZZZZ`) and `parent_name` (the name minus `:ZZZZZ`, e.g. `Food`;
 nested sentinels keep their full parent, e.g. `A:B:ZZZZZ` → `A:B`). Sentinels
@@ -294,6 +303,9 @@ Daily balance history for `Banking` and `Cash` accounts only.
 cents). Credit card, loan, asset, house, and vehicle accounts have no stored
 series; compute their balances from `transactions` (see "Example queries").
 Periods include future-dated rows, so as-of queries must cut at the date.
+The first row is the account's first transaction date; a date before it
+matches no row. Primary key `(account_id, balance_date)`. Before schema 50
+each account also had a row with a `NULL` `balance_date` and balance 0.
 
 ### `investment_account_balance_periods`
 

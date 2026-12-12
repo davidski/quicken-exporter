@@ -116,14 +116,15 @@ def test_banking_account_balance_intervals_accept_as_of_date_and_account_id(tmp_
         FROM banking_account_balance_intervals
         WHERE account_id = :account_id
           AND date(:as_of_date) IS NOT NULL
-          AND (balance_date IS NULL OR balance_date <= date(:as_of_date))
+          AND balance_date <= date(:as_of_date)
           AND (next_balance_date IS NULL OR date(:as_of_date) < next_balance_date)
     """
     with sqlite3.connect(destination) as db:
         checking_id = db.execute("SELECT id FROM accounts WHERE name = 'Checking'").fetchone()[0]
-        assert db.execute(
-            query, {"account_id": checking_id, "as_of_date": "2023-12-31"}
-        ).fetchone() == (None, "2024-01-01", 0, 0.0)
+        assert (
+            db.execute(query, {"account_id": checking_id, "as_of_date": "2023-12-31"}).fetchone()
+            is None
+        )
         assert db.execute(
             query, {"account_id": checking_id, "as_of_date": "2024-01-01"}
         ).fetchone() == ("2024-01-01", "2024-01-03", 7990, 79.9)
@@ -536,6 +537,7 @@ def test_keyed_tables_are_without_rowid(tmp_path):
         price_columns = {row[1] for row in db.execute("PRAGMA table_info(security_prices)")}
 
     assert without_rowid == {
+        "banking_account_balance_periods",
         "budgets",
         "security_prices",
         "investment_account_balance_periods",

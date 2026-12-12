@@ -693,7 +693,7 @@ def test_write_qdb_register_balance_periods_uses_register_amounts(tmp_path):
         struct.pack("<II", 211, len(records)) + b"".join(records)
     )
 
-    assert write_qdb_register_balance_periods_to_sqlite(tmp_path, destination) == 3
+    assert write_qdb_register_balance_periods_to_sqlite(tmp_path, destination) == 2
     with sqlite3.connect(destination) as db:
         periods = db.execute(
             """SELECT balance_date, next_balance_date, balance_cents
@@ -702,12 +702,11 @@ def test_write_qdb_register_balance_periods_uses_register_amounts(tmp_path):
         metadata = dict(db.execute("SELECT key, value FROM metadata WHERE key LIKE 'balance_%'"))
 
     assert periods == [
-        (None, "2024-01-01", 0),
         ("2024-01-01", "2024-01-03", 7500),
         ("2024-01-03", None, 8500),
     ]
     assert metadata == {
-        "balance_period_count": "3",
+        "balance_period_count": "2",
         "balance_source": "qdb-register-0xf7-with-transaction-fallback",
     }
 

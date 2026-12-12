@@ -60,7 +60,8 @@ description: Query user-selected SQLite databases containing Quicken extracts fo
    - Older extracts: fall back to the text columns, and say so.
 7. **Use effective balances.** For an as-of date, bind `:account_name` and
    ISO `:as_of_date`, validate the date, and apply both interval boundaries.
-   Allow a null `balance_date` only for a valid initial banking interval; never
+   Allow a null `balance_date` only for the initial banking interval of an
+   extract before schema 50 (schema 50+ has none); never
    substitute a future balance. Use integer banking cents for arithmetic and
    divide by `100.0` only for display. Use investment account totals and
    position periods for their respective results, and report unanchored cash
