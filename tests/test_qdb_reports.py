@@ -1,6 +1,8 @@
 import sqlite3
 import struct
 
+import pytest
+
 from qdf_tools.qdb_reports import (
     parse_qdb_reports,
     report_type_name,
@@ -96,8 +98,13 @@ def test_parse_qdb_reports_recovers_carving_report(tmp_path):
     assert account_filter.kind == "account"
     assert account_filter.capacity == 64
     assert account_filter.values == ((0, 1), (1, 14))
-    assert report_type_name(13) == "Cash Flow (graph)"
-    assert report_type_name(99) == "Unknown report type 99"
+
+
+@pytest.mark.parametrize(
+    ("code", "name"), [(13, "Cash Flow (graph)"), (99, "Unknown report type 99")]
+)
+def test_report_type_name(code, name):
+    assert report_type_name(code) == name
 
 
 def test_write_qdb_reports_to_existing_sqlite(tmp_path):
@@ -178,9 +185,12 @@ def test_write_qdb_reports_to_existing_sqlite(tmp_path):
                           status_not_cleared, status_newly_cleared, status_reconciled
                    FROM report_readable"""
         ).fetchone() == (None, None, 0, None, 0, None, None, None, None)
+        # One u16 per word: the component runs from 0x78 to 466 and its settings
+        # start at 0x40, so (466 - 0x78 - 0x40) / 2 = 141.
         assert connection.execute(
             "SELECT COUNT(*) FROM report_component_setting_words"
         ).fetchone() == (141,)
+        # The filter header is 0x98 bytes: 76 words.
         assert connection.execute("SELECT COUNT(*) FROM report_filter_header_words").fetchone() == (
             76,
         )
@@ -189,266 +199,221 @@ def test_write_qdb_reports_to_existing_sqlite(tmp_path):
         ).fetchone() == (0,)
 
 
-def test_parse_qdb_reports_decodes_category_filter_modes(tmp_path):
+COMPONENT_START = 16 + 8 + 0x78
+
+
+def _component(tmp_path, settings=None, **extract):
+    """Parse one synthetic report, with extra u16 words written at component offsets."""
+    data = bytearray(_report_extract(**extract))
+    for offset, value in (settings or {}).items():
+        struct.pack_into("<H", data, COMPONENT_START + offset, value)
     source = tmp_path / "qdb-reports.bin"
-    source.write_bytes(_report_extract(category_ref=14))
-
-    component = parse_qdb_reports(source)[0].components[0]
-
-    assert component.category_filter_mode_code is None
-    assert component.category_filter_mode == "Selected categories only"
-
-    source.write_bytes(_report_extract(rounding_checked=0, date_range=2))
-    component = parse_qdb_reports(source)[0].components[0]
-
-    assert component.rounding_checked is False
-    assert component.rounding is None
-    assert component.date_range == "Year to date"
+    source.write_bytes(data)
+    return parse_qdb_reports(source)[0].components[0]
 
 
 def test_parse_qdb_reports_decodes_custom_dates(tmp_path):
-    source = tmp_path / "qdb-reports.bin"
-    data = bytearray(_report_extract(date_range=0xFFFF))
-    record_start = 16 + 8
-    for offset, value in ((0x5A, 0x0101), (0x5C, 0x007C), (0x5E, 0x0C1F), (0x60, 0x007C)):
-        struct.pack_into("<H", data, record_start + 0x78 + offset, value)
-    source.write_bytes(data)
-
-    component = parse_qdb_reports(source)[0].components[0]
+    component = _component(
+        tmp_path,
+        {0x5A: 0x0101, 0x5C: 0x007C, 0x5E: 0x0C1F, 0x60: 0x007C},
+        date_range=0xFFFF,
+    )
 
     assert component.date_range == "Custom range"
     assert component.custom_start_date.isoformat() == "2024-01-01"
     assert component.custom_end_date.isoformat() == "2024-12-31"
 
 
-def test_parse_qdb_reports_decodes_confirmed_display_controls(tmp_path):
-    source = tmp_path / "qdb-reports.bin"
+ALL_STATUSES = {"status_not_cleared": True, "status_newly_cleared": True, "status_reconciled": True}
 
-    itemized = bytearray(_report_extract(header_setting=10, report_type=7, category_ref=14))
-    itemized_record_start = 16 + 8
-    itemized_component_start = itemized_record_start + 0x78
-    struct.pack_into("<H", itemized, itemized_component_start + 0x96, 2)
-    struct.pack_into("<H", itemized, itemized_component_start + 0x9A, 0)
-    itemized_filter_start = itemized_record_start + 466
-    struct.pack_into("<H", itemized, itemized_filter_start + 0x0C, 0x9FFE)
-    struct.pack_into("<H", itemized, itemized_filter_start + 0x10, 0x9FFF)
-    source.write_bytes(itemized)
+DISPLAY_CONTROL_CASES = [
+    pytest.param(
+        {"category_ref": 14},
+        {},
+        {"category_filter_mode_code": None, "category_filter_mode": "Selected categories only"},
+        id="selected-categories",
+    ),
+    pytest.param(
+        {"rounding_checked": 0, "date_range": 2},
+        {},
+        {"rounding_checked": False, "rounding": None, "date_range": "Year to date"},
+        id="unchecked-rounding-year-to-date",
+    ),
+    pytest.param(
+        {
+            "header_setting": 10,
+            "report_type": 7,
+            "category_ref": 14,
+            "status_words": (0x9FFE, 0x9FFF),
+        },
+        {0x96: 2, 0x9A: 0},
+        {
+            "header_setting": "Sort by: Account/Date",
+            "sort_by": "Account/Date",
+            "account_filter_mode": "Include all accounts",
+            "category_filter_mode": "Include all categories",
+            "transfer_mode": "Exclude internal",
+            "subcategory_mode": "Show all",
+            **ALL_STATUSES,
+        },
+        id="itemized-categories",
+    ),
+    pytest.param(
+        {
+            "rounding_checked": 0,
+            "date_range": 0xFFFF,
+            "report_type": 4,
+            "category_ref": 14,
+            "report_option": 0x020B,
+        },
+        {0x96: 1, 0x9A: 3},
+        {
+            "subtotal": "Don't subtotal",
+            "sort_by": "Date/Account",
+            "account_filter_mode": "Include all accounts",
+            "category_filter_mode": "Include only selected categories",
+            "transfer_mode": "Include all",
+            "subcategory_mode": "Show all",
+        },
+        id="grocery-transactions",
+    ),
+    pytest.param(
+        {
+            "rounding_checked": 0,
+            "report_type": 4,
+            "report_option": 0x020D,
+            "status_words": (0x9FEE, 0x9FFF),
+        },
+        {},
+        {
+            "rounding_checked": True,
+            "transfer_mode": "Exclude self-transfers",
+            "status_not_cleared": True,
+            "status_newly_cleared": False,
+            "status_reconciled": False,
+        },
+        id="uncleared-status-only",
+    ),
+    pytest.param(
+        {
+            "date_range": 0xFFFF,
+            "report_type": 32,
+            "report_option": 0x020B,
+            "status_words": (0xFF7F, 0xFFFF),
+            "group9_ref": 11,
+        },
+        {},
+        {
+            "heading_column": "Year",
+            "tag_filter_mode": "Include only selected",
+            "transfer_mode": "Exclude self-transfers",
+            "subcategory_mode": "Hide all",
+            **ALL_STATUSES,
+        },
+        id="household-tags",
+    ),
+    pytest.param(
+        {
+            "rounding_checked": 0,
+            "header_setting": 0,
+            "report_type": 14,
+            "category_ref": 14,
+            "report_option": 0x020D,
+            "status_words": (0xFFFE, 0xFFFF),
+        },
+        {0x9A: 1},
+        {
+            "heading_row": "Category",
+            "heading_column": "Don't subtotal",
+            "subtotal": "Don't subtotal",
+            "category_filter_mode": "Include only selected categories",
+            "transfer_mode": "Exclude all",
+            "subcategory_mode": "Show all",
+            "status_not_cleared": None,
+            "status_newly_cleared": True,
+            "status_newly_reconciled": True,
+            "status_reconciled": True,
+        },
+        id="expense-summary",
+    ),
+    pytest.param(
+        {"report_type": 20, "report_option": 0x020D},
+        {},
+        {"header_setting": None, "organization": None, "budget": None},
+        id="budget-last-12-months",
+    ),
+    pytest.param(
+        {"report_type": 20, "date_range": 3, "interval": 0, "report_option": 0x0208},
+        {},
+        {"date_range": "Last month", "interval": None, "budget": None},
+        id="budget-last-month",
+    ),
+    pytest.param(
+        {"report_type": 1, "interval": 0xFFFF, "report_option": 0x020F},
+        {},
+        {"header_setting": None, "interval": "Year"},
+        id="portfolio-by-year",
+    ),
+    pytest.param(
+        {
+            "report_type": 2,
+            "header_setting": 0,
+            "interval": 0xFFFF,
+            "report_option": 0x020F,
+            "rounding_checked": 0,
+        },
+        {},
+        {"interval": "Year", "rounding_checked": False, "transfer_mode": None},
+        id="type-2-unchecked-rounding",
+    ),
+    pytest.param(
+        {
+            "report_type": 29,
+            "category_ref": 14,
+            "report_option": 0x020D,
+            "status_words": (0xFFFE, 0xFFFF),
+        },
+        {0x96: 1, 0x9A: 5},
+        {
+            "transfer_mode": "Exclude internal",
+            "subcategory_mode": "Hide all",
+            "status_newly_reconciled": True,
+            **ALL_STATUSES,
+        },
+        id="cash-flow-table-categories",
+    ),
+    pytest.param(
+        {
+            "report_type": 29,
+            "date_range": 2,
+            "report_option": 0x0206,
+            "status_words": (0xFFFE, 0xFFFF),
+        },
+        {0x96: 1, 0x9A: 5},
+        {
+            "transfer_mode": "Exclude self-transfers",
+            "status_newly_reconciled": None,
+            **ALL_STATUSES,
+        },
+        id="cash-flow-table-checking",
+    ),
+    pytest.param(
+        {"report_type": 13, "report_option": 0x020D},
+        {0x96: 1},
+        {"organization": "Cash flow basis", "transfer_mode": "Exclude self-transfers"},
+        id="cash-flow-graph",
+    ),
+    pytest.param(
+        {"rounding_checked": 0, "report_type": 4, "report_option": 0x020D},
+        {0x9A: 3},
+        {"rounding_checked": True, "subcategory_mode": "Show all"},
+        id="transactions-forced-rounding",
+    ),
+]
 
-    component = parse_qdb_reports(source)[0].components[0]
-    assert component.header_setting == "Sort by: Account/Date"
-    assert component.sort_by == "Account/Date"
-    assert component.account_filter_mode == "Include all accounts"
-    assert component.category_filter_mode == "Include all categories"
-    assert component.transfer_mode == "Exclude internal"
-    assert component.subcategory_mode == "Show all"
-    assert component.status_not_cleared is True
-    assert component.status_newly_cleared is True
-    assert component.status_reconciled is True
 
-    grocery = bytearray(
-        _report_extract(rounding_checked=0, date_range=0xFFFF, report_type=4, category_ref=14)
-    )
-    grocery_component_start = 16 + 8 + 0x78
-    struct.pack_into("<H", grocery, grocery_component_start + 0x96, 1)
-    struct.pack_into("<H", grocery, grocery_component_start + 0x4E, 0x020B)
-    struct.pack_into("<H", grocery, grocery_component_start + 0x9A, 3)
-    source.write_bytes(grocery)
+@pytest.mark.parametrize(("extract", "settings", "expected"), DISPLAY_CONTROL_CASES)
+def test_parse_qdb_reports_decodes_display_controls(tmp_path, extract, settings, expected):
+    component = _component(tmp_path, settings, **extract)
 
-    component = parse_qdb_reports(source)[0].components[0]
-    assert component.subtotal == "Don't subtotal"
-    assert component.sort_by == "Date/Account"
-    assert component.account_filter_mode == "Include all accounts"
-    assert component.category_filter_mode == "Include only selected categories"
-    assert component.transfer_mode == "Include all"
-    assert component.subcategory_mode == "Show all"
-
-
-def test_parse_qdb_reports_decodes_uncleared_and_household_controls(tmp_path):
-    source = tmp_path / "qdb-reports.bin"
-
-    source.write_bytes(
-        _report_extract(
-            rounding_checked=0,
-            date_range=23,
-            report_type=4,
-            report_option=0x020D,
-            status_words=(0x9FEE, 0x9FFF),
-        )
-    )
-    component = parse_qdb_reports(source)[0].components[0]
-    assert component.rounding_checked is True
-    assert component.transfer_mode == "Exclude self-transfers"
-    assert component.status_not_cleared is True
-    assert component.status_newly_cleared is False
-    assert component.status_reconciled is False
-
-    source.write_bytes(
-        _report_extract(
-            date_range=0xFFFF,
-            report_type=32,
-            report_option=0x020B,
-            status_words=(0xFF7F, 0xFFFF),
-            group9_ref=11,
-        )
-    )
-    component = parse_qdb_reports(source)[0].components[0]
-    assert component.heading_column == "Year"
-    assert component.tag_filter_mode == "Include only selected"
-    assert component.transfer_mode == "Exclude self-transfers"
-    assert component.subcategory_mode == "Hide all"
-    assert component.status_not_cleared is True
-    assert component.status_newly_cleared is True
-    assert component.status_reconciled is True
-
-
-def test_parse_qdb_reports_decodes_expense_summary_controls(tmp_path):
-    source = tmp_path / "qdb-reports.bin"
-    data = bytearray(
-        _report_extract(
-            rounding_checked=0,
-            date_range=23,
-            header_setting=0,
-            report_type=14,
-            category_ref=14,
-            report_option=0x020D,
-            status_words=(0xFFFE, 0xFFFF),
-        )
-    )
-    component_start = 16 + 8 + 0x78
-    struct.pack_into("<H", data, component_start + 0x9A, 1)
-    source.write_bytes(data)
-
-    component = parse_qdb_reports(source)[0].components[0]
-    assert component.heading_row == "Category"
-    assert component.heading_column == "Don't subtotal"
-    assert component.subtotal == "Don't subtotal"
-    assert component.category_filter_mode == "Include only selected categories"
-    assert component.transfer_mode == "Exclude all"
-    assert component.subcategory_mode == "Show all"
-    assert component.status_not_cleared is None
-    assert component.status_newly_cleared is True
-    assert component.status_newly_reconciled is True
-    assert component.status_reconciled is True
-
-
-def test_parse_qdb_reports_decodes_budget_portfolio_and_cash_flow_variants(tmp_path):
-    source = tmp_path / "qdb-reports.bin"
-
-    source.write_bytes(
-        _report_extract(
-            report_type=20,
-            header_setting=2,
-            date_range=23,
-            interval=18,
-            report_option=0x020D,
-        )
-    )
-    component = parse_qdb_reports(source)[0].components[0]
-    assert component.header_setting is None
-    assert component.organization is None
-    assert component.budget is None
-
-    source.write_bytes(
-        _report_extract(
-            report_type=20,
-            header_setting=2,
-            date_range=3,
-            interval=0,
-            report_option=0x0208,
-        )
-    )
-    component = parse_qdb_reports(source)[0].components[0]
-    assert component.date_range == "Last month"
-    assert component.interval is None
-    assert component.budget is None
-    source.write_bytes(
-        _report_extract(
-            report_type=1,
-            header_setting=2,
-            interval=0xFFFF,
-            report_option=0x020F,
-        )
-    )
-    component = parse_qdb_reports(source)[0].components[0]
-    assert component.header_setting is None
-    assert component.interval == "Year"
-
-    source.write_bytes(
-        _report_extract(
-            report_type=2,
-            header_setting=0,
-            interval=0xFFFF,
-            report_option=0x020F,
-            rounding_checked=0,
-        )
-    )
-    component = parse_qdb_reports(source)[0].components[0]
-    assert component.interval == "Year"
-    assert component.rounding_checked is False
-    assert component.transfer_mode is None
-
-    cash_table = bytearray(
-        _report_extract(
-            report_type=29,
-            category_ref=14,
-            header_setting=2,
-            date_range=23,
-            interval=18,
-            report_option=0x020D,
-            status_words=(0xFFFE, 0xFFFF),
-        )
-    )
-    cash_table_component_start = 16 + 8 + 0x78
-    struct.pack_into("<H", cash_table, cash_table_component_start + 0x96, 1)
-    struct.pack_into("<H", cash_table, cash_table_component_start + 0x9A, 5)
-    source.write_bytes(cash_table)
-    component = parse_qdb_reports(source)[0].components[0]
-    assert component.transfer_mode == "Exclude internal"
-    assert component.subcategory_mode == "Hide all"
-    assert component.status_not_cleared is True
-    assert component.status_newly_cleared is True
-    assert component.status_newly_reconciled is True
-    assert component.status_reconciled is True
-    checking = bytearray(
-        _report_extract(
-            report_type=29,
-            header_setting=2,
-            date_range=2,
-            interval=18,
-            report_option=0x0206,
-            status_words=(0xFFFE, 0xFFFF),
-        )
-    )
-    checking_component_start = 16 + 8 + 0x78
-    struct.pack_into("<H", checking, checking_component_start + 0x96, 1)
-    struct.pack_into("<H", checking, checking_component_start + 0x9A, 5)
-    source.write_bytes(checking)
-    component = parse_qdb_reports(source)[0].components[0]
-    assert component.transfer_mode == "Exclude self-transfers"
-    assert component.status_not_cleared is True
-    assert component.status_newly_cleared is True
-    assert component.status_newly_reconciled is None
-    assert component.status_reconciled is True
-
-    cash_flow = bytearray(_report_extract(report_type=13, header_setting=2, report_option=0x020D))
-    cash_flow_component_start = 16 + 8 + 0x78
-    struct.pack_into("<H", cash_flow, cash_flow_component_start + 0x96, 1)
-    source.write_bytes(cash_flow)
-    component = parse_qdb_reports(source)[0].components[0]
-    assert component.organization == "Cash flow basis"
-    assert component.transfer_mode == "Exclude self-transfers"
-
-    uncleared = bytearray(
-        _report_extract(
-            rounding_checked=0,
-            date_range=23,
-            report_type=4,
-            report_option=0x020D,
-        )
-    )
-    uncleared_component_start = 16 + 8 + 0x78
-    struct.pack_into("<H", uncleared, uncleared_component_start + 0x9A, 3)
-    source.write_bytes(uncleared)
-    component = parse_qdb_reports(source)[0].components[0]
-    assert component.rounding_checked is True
-    assert component.subcategory_mode == "Show all"
+    assert {name: getattr(component, name) for name in expected} == expected

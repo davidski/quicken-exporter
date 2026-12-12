@@ -190,6 +190,16 @@ def test_write_uncleared_transactions_tsv(tmp_path):
     with sqlite3.connect(database) as connection:
         assert write_uncleared_transactions_tsv(connection, output) == 4
 
+    with output.open(newline="", encoding="utf-8") as stream:
+        rows = list(csv.reader(stream, delimiter="\t"))
+    assert rows[0][5:8] == ["Amount", "Transaction ID", "Split Line"]
+    assert [row[5:8] for row in rows[1:]] == [
+        ["-10.00", "1", ""],
+        ["-2.00", "5", "1"],
+        ["-3.00", "5", "2"],
+        ["-7.00", "4", ""],
+    ]
+
 
 def test_reproduce_type4_transactions_is_name_independent(tmp_path):
     database = _database(tmp_path)
@@ -207,7 +217,9 @@ def test_reproduce_type4_transactions_is_name_independent(tmp_path):
 
     output = tmp_path / "any-type4.tsv"
     assert reproduce_saved_report(database, "Any transaction report", output) == 3
-    assert output.is_file()
+    with output.open(newline="", encoding="utf-8") as stream:
+        written = list(csv.reader(stream, delimiter="\t"))
+    assert [row[6:8] for row in written[1:]] == [["2", ""], ["1", ""], ["5", "1"]]
     assert [(row.transaction_id, row.split_line) for row in rows] == [
         (2, None),
         (1, None),

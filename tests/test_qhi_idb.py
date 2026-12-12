@@ -23,9 +23,9 @@ def _policy_payload(record_id: int, coverage: float) -> bytes:
     return (
         bytes((0x32, 0x06, 0x80))
         + struct.pack("<I", record_id)
-        + b"\x00\x58\xee\x6a\xbb\x06\x00\x00"
+        + b"\x00" * 8
         + struct.pack("<d", coverage)
-        + b"\x01\x00Homeowner/Renter\x00\x08\x00Acme\x00"
+        + b"\x01\x00Homeowner/Renter\x00\x08\x00Example Insurer\x00"
     )
 
 
@@ -33,7 +33,7 @@ def _fixture() -> bytes:
     header = bytearray(0x62)
     header[0x5C:0x62] = b"QSTUFF"
     room = _payload(5, 10, b"Kitchen\x00")
-    policy = _policy_payload(20, 529500.0)
+    policy = _policy_payload(20, 100000.0)
     item = _payload(
         1,
         30,
@@ -43,19 +43,19 @@ def _fixture() -> bytes:
                 struct.pack("<HI", 2, 20),
                 struct.pack("<HI", 3, 1),
                 struct.pack("<HI", 4, 1),
-                struct.pack("<Hd", 5, 1100.0),
-                struct.pack("<Hd", 6, 840.0),
-                struct.pack("<HI", 7, 0x7B0606),
-                b"\x08\x00Amazon\x00",
-                b"\x09\x00Synology NAS\x00",
-                b"\x0a\x00Black\x00",
+                struct.pack("<Hd", 5, 250.0),
+                struct.pack("<Hd", 6, 200.0),
+                struct.pack("<HI", 7, 0x7A0304),
+                b"\x08\x00Example Store\x00",
+                b"\x09\x00Example Widget\x00",
+                b"\x0a\x00Grey\x00",
                 b"\x0b\x00Model X\x00",
-                b"\x0c\x002330TRR06V0B7\x00",
+                b"\x0c\x00SERIAL-0001\x00",
             )
         ),
     )
-    older_valuation = _valuation_payload(31, 30, 0x7B0605, 600.0)
-    latest_valuation = _valuation_payload(32, 30, 0x7B0606, 670.0)
+    older_valuation = _valuation_payload(31, 30, 0x7A0303, 120.0)
+    latest_valuation = _valuation_payload(32, 30, 0x7A0304, 150.0)
     return (
         bytes(header)
         + b"\xff\xff"
@@ -92,17 +92,17 @@ def test_qhi_idb_export_preserves_rooms_items_and_fields(tmp_path):
         ).fetchone()
         assert item == (
             "Kitchen",
-            "Synology NAS",
-            "Amazon",
+            "Example Widget",
+            "Example Store",
             "Model X",
-            "2330TRR06V0B7",
-            "1100",
-            "840",
-            "670",
-            "2023-06-06",
+            "SERIAL-0001",
+            "250",
+            "200",
+            "150",
+            "2022-03-04",
             "Homeowner/Renter",
-            "Acme",
-            "529500",
+            "Example Insurer",
+            "100000",
         )
         assert connection.execute(
             "SELECT value FROM metadata WHERE key = 'schema_version'"
@@ -128,7 +128,7 @@ def test_qhi_idb_export_preserves_rooms_items_and_fields(tmp_path):
         }
         assert connection.execute(
             "SELECT valuation_date, resale_value FROM item_valuations"
-        ).fetchall() == [("2023-06-05", "600"), ("2023-06-06", "670")]
+        ).fetchall() == [("2022-03-03", "120"), ("2022-03-04", "150")]
         assert "valuation_date_raw" not in {
             row[1] for row in connection.execute("PRAGMA table_info(item_valuations)")
         }
@@ -139,7 +139,7 @@ def test_qhi_idb_export_reads_record_at_page_start(tmp_path):
     # ff ff marker, only two header bytes before it.
     page = bytearray(_fixture())
     page += b"\x00" * (1024 - len(page))
-    item = _payload(1, 40, struct.pack("<HIHI", 1, 10, 2, 20) + b"\x09\x00Microwave oven\x00")
+    item = _payload(1, 40, struct.pack("<HIHI", 1, 10, 2, 20) + b"\x09\x00Example Gadget\x00")
     item = bytes((len(item) + 1,)) + item[1:]
     source = tmp_path / "QHI.IDB"
     source.write_bytes(bytes(page) + b"\x00" * 16 + b"\x67\x02" + item + b"\xff\xff")
@@ -149,5 +149,5 @@ def test_qhi_idb_export_reads_record_at_page_start(tmp_path):
     assert counts["items"] == 2
     with sqlite3.connect(tmp_path / "qhi.sqlite") as connection:
         assert connection.execute("SELECT description FROM items WHERE id = 40").fetchone() == (
-            "Microwave oven",
+            "Example Gadget",
         )
