@@ -208,7 +208,7 @@ function Reproduce-QdfReport {
     Destination file path.
 
     .PARAMETER Report
-    Saved report name stored in the SQLite export. Defaults to Grocery expenses.
+    Saved report name stored in the SQLite export. List names with Get-QdfReport.
 
     .PARAMETER Format
     Output format: tsv (default), csv, or xlsx.
@@ -220,7 +220,7 @@ function Reproduce-QdfReport {
     param(
         [Parameter(Mandatory = $true)] [string]$Database,
         [Parameter(Mandatory = $true)] [string]$Output,
-        [string]$Report = 'Grocery expenses',
+        [Parameter(Mandatory = $true)] [ValidateNotNullOrEmpty()] [string]$Report,
         [ValidateSet('tsv', 'csv', 'xlsx')] [string]$Format = 'tsv',
         [string]$UvPath = 'uv'
     )
@@ -232,4 +232,39 @@ function Reproduce-QdfReport {
     }
 }
 
-Export-ModuleMember -Function Export-QdfFinancial, Reproduce-QdfReport, Register-QdfScheduledExport
+function Get-QdfReport {
+    <#
+    .SYNOPSIS
+    Lists the saved reports in an existing SQLite export.
+
+    .DESCRIPTION
+    Returns one object per saved report, with Name and Type. Pass a Name to
+    Reproduce-QdfReport -Report.
+
+    .PARAMETER Database
+    Path to the financial SQLite export.
+
+    .PARAMETER UvPath
+    Command name or path of the uv executable used to run the bundled script.
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory = $true)] [ValidateNotNullOrEmpty()] [string]$Database,
+        [string]$UvPath = 'uv'
+    )
+
+    if (-not (Test-Path -LiteralPath $Database -PathType Leaf)) {
+        throw "SQLite export not found: $Database"
+    }
+    $scriptPath = Join-Path $PSScriptRoot 'scripts\reproduce_qdb_report.py'
+    $lines = & $UvPath run --quiet --script $scriptPath $Database --list
+    if ($LASTEXITCODE -ne 0) {
+        throw "Listing saved reports returned exit code $LASTEXITCODE"
+    }
+    foreach ($line in $lines) {
+        $name, $type = $line -split "`t", 2
+        [pscustomobject]@{ Name = $name; Type = $type }
+    }
+}
+
+Export-ModuleMember -Function Export-QdfFinancial, Get-QdfReport, Reproduce-QdfReport, Register-QdfScheduledExport

@@ -2,7 +2,7 @@
 param(
     [Parameter(Mandatory = $true)] [ValidateNotNullOrEmpty()] [string]$Database,
     [Parameter(Mandatory = $true)] [ValidateNotNullOrEmpty()] [string]$Output,
-    [string]$Report = 'Grocery expenses',
+    [Parameter(Mandatory = $true)] [ValidateNotNullOrEmpty()] [string]$Report,
     [ValidateSet('tsv', 'csv', 'xlsx')] [string]$Format = 'tsv',
     [string]$UvPath = 'uv'
 )

@@ -167,9 +167,10 @@ For scheduled exports, copy
 QdfExport\scripts\windows\QdfScheduledExport.config.psd1.example, edit it,
 and run Register-QdfScheduledExport from the imported module.
 
-To reproduce a saved report from an existing SQLite export, run
+To reproduce a saved report from an existing SQLite export, list the report
+names with Get-QdfReport -Database C:\path\quicken.sqlite, then run
 Reproduce-QdfReport -Database C:\path\quicken.sqlite -Output C:\path\report.tsv
-[-Report 'Grocery expenses'] [-Format tsv|csv|xlsx]. This is a separate read-only post-processing
+-Report '<name>' [-Format tsv|csv|xlsx]. This is a separate read-only post-processing
 operation and does not open or modify the QDF. CSV output starts with a UTF-8
 byte-order mark for Excel. XLSX output has one sheet named after the report,
 with numbers and transaction dates as real Excel values.
