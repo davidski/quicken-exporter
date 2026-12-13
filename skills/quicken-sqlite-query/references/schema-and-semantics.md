@@ -97,7 +97,7 @@ timestamp as a substitute.
 `source_as_of` (schema 41+) is the source QDF's modification time: use it to say
 how fresh the data is, and report it as unavailable when absent.
 
-`schema_version` identifies the export (53; before 46, an export with saved
+`schema_version` identifies the export (54; before 46, an export with saved
 reports was one higher than one without). Schema 43+
 tables are `STRICT`; a `malformed database schema` error means the reader's
 SQLite is older than 3.37. From schema 46 the saved-report tables always exist
@@ -438,6 +438,9 @@ an account, paycheck, or budget-group handle; `budgets.target_kind` (schema 53+)
 says which. Use `budget_analytics.category_status` to classify each line
 instead of guessing: `category`, `group` (a `:ZZZZZ` sentinel, `category_name`
 is its parent), `account` (a transfer, loan, or savings-goal account),
+`catalog_account` (schema 54+; an account kind whose handle is only in
+`catalog_only_accounts`, an account record Quicken no longer lists, likely
+deleted, with no `accounts` row),
 `paycheck` (`paycheck_name` is set), `budget_group` (a group row, flag
 `0x0001`; its handle is a group ID, not a target), or `unresolved` (the handle
 is missing from the table its kind names, or the kind is unknown).
