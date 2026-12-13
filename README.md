@@ -7,16 +7,27 @@ I've been a Quicken user for over 30 (!) years and have a truly stupid amount of
 data in the program. Getting access to it in a form I can analyze and blend with
 other data sources has long been a goal of my recovering data scientist persona.
 
-## Start here
+## Features
 
-- **QDF on Windows.** Export a Quicken QDF to SQLite.
+- Export Quicken QDF data to SQLite on Windows, either from a source checkout
+  or the prebuilt release bundle.
+- Export data from the deprecated but still functional Quicken Home Inventory
+  program to a separate SQLite database.
+- Export spending and investment transactions, categories, and tags. Native
+  QDF exports also include security price history and saved report definitions.
+- Export budgets on calendar years or fiscal years (a custom start month), by
+  calendar month and Quicken fiscal year.
+- Reproduce supported saved reports as TSV, CSV, or XLSX files.
 
-- **Optional: QHI/Home Inventory.** Export data from the deprecated but still
-  functional Quicken Home Inventory program to a standalone SQLite database.
+Quicken for Mac is unsupported because it uses encrypted SQLite;
+[quicken-mac-mcp](https://github.com/dweekly/quicken-mac-mcp) may help connect
+it to AI agents and other tools.
 
-- **Quicken for Mac: unsupported.** Quicken for Mac uses encrypted SQLite;
-  [quicken-mac-mcp](https://github.com/dweekly/quicken-mac-mcp) may help connect
-  it to AI agents and other tools.
+Attachments aren't exported, and detailed loan-payment and net-paycheck budget
+calculations aren't fully supported. Paycheck definitions are exported, but
+their record layout has been checked on one Quicken build only. Report
+reproduction covers selected types; it produces tabular data, not a
+Quicken-style display.
 
 ## AI disclosure
 
@@ -29,10 +40,11 @@ and validate the results. While these are tools I use myself, YMMV.
 Exports read Quicken files without modifying them. Each writes a SQLite
 database, replacing any file already at the output path.
 
-On Windows with Quicken installed, install Python 3.11+ and `uv` (for example,
-`winget install --id=astral-sh.uv --exact`). This project targets Windows
-PowerShell 5.1; PowerShell 7 hasn't been validated. The .NET Framework 4.x
-runtime is also required.
+On Windows with Quicken installed, install `uv` (for example,
+`winget install --id=astral-sh.uv --exact`). The scripts run through `uv`, which
+downloads and manages Python when needed; a separate Python install is not
+required. This project targets Windows PowerShell 5.1; PowerShell 7 hasn't been
+validated. The .NET Framework 4.x runtime is also required.
 
 Before each QDF extraction, close Quicken and make sure no other process is
 using the file. Otherwise, extraction may fail with a password error.
@@ -73,22 +85,6 @@ For a protected QDF, use `-PromptForPassword` or pass `-DatafilePassword` as a
 `SecureString`; the password goes to the helper through standard input, not the
 command line. `-KeepExtraction` preserves intermediates; `-StartDate` and
 `-EndDate` limit the transaction window.
-
-## Features
-
-- Export spending and investment transactions, categories, and tags.
-- Native QDF exports also include security price history and saved report
-  definitions.
-- Export budgets on calendar years or fiscal years (a custom start month), by
-  calendar month and Quicken fiscal year.
-- Export Quicken Home Inventory (QHI) data to a separate SQLite database.
-- Reproduce supported saved reports as TSV, CSV, or XLSX files.
-
-Attachments aren't exported, and detailed loan-payment and net-paycheck budget
-calculations aren't fully supported. Paycheck definitions are exported, but
-their record layout has been checked on one Quicken build only. Report
-reproduction covers selected types; it
-produces tabular data, not a Quicken-style display.
 
 ## Additional workflows
 
@@ -173,8 +169,8 @@ bundle with the selected version, and writes its tag to `QdfExport\VERSION` so
 you can identify the installed release. To go back, install an earlier tag.
 Keep the config outside the bundle.
 
-To run unreleased code, use `-Version dev`. Every push to `main` rebuilds the
-[`dev` prerelease](https://github.com/davidski/quicken-exporter/releases/tag/dev),
+To run the latest code from `main`, use `-Version dev`. Every push to `main`
+rebuilds the [`dev` prerelease](https://github.com/davidski/quicken-exporter/releases/tag/dev),
 and `VERSION` records the installed build as `dev-<commit>`. It is untested
 beyond CI, so go back to a tagged release for normal use.
 
@@ -191,13 +187,8 @@ Reproduce-QdfReport `
   -Report 'Grocery expenses'
 ```
 
-Output is TSV unless you pass `-Format csv` or `-Format xlsx`. CSV is UTF-8
-with a byte-order mark, so Excel reads non-ASCII text correctly; TSV has none.
-XLSX writes one sheet named after the report in snake_case (for example
-`grocery_expenses`, cut to Excel's 31-character limit), with amounts and IDs
-as numbers and transaction dates as Excel dates. Period labels such as
-`2024-01` stay text. Outside the bundle, run the script directly; uv installs
-its `openpyxl` dependency on first run:
+Reports can be exported as CSV, TSV, or XLSX. Outside the bundle, run the
+script directly; uv installs its `openpyxl` dependency on first run:
 
 ```sh
 uv run scripts/reproduce_qdb_report.py quicken.sqlite report.xlsx --format xlsx
@@ -207,10 +198,15 @@ uv run scripts/reproduce_qdb_report.py quicken.sqlite report.xlsx --format xlsx
 
 See [docs/sqlite-schema.md](docs/sqlite-schema.md) for the financial schema and
 [docs/qhi-sqlite-schema.md](docs/qhi-sqlite-schema.md) for Home Inventory.
+The financial schema evolves as new Quicken data and useful queries are
+supported, so table and column details can change between exporter versions.
 
 The [`quicken-sqlite-query` skill](skills/quicken-sqlite-query/SKILL.md) gives
 chat agents a read-only workflow for schema and provenance checks, transaction
 and investment queries, balances, budgets, and register/download distinctions.
+Keep the skill updated to give agents current guidance. For direct SQL queries,
+read the skill first, then inspect the extract's `metadata.schema_version` and
+actual table definitions instead of assuming a remembered schema still applies.
 
 Install the query skill globally with the [Skills CLI](https://skills.sh/docs/cli):
 
