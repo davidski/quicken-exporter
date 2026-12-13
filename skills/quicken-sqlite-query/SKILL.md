@@ -69,8 +69,10 @@ description: Query user-selected SQLite databases containing Quicken extracts fo
 8. **Disambiguate budgets and limit report claims.** Enumerate budget coverage
    before reading amounts; if multiple budgets overlap the requested range, ask
    the user to choose. Preserve category hierarchy: parent categories carry
-   a rollup row (`flags & 0x0020`) alongside their own-amount row, so exclude
-   rollup rows before summing (see the reference). Saved reports may lack
+   a rollup row (`flags & 0x0020`) alongside their own-amount row. The rollup
+   is computed from the parent's rows and those of its in-budget descendants
+   and is not additive with them, so exclude rollup rows before summing (see the
+   reference). Saved reports may lack
    date, grouping, subtotal, or filter semantics; reproduce them only when the
    requested semantics are confirmed.
 9. **Preserve precision and unknowns.** Prefer integer cents (`*_cents`, e.g.

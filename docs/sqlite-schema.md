@@ -412,11 +412,11 @@ tested.
 | `year`, `month` | Calendar year and month (1–12) of this amount. An April 2026 start covers 2026-04 through 2027-03. |
 | `item_count`, `item_index` | Line position within the budget. |
 | `category_qdb_handle` | Target handle. Its table depends on `target_kind`; handles from different tables can be equal. |
-| `flags` | Raw flags; bit `0x0001` = budget group row, bit `0x0800` = rollover enabled. |
+| `flags` | Raw flags; bit `0x0001` = budget group row, bit `0x0010` = category is in the budget (shown in Quicken's budget), bit `0x0020` = a parent's rollup line, bit `0x0800` = rollover enabled. |
 | `target_kind` | Which table `category_qdb_handle` belongs to: `0` category (→ `categories.qdb_handle`, or `category_group_sentinels.qdb_handle` for a `:ZZZZZ` line), `1`/`2` account (transfer in/out), `0x10` (16) paycheck (→ `paychecks.qdb_handle`), `0x11` (17) loan account, `0x12` (18) savings goal account. On group rows, the kind of item the group holds. |
 | `group_id` | Budget group: the row's own group ID on a group row, else its parent group. Group names are not decoded. |
-| `budget_amount` | Budgeted amount. |
-| `secondary_amount` | Manual rollover amount, if set. |
+| `budget_amount` | Budgeted amount. On a rollup line (flag `0x0020`) it is computed, as Quicken displays it: the sum of the parent category's own lines and the lines of each descendant category that is in the budget, along with every category between it and the parent, for the same budget and month. A category is in the budget for a budget year when any of its non-rollup lines has flag `0x0010`; one that is not hides its whole subtree. Rollups are not additive with their lines; exclude them before summing. |
+| `secondary_amount` | Manual rollover amount, if set. On rollup lines, computed like `budget_amount` (sum of in-budget lines). |
 
 ### Saved reports
 

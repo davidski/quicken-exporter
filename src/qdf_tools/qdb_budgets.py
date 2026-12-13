@@ -6,6 +6,7 @@ import csv
 import datetime as dt
 import sqlite3
 import struct
+from collections import defaultdict
 from dataclasses import dataclass
 from decimal import Decimal
 from pathlib import Path
@@ -16,6 +17,49 @@ BUDGET_ITEM_SIZE = 256
 
 def _dollars(cents: int) -> str:
     return format(Decimal(cents) / Decimal(100), ".2f")
+
+
+def _is_category_line(row: tuple, names: dict[int, str]) -> bool:
+    # row[8] handle, row[9] flags, row[10] target_kind; 0x0001 marks a group row.
+    return row[10] == 0 and not row[9] & 0x0001 and row[8] in names
+
+
+def _with_computed_rollups(rows: list[tuple], names: dict[int, str]) -> list[tuple]:
+    """Replace each rollup line's amounts with the totals Quicken displays; format money.
+
+    Quicken ignores the amount stored on a rollup line (flag 0x0020), which is
+    often stale. It shows the parent's own lines plus the lines of each
+    descendant that is in the budget, along with every category between it and
+    the parent. A category is in the budget for a budget year when any of its
+    non-rollup lines has flag 0x0010; one that is not hides its whole subtree.
+    The rollover (secondary) amount is summed the same way.
+    """
+    lines = [row for row in rows if _is_category_line(row, names) and not row[9] & 0x0020]
+    # row[0] budget, row[2] budget-year start date, row[4]/row[5] calendar month.
+    listed = {(row[0], row[2], names[row[8]]) for row in lines if row[9] & 0x0010}
+    totals: dict[tuple, list[int]] = defaultdict(lambda: [0, 0])
+    for row in lines:
+        # Credit the line to its own category, then to each parent while the child is listed.
+        parts = names[row[8]].split(":")
+        for depth in range(len(parts), 0, -1):
+            name = ":".join(parts[:depth])
+            total = totals[(row[0], row[4], row[5], name)]
+            total[0] += row[12]
+            total[1] += row[13]
+            if (row[0], row[2], name) not in listed:
+                break
+    return [
+        (
+            *row[:12],
+            *map(
+                _dollars,
+                totals[(row[0], row[4], row[5], names[row[8]])]
+                if _is_category_line(row, names) and row[9] & 0x0020
+                else row[12:14],
+            ),
+        )
+        for row in rows
+    ]
 
 
 @dataclass(frozen=True)
@@ -173,8 +217,8 @@ def write_qdb_budgets_to_sqlite(
                     flags,
                     target_kind,
                     group_id,
-                    _dollars(budget_amount),
-                    _dollars(secondary_amount),
+                    budget_amount,
+                    secondary_amount,
                 )
                 for (calendar_year, month), budget_amount, secondary_amount in zip(
                     year.calendar_months, budget_amounts, secondary_amounts, strict=True
@@ -185,6 +229,12 @@ def write_qdb_budgets_to_sqlite(
     amount_rows.sort(key=lambda row: (row[0], row[4], row[5], row[7]))
     with sqlite3.connect(destination) as connection:
         connection.execute("PRAGMA foreign_keys = ON")
+        names = dict(
+            connection.execute(
+                "SELECT qdb_handle, name FROM categories WHERE qdb_handle IS NOT NULL"
+            )
+        )
+        amount_rows = _with_computed_rollups(amount_rows, names)
         connection.execute("DELETE FROM budgets")
         connection.executemany(
             "INSERT INTO budgets("
