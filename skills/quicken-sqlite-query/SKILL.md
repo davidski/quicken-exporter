@@ -45,6 +45,9 @@ description: Query user-selected SQLite databases containing Quicken extracts fo
    - Accounts: exclude closed and separate accounts by default with
      `a.is_closed = 0 AND a.is_separate = 0`. When the user opts into one of
      those classes, remove only that predicate.
+   - From schema 55, use `account_subtype`, `ira_type` and `is_tax_deferred`
+     instead of guessing from account names. Credit card limits are in
+     `credit_limit_cents`. See the schema reference for missing values.
    - Flags: treat `is_*` and `is_backfill_cash` as booleans, and `NULL` as
      unknown. Decode budget `flags` as a bitmask.
    - Splits: aggregate split rows and exclude the `--Split--` parent. For
@@ -108,7 +111,7 @@ before using them and report deliberate differences:
   residue of historical or zero-amount rows, so compare against a prior extract
   rather than expecting zero)
 
-Exports write `schema_version` 54; the saved-report tables always exist and are
+Exports write `schema_version` 55; the saved-report tables always exist and are
 empty when the source has none. Rows have no guaranteed order (before schema 50,
 `transactions` happened to come back newest-first), so always use `ORDER BY`. Schema 43+ tables are `STRICT` and need SQLite
 3.37 or later. Native exports fill `transactions.tag` and

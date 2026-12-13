@@ -66,6 +66,25 @@ ACCOUNT_TYPE_NAMES = {
     7: "Loan",
     8: "Investing",
 }
+ACCOUNT_SUBTYPES = {
+    (0, 1): "Savings",
+    (2, 3): "House",
+    (2, 5): "Vehicle",
+    (5, 0): "Brokerage",
+    (5, 1): "401(k)",
+    (5, 2): "IRA",
+    (5, 3): "DRIP",
+    (5, 8): "529",
+}
+IRA_TYPES = {
+    0: "Unspecified",
+    1: "Traditional",
+    2: "Roth",
+    3: "Coverdell ESA",
+    4: "Keogh",
+    5: "SEP",
+    6: "SIMPLE",
+}
 NATIVE_ACCOUNT_TYPE_NAMES = {
     0: "Banking",
     1: "Cash",
@@ -237,11 +256,19 @@ def write_qdb_account_status_to_sqlite(
             "is_hidden_in_bar",
             "is_hidden_in_list",
         ]
-        if reader.fieldnames != expected:
+        extended = expected + [
+            "ira_type",
+            "is_tax_deferred",
+            "is_single_mutual_fund",
+            "credit_limit_cents",
+        ]
+        if reader.fieldnames not in (expected, extended):
             raise ValueError(f"unexpected {ACCOUNT_STATUS_NAME} header: {reader.fieldnames}")
         catalog_path = Path(source) / "qdb-type-080.bin"
         catalog_names = parse_qdb_account_names(catalog_path) if catalog_path.is_file() else {}
         for row in reader:
+            if None in row or None in row.values():
+                raise ValueError("invalid account status row")
             handle = int(row["qdb_handle"])
             if catalog_names.get(handle) in exclude_names:
                 continue
@@ -261,11 +288,28 @@ def write_qdb_account_status_to_sqlite(
             account_subtype = int(row["account_subtype"])
             if not 0 <= account_subtype <= 255:
                 raise ValueError(f"invalid account subtype for handle {handle}")
-            if native_code == 2:
-                if account_subtype == 3:
-                    account_type = "House"
-                elif account_subtype == 5:
-                    account_type = "Vehicle"
+            subtype = ACCOUNT_SUBTYPES.get((native_code, account_subtype))
+            if native_code == 2 and subtype:
+                account_type = subtype
+            ira_type = deferred = single_fund = credit_limit = None
+            if reader.fieldnames == extended:
+                deferred = int(row["is_tax_deferred"])
+                single_fund = int(row["is_single_mutual_fund"])
+                if deferred not in (0, 1) or single_fund not in (0, 1):
+                    raise ValueError(f"invalid account status for handle {handle}")
+                if subtype == "IRA":
+                    designation = int(row["ira_type"])
+                    if not 0 <= designation <= 65535:
+                        raise ValueError(f"invalid IRA type for handle {handle}")
+                    ira_type = IRA_TYPES.get(designation)
+                elif row["ira_type"]:
+                    raise ValueError(f"unexpected IRA type for handle {handle}")
+                if native_code == 3:
+                    credit_limit = int(row["credit_limit_cents"])
+                    if not -(2**63) <= credit_limit < 2**63:
+                        raise ValueError(f"invalid credit limit for handle {handle}")
+                elif row["credit_limit_cents"]:
+                    raise ValueError(f"unexpected credit limit for handle {handle}")
             closed = int(row["is_closed"])
             separate = int(row["is_separate"])
             hidden_bar = int(row["is_hidden_in_bar"])
@@ -282,11 +326,17 @@ def write_qdb_account_status_to_sqlite(
                 )
             cursor = connection.execute(
                 "UPDATE accounts SET "
-                "account_type = ?, "
+                "account_type = ?, account_subtype = ?, ira_type = ?, "
+                "is_tax_deferred = ?, is_single_mutual_fund = ?, credit_limit_cents = ?, "
                 "is_closed = ?, is_separate = ?, is_hidden = ?, "
                 "is_hidden_in_bar = ?, is_hidden_in_list = ? WHERE qdb_handle = ?",
                 (
                     account_type,
+                    subtype,
+                    ira_type,
+                    deferred,
+                    single_fund,
+                    credit_limit,
                     closed,
                     separate,
                     int(bool(hidden_bar or hidden_list)),

@@ -32,6 +32,8 @@ internal static class ExtractQdbFinancial
     [UnmanagedFunctionPointer(CallingConvention.StdCall)] private delegate int GetAcctSubType(uint flags, uint db, uint account);
     [UnmanagedFunctionPointer(CallingConvention.StdCall)] private delegate bool AccountTypePredicate(ushort account);
     [UnmanagedFunctionPointer(CallingConvention.StdCall)] private delegate bool AccountFlag(uint flags, uint db, uint account);
+    [UnmanagedFunctionPointer(CallingConvention.StdCall)] private delegate int AccountInfoFlag(uint flags, uint db, uint account, IntPtr name);
+    [UnmanagedFunctionPointer(CallingConvention.StdCall)] private delegate int GetCreditCardLimit(uint flags, uint db, uint account, out long cents, IntPtr optional);
     [UnmanagedFunctionPointer(CallingConvention.StdCall)] private delegate bool InfoFlag(IntPtr info);
 
     private static T Load<T>(IntPtr module, string name) where T : class
@@ -157,6 +159,9 @@ internal static class ExtractQdbFinancial
         var isSeparate = Load<AccountFlag>(access, "ACCT_IsHidden");
         var isHiddenInBar = Load<AccountFlag>(access, "ACCT_IsHiddenInBar");
         var isHiddenInList = Load<AccountFlag>(access, "_ACCT_IsHiddenInList@12");
+        var isTaxDeferred = Load<AccountInfoFlag>(access, "ACCT_IsTaxDeferred");
+        var isSingleMutualFund = Load<AccountFlag>(access, "ACCT_IsInvestMF");
+        var getCreditCardLimit = Load<GetCreditCardLimit>(access, "ACCT_GetCreditCardLimit");
         // These flag accessors are retained as a native validation path.  The
         // three-argument accessors above are the values written to the sidecar.
         var closedFlag = Load<InfoFlag>(access, "_ACCT_IsClosedFlag@4");
@@ -175,7 +180,7 @@ internal static class ExtractQdbFinancial
                 Path.Combine(outputDir, "qdb-account-status.tsv"), false,
                 new System.Text.UTF8Encoding(false)))
             {
-                writer.WriteLine("qdb_handle\taccount_type\taccount_subtype\tis_closed\tis_separate\tis_hidden_in_bar\tis_hidden_in_list");
+                writer.WriteLine("qdb_handle\taccount_type\taccount_subtype\tis_closed\tis_separate\tis_hidden_in_bar\tis_hidden_in_list\tira_type\tis_tax_deferred\tis_single_mutual_fund\tcredit_limit_cents");
                 for (uint index = 0; index < (uint)count; index++)
                 {
                     var handle = nth(0x3f, unchecked((uint)db.ToInt32()), index);
@@ -188,6 +193,16 @@ internal static class ExtractQdbFinancial
                     // ACCT_GetSubType returns a legacy packed value whose low byte is the subtype;
                     // subtype 3 is House and subtype 5 is Vehicle in the observed UI.
                     var accountSubtype = getAcctSubType(0, 0, handle) & 0xff;
+                    var infoType = Marshal.ReadInt32(info, 6);
+                    var infoSubtype = Marshal.ReadByte(info, 0x102);
+                    if (infoType != accountType || infoSubtype != accountSubtype)
+                        throw new InvalidOperationException("account type/subtype mismatch for handle " + handle);
+                    var iraCode = unchecked((ushort)Marshal.ReadInt16(info, 0x109));
+                    var taxDeferred = isTaxDeferred(0, unchecked((uint)db.ToInt32()), handle, IntPtr.Zero);
+                    var singleMutualFund = isSingleMutualFund(0, unchecked((uint)db.ToInt32()), handle);
+                    long creditLimitCents = 0;
+                    if (accountType == 3 && getCreditCardLimit(0, unchecked((uint)db.ToInt32()), handle, out creditLimitCents, IntPtr.Zero) == 0)
+                        throw new InvalidOperationException("ACCT_GetCreditCardLimit failed for handle " + handle);
                     var closed = isClosed(0, unchecked((uint)db.ToInt32()), handle);
                     var separate = isSeparate(0, unchecked((uint)db.ToInt32()), handle);
                     var hiddenBar = isHiddenInBar(0, unchecked((uint)db.ToInt32()), handle);
@@ -205,7 +220,11 @@ internal static class ExtractQdbFinancial
                         (closed ? "1" : "0") + "\t" +
                         (separate ? "1" : "0") + "\t" +
                         (hiddenBar ? "1" : "0") + "\t" +
-                        (hiddenList ? "1" : "0"));
+                        (hiddenList ? "1" : "0") + "\t" +
+                        (accountType == 5 && accountSubtype == 2 ? iraCode.ToString(CultureInfo.InvariantCulture) : "") + "\t" +
+                        (taxDeferred != 0 ? "1" : "0") + "\t" +
+                        (singleMutualFund ? "1" : "0") + "\t" +
+                        (accountType == 3 ? creditLimitCents.ToString(CultureInfo.InvariantCulture) : ""));
                 }
             }
         }

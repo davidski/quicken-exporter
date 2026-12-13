@@ -13,6 +13,8 @@ other data sources has long been a goal of my recovering data scientist persona.
   or the prebuilt release bundle.
 - Export data from the deprecated but still functional Quicken Home Inventory
   program to a separate SQLite database.
+- Export account subtypes, IRA designations, tax-deferred and single mutual
+  fund flags, and credit card limits.
 - Export spending and investment transactions, categories, and tags. Native
   QDF exports also include security price history and saved report definitions.
 - Export budgets on calendar years or fiscal years (a custom start month), by

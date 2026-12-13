@@ -321,6 +321,53 @@ def test_write_qdb_account_status_classifies_asset_subtypes(tmp_path):
         ).fetchall() == [("Main Home", "House"), ("Car One", "Vehicle")]
 
 
+ACCOUNT_HEADER = (
+    "qdb_handle\taccount_type\taccount_subtype\tis_closed\tis_separate\t"
+    "is_hidden_in_bar\tis_hidden_in_list"
+)
+
+
+@pytest.mark.parametrize(
+    "kind, subtype, extra, expected",
+    [
+        (5, 2, None, ("IRA", None, None, None, None)),
+        (5, 2, "2\t1\t1\t", ("IRA", "Roth", 1, 1, None)),
+        (5, 2, "1\t1\t0\t", ("IRA", "Traditional", 1, 0, None)),
+        (5, 2, "0\t0\t0\t", ("IRA", "Unspecified", 0, 0, None)),
+        (5, 2, "99\t1\t0\t", ("IRA", None, 1, 0, None)),
+        (5, 1, "\t1\t0\t", ("401(k)", None, 1, 0, None)),
+        (5, 0, "\t0\t0\t", ("Brokerage", None, 0, 0, None)),
+        (3, 0, "\t0\t0\t0", (None, None, 0, 0, 0)),
+        (3, 0, "\t0\t0\t5000000123", (None, None, 0, 0, 5000000123)),
+        (5, 2, "65536\t1\t0\t", None),
+        (5, 2, "1\t2\t0\t", None),
+        (3, 0, "\t0\t0\t9223372036854775808", None),
+        (5, 0, "\t0\t0\t100", None),
+    ],
+)
+def test_account_metadata(tmp_path, kind, subtype, extra, expected):
+    destination = tmp_path / "export.sqlite"
+    write_transactions(destination, [])
+    write_catalog(tmp_path, (9001, 8 if kind == 5 else 4, "Example Account"))
+    header = ACCOUNT_HEADER
+    row = f"9001\t{kind}\t{subtype}\t0\t0\t0\t0"
+    if extra is not None:
+        header += "\tira_type\tis_tax_deferred\tis_single_mutual_fund\tcredit_limit_cents"
+        row += "\t" + extra
+    (tmp_path / "qdb-account-status.tsv").write_text(f"{header}\n{row}\n", encoding="utf-8")
+    if expected is None:
+        with pytest.raises(ValueError):
+            write_qdb_account_status_to_sqlite(tmp_path, destination)
+        return
+
+    assert write_qdb_account_status_to_sqlite(tmp_path, destination) == 1
+    with sqlite3.connect(destination) as db:
+        assert db.execute(
+            "SELECT account_type, account_subtype, ira_type, is_tax_deferred, "
+            "is_single_mutual_fund, credit_limit_cents FROM accounts"
+        ).fetchone() == ("Investing" if kind == 5 else "Credit Card", *expected)
+
+
 def test_write_qdb_account_status_rejects_old_header(tmp_path):
     destination = tmp_path / "export.sqlite"
     write_transactions(destination, [])
