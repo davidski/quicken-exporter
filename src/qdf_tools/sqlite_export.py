@@ -33,7 +33,8 @@ CREATE TABLE accounts (
     ira_type TEXT,
     is_tax_deferred INTEGER CHECK (is_tax_deferred IN (0, 1)),
     is_single_mutual_fund INTEGER CHECK (is_single_mutual_fund IN (0, 1)),
-    credit_limit_cents INTEGER
+    credit_limit_cents INTEGER,
+    record_qid INTEGER UNIQUE
 ) STRICT;
 CREATE TABLE categories (
     id INTEGER PRIMARY KEY,
@@ -446,7 +447,7 @@ SELECT
         WHEN (budgets.flags & 0x0001) <> 0 THEN 'budget_group'
         WHEN sentinels.qdb_handle IS NOT NULL THEN 'group'
         WHEN categories.id IS NOT NULL THEN 'category'
-        WHEN accounts.id IS NOT NULL THEN 'account'
+        WHEN accounts.id IS NOT NULL OR loans.id IS NOT NULL THEN 'account'
         WHEN catalog_only_accounts.qdb_handle IS NOT NULL THEN 'catalog_account'
         WHEN paychecks.qdb_handle IS NOT NULL THEN 'paycheck'
         ELSE 'unresolved'
@@ -458,13 +459,16 @@ LEFT JOIN categories
 LEFT JOIN category_group_sentinels AS sentinels
     ON sentinels.qdb_handle = budgets.category_qdb_handle
     AND budgets.target_kind = 0 AND (budgets.flags & 0x0001) = 0
--- 1/2 transfer in/out, 0x11 loan, 0x12 savings goal: all account handles.
+-- Loan targets store the account record ID, which can equal another account handle.
 LEFT JOIN accounts
     ON accounts.qdb_handle = budgets.category_qdb_handle
-    AND budgets.target_kind IN (0x01, 0x02, 0x11, 0x12) AND (budgets.flags & 0x0001) = 0
+    AND budgets.target_kind IN (0x01, 0x02, 0x12) AND (budgets.flags & 0x0001) = 0
+LEFT JOIN accounts AS loans
+    ON loans.record_qid = budgets.category_qdb_handle
+    AND budgets.target_kind = 0x11 AND (budgets.flags & 0x0001) = 0
 LEFT JOIN catalog_only_accounts
     ON catalog_only_accounts.qdb_handle = budgets.category_qdb_handle
-    AND budgets.target_kind IN (0x01, 0x02, 0x11, 0x12) AND (budgets.flags & 0x0001) = 0
+    AND budgets.target_kind IN (0x01, 0x02, 0x12) AND (budgets.flags & 0x0001) = 0
 LEFT JOIN paychecks
     ON paychecks.qdb_handle = budgets.category_qdb_handle
     AND budgets.target_kind = 0x10 AND (budgets.flags & 0x0001) = 0
@@ -665,7 +669,7 @@ def write_transactions(
         connection.executemany(
             "INSERT INTO metadata(key, value) VALUES (?, ?)",
             [
-                ("schema_version", "56"),
+                ("schema_version", "57"),
                 ("export_date", dt.date.today().isoformat()),
             ]
             + ([("source_name", source_name)] if source_name else [])

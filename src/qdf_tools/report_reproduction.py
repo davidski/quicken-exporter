@@ -965,7 +965,12 @@ def _budget_entity(
         return "budget_group", f"#{entity_qid}"
     kind, table = _BUDGET_TARGETS.get(target_kind, ("unknown", None))
     row = None
-    if table is not None:
+    if target_kind == 0x11:
+        if "record_qid" in {r[1] for r in connection.execute("PRAGMA table_info(accounts)")}:
+            row = connection.execute(
+                "SELECT name FROM accounts WHERE record_qid = ?", (entity_qid,)
+            ).fetchone()
+    elif table is not None:
         row = connection.execute(
             f"SELECT name FROM {table} WHERE qdb_handle = ?", (entity_qid,)
         ).fetchone()
