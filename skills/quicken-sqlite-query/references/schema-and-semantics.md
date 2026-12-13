@@ -382,13 +382,22 @@ manual rollover amount.
 A parent category with children has three rows per month, distinguished by
 `flags` (observed on native QDF extracts):
 
-- `flags & 0x0020` set: rollup row; the parent plus all its children.
+- `flags & 0x0020` set: rollup row. Its `budget_amount` is
+  computed, as Quicken displays it: the parent's own rows plus the rows of
+  each descendant category that is in the budget, along with every category
+  between it and the parent. Older exports store Quicken's cached value, which
+  Quicken ignores and which can be stale (about 1.19 billion in a real
+  export); recompute it from the other rows instead.
 - `flags & 0x8000` set: the parent's own amount (Quicken's "Everything else"
   line under that parent).
 - A third row that has carried zero.
 
-Child and childless rows have neither bit. Summing every row double-counts the
-parent and counts each child again. For a total or a per-top-level rollup,
+A category is in the budget (listed in Quicken's budget view) for a budget year
+when any of its non-rollup rows has `flags & 0x0010`. A category that is not
+hides its whole subtree from the parent's rollup, even children with `0x0010`.
+
+Child and childless rows have neither bit. Rollups are not additive with their
+rows: summing every row counts the parent and each child twice. For a total or a per-top-level rollup,
 exclude the rollup rows and sum the rest:
 
 ```sql
@@ -400,7 +409,9 @@ GROUP BY category_qdb_handle;
 ```
 
 This sums a calendar year. For the budget year Quicken shows (for example
-"2027 (FY)"), filter on `fiscal_year` instead of `year`.
+"2027 (FY)"), filter on `fiscal_year` instead of `year`. It also counts
+categories that are not in the budget and their subtrees, which Quicken does
+not list; drop them to match Quicken's totals.
 
 ### Paycheck definitions
 
@@ -432,8 +443,8 @@ LEFT JOIN paycheck_items AS i ON i.paycheck_qdb_handle = p.qdb_handle
 ORDER BY p.name, p.qdb_handle, i.line_number;
 ```
 
-Alternatively, read only the rollup rows for top-level parents. Cross-check
-one parent: rollup = own amount + sum of children. `category_qdb_handle` (`category_qid` before schema 50) can also be
+Alternatively, read only the rollup rows for top-level parents;
+each equals its own rows plus its in-budget descendants' rows. `category_qdb_handle` (`category_qid` before schema 50) can also be
 an account, paycheck, or budget-group handle; `budgets.target_kind` (schema 53+)
 says which. Use `budget_analytics.category_status` to classify each line
 instead of guessing: `category`, `group` (a `:ZZZZZ` sentinel, `category_name`

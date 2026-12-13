@@ -160,6 +160,52 @@ def test_write_qdb_budgets_materializes_all_budgets_and_preserves_category_join(
         ]
 
 
+def test_rollup_lines_store_the_sum_of_their_lines_not_the_stored_amount(tmp_path):
+    header = bytearray(256)
+    struct.pack_into("<I", header, 0, 15)
+    (tmp_path / "qdb-type-144.bin").write_bytes(_variable_extract(256, [(2, header)]))
+    # (handle, flags, target_kind, January cents, January secondary cents)
+    lines = [
+        (10, 0x130, 0, 0x1BAF7F7FE0, 0),  # Home rollup: a stale aggregate seen in a real export
+        (10, 0x310, 0, -300, 0),
+        (11, 0x130, 0, 0, 0),  # Home:Mortgage rollup, stored as 0
+        (11, 0x8110, 0, -100, 0),
+        (12, 0x10, 0, -1400, 50),
+        (11, 0x10, 1, -9999, 0),  # an account target sharing a category handle
+        (13, 0x120, 0, 0, 0),  # Home:Utilities rollup; Utilities has no 0x10 line
+        (13, 0x8100, 0, -200, 0),
+        (14, 0x10, 0, -700, 0),  # listed, but under an unlisted parent
+        (15, 0x0, 0, -5000, 0),  # Home:Gifts, not listed
+    ]
+    year = bytearray(256 * (len(lines) + 1))
+    struct.pack_into("<IIIH", year, 0, 101, 15, 0x00710101, len(lines))
+    for index, (handle, flags, target_kind, amount, secondary) in enumerate(lines, start=1):
+        struct.pack_into("<II", year, 256 * index, handle, flags)
+        struct.pack_into("<q", year, 256 * index + 32, amount)
+        struct.pack_into("<q", year, 256 * index + 128, secondary)
+        struct.pack_into("<B", year, 256 * index + 0xE0, target_kind)
+    (tmp_path / "qdb-type-14b-full.bin").write_bytes(_variable_extract(512, [(101, bytes(year))]))
+    write_catalog(
+        tmp_path,
+        (10, 1, "Home"),
+        (11, 1, "Home:Mortgage"),
+        (12, 1, "Home:Mortgage:Interest"),
+        (13, 1, "Home:Utilities"),
+        (14, 1, "Home:Utilities:Water"),
+        (15, 1, "Home:Gifts"),
+    )
+    destination = tmp_path / "budgets.sqlite"
+    write_transactions(destination, [])
+    write_qdb_category_catalog_to_sqlite(tmp_path, destination)
+    write_qdb_budgets_to_sqlite(tmp_path, destination)
+
+    with sqlite3.connect(destination) as connection:
+        assert connection.execute(
+            "SELECT category_qdb_handle, budget_amount, secondary_amount FROM budgets "
+            "WHERE month = 1 AND flags & 0x0020 ORDER BY item_index"
+        ).fetchall() == [(10, "-18.00", "0.50"), (11, "-15.00", "0.50"), (13, "-9.00", "0.00")]
+
+
 def test_category_catalog_uses_handles_for_account_exclusion(tmp_path):
     write_catalog(tmp_path, (7, 3, "Checking"), (7101, 1, "Checking"))
 
