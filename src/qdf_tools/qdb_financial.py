@@ -2406,6 +2406,20 @@ def export_qdb_financial_to_sqlite(
             "DELETE FROM accounts WHERE name = ?",
             [(name,) for name in QDB_INTERNAL_ACCOUNT_NAMES],
         )
+        account_records = directory / "qdb-type-0a3.bin"
+        if account_records.is_file():
+            # The catalog handle is only two bytes wide in the account record.
+            seen = set()
+            for record in _read_fixed_records(account_records, 278):
+                qid, handle = struct.unpack_from("<IH", record)
+                if not qid or not handle:
+                    continue
+                if handle in seen:
+                    raise ValueError(f"duplicate account record for handle {handle}")
+                seen.add(handle)
+                connection.execute(
+                    "UPDATE accounts SET record_qid = ? WHERE qdb_handle = ?", (qid, handle)
+                )
         # Catalog account records the native account list skips never reach
         # accounts; keep them so budget lines that target them resolve.
         exported = {

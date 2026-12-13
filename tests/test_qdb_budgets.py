@@ -502,3 +502,41 @@ def test_budget_tsv_uses_calendar_months_and_fiscal_year(tmp_path):
     assert [(row["fiscal_year"], row["year"], row["month"], row["budget_amount"]) for row in rows][
         2:4
     ] == [("2031", "2030", "12", "3.00"), ("2031", "2031", "1", "4.00")]
+
+
+def test_loan_budget_uses_account_record_id_even_when_it_matches_another_handle(tmp_path):
+    from qdf_tools.qdb_financial import export_qdb_financial_to_sqlite
+    from qdf_tools.report_reproduction import _budget_entity
+
+    write_catalog(tmp_path, (9001, 3, "Checking"), (9002, 7, "Home loan"))
+    for kind, size in [("13c", 961), ("134", 211), ("0c6", 97)]:
+        (tmp_path / f"qdb-type-{kind}.bin").write_bytes(struct.pack("<II", size, 0))
+    (tmp_path / "qdb-account-map-134.bin").write_bytes(struct.pack("<4sIII", b"QATM", 1, 211, 0))
+    (tmp_path / "qdb-account-status.tsv").write_text(
+        "qdb_handle\taccount_type\taccount_subtype\tis_closed\tis_separate\tis_hidden_in_bar\tis_hidden_in_list\n"
+        "9001\t0\t0\t0\t0\t0\t0\n9002\t4\t0\t0\t0\t0\t0\n",
+        encoding="utf-8",
+    )
+    # Nonzero bytes after the two-byte handle must not affect the lookup.
+    loan = struct.pack("<IHH", 9001, 9002, 99).ljust(278, b"\0")
+    (tmp_path / "qdb-type-0a3.bin").write_bytes(struct.pack("<II", 278, 1) + loan)
+    year = _budget_year(9010, 40, dt.date(2034, 1, 1), 9001, [12300] * 12)
+    year[256 + 0xE0] = 0x11
+    _fiscal_budget_extract(tmp_path, year)
+    destination = tmp_path / "loan.sqlite"
+    export_qdb_financial_to_sqlite(tmp_path, destination)
+    with sqlite3.connect(destination) as db:
+        assert db.execute(
+            "SELECT a.name, b.category_status, count(*) FROM budget_analytics b "
+            "JOIN accounts a ON a.record_qid = b.category_qdb_handle GROUP BY 1, 2"
+        ).fetchall() == [("Home loan", "account", 12)]
+        assert _budget_entity(db, 9001, 0x11, 0) == ("account", "Home loan")
+        assert _budget_entity(db, 9001, 1, 0) == ("account", "Checking")
+    (tmp_path / "qdb-type-0a3.bin").unlink()
+    destination = tmp_path / "no-account-records.sqlite"
+    export_qdb_financial_to_sqlite(tmp_path, destination)
+    with sqlite3.connect(destination) as db:
+        assert db.execute("SELECT DISTINCT category_status FROM budget_analytics").fetchall() == [
+            ("unresolved",)
+        ]
+        assert _budget_entity(db, 9001, 0x11, 0) == ("unknown", "#9001")

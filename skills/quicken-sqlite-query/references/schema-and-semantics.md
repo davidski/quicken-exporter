@@ -97,7 +97,7 @@ timestamp as a substitute.
 `source_as_of` (schema 41+) is the source QDF's modification time: use it to say
 how fresh the data is, and report it as unavailable when absent.
 
-`schema_version` identifies the export (56; before 46, an export with saved
+`schema_version` identifies the export (57; before 46, an export with saved
 reports was one higher than one without). Schema 43+
 tables are `STRICT`; a `malformed database schema` error means the reader's
 SQLite is older than 3.37. From schema 46 the saved-report tables always exist
@@ -436,11 +436,11 @@ rows: summing every row counts the parent and each child twice. For a total or a
 exclude the rollup rows and sum the rest:
 
 ```sql
-SELECT category_qdb_handle, SUM(budget_amount_cents) / 100.0 AS planned
+SELECT target_kind, category_qdb_handle, SUM(budget_amount_cents) / 100.0 AS planned
 FROM budgets
 WHERE budget_qid = :budget_qid AND year = :year
   AND (flags & 0x0020) = 0
-GROUP BY category_qdb_handle;
+GROUP BY target_kind, category_qdb_handle;
 ```
 
 This sums a calendar year. For the budget year Quicken shows (for example
@@ -481,10 +481,13 @@ ORDER BY p.name, p.qdb_handle, i.line_number;
 Alternatively, read only the rollup rows for top-level parents;
 each equals its own rows plus its in-budget descendants' rows. `category_qdb_handle` (`category_qid` before schema 50) can also be
 an account, paycheck, or budget-group handle; `budgets.target_kind` (schema 53+)
-says which. Use `budget_analytics.category_status` to classify each line
+says which. For loan targets (kind 17, non-group rows), join
+`category_qdb_handle` to `accounts.record_qid` (schema 57+). Never fall back
+to `accounts.qdb_handle` for a loan, even in older exports.
+Use `budget_analytics.category_status` to classify each line
 instead of guessing: `category`, `group` (a `:ZZZZZ` sentinel, `category_name`
 is its parent), `account` (a transfer, loan, or savings-goal account),
-`catalog_account` (schema 54+; an account kind whose handle is only in
+`catalog_account` (schema 54+; a transfer or savings goal whose handle is only in
 `catalog_only_accounts`, an account record Quicken no longer lists, likely
 deleted, with no `accounts` row),
 `paycheck` (`paycheck_name` is set), `budget_group` (a group row, flag
