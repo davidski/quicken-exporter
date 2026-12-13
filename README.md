@@ -40,7 +40,10 @@ and validate the results. While these are tools I use myself, YMMV.
 ## Exporting
 
 Exports read Quicken files without modifying them. Each writes a SQLite
-database, replacing any file already at the output path.
+database, replacing any file already at the output path. Quicken's `qdb.dll`
+can write to a QDF it only reads, so the QDF export works from a temporary
+copy (deleted afterwards; needs free space in `TEMP` the size of the QDF) and
+fails if the original changes during the run.
 
 On Windows with Quicken installed, install `uv` (for example,
 `winget install --id=astral-sh.uv --exact`). The scripts run through `uv`, which

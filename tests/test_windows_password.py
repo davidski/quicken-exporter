@@ -134,3 +134,26 @@ def test_qaccess_database_global_is_resolved_and_verified_not_fixed():
     account_map = read("scripts/windows/Extract-QdbAccountMap.cs")
     assert "MinRowsForQaccessCheck" in account_map
     assert "qaccessRows == 0" in account_map
+
+
+def test_export_runs_every_stage_on_a_temporary_snapshot_and_guards_the_source():
+    wrapper = read("scripts/windows/Export-QdfFinancial.ps1")
+    # qdb.dll can rewrite pages of a QDF it reads, so no stage may get the source.
+    assert "[IO.File]::Copy($qdf, $snapshotQdf)" in wrapper
+    assert wrapper.count("@($snapshotQdf, ") == 3
+    assert "$snapshotQdf, 144," in wrapper
+    assert "$snapshotQdf, '14b'," in wrapper
+    assert "--qdf-path $snapshotQdf" in wrapper
+    for source_use in ("@($qdf, ", "$qdf, 144,", "$qdf, '14b',", "--qdf-path $qdf "):
+        assert source_use not in wrapper
+    # Metadata comes from the original, before the copy.
+    assert wrapper.index("$sourceAsOf = $sourceBefore") < wrapper.index("[IO.File]::Copy(")
+    # The snapshot lives in TEMP and is removed even with -KeepExtraction.
+    assert "Join-Path ([IO.Path]::GetTempPath()) (\n    'qdf-snapshot-'" in wrapper
+    assert (
+        "        if (Test-Path -LiteralPath $snapshotDirectory) {\n"
+        "            Remove-Item -LiteralPath $snapshotDirectory -Recurse -Force"
+    ) in wrapper
+    # The source must be unchanged at the end of the run.
+    assert "Get-FileHash -LiteralPath $qdf -Algorithm SHA256" in wrapper
+    assert "The source QDF changed during the export" in wrapper
