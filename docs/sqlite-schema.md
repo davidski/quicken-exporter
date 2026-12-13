@@ -6,7 +6,7 @@ What the export database contains. The source of truth is `SCHEMA` in
 The home inventory export is a separate database; see
 [qhi-sqlite-schema.md](qhi-sqlite-schema.md).
 
-Current `schema_version`: **58**. Every export has the same tables; the saved-report tables are empty when
+Current `schema_version`: **59**. Every export has the same tables; the saved-report tables are empty when
 the source has no saved reports.
 Version 51 added decoded paycheck definitions and line items, plus paycheck
 resolution in `budget_analytics`.
@@ -23,6 +23,7 @@ mutual fund flags, and credit limits to `accounts`.
 Version 56 added `transaction_notes` and `transaction_attachments`.
 Version 57 adds `accounts.record_qid` and resolves loan budget targets through it.
 Version 58 adds native category descriptions, group handles and names, and tax-line reference codes to `categories`.
+Version 59 adds `lot_assignments` and `securities.uses_average_cost`.
 Version 37 added `transaction_splits.transfer_transaction_id`.
 Version 38 added `budget_analytics.category_status`.
 Version 41 fixed the decimal scale of money, shares and prices; added the
@@ -148,6 +149,8 @@ erDiagram
     transactions ||--o{ transaction_splits : transaction_id
     transactions ||--o| transaction_notes : transaction_id
     transactions ||--o{ transaction_attachments : transaction_id
+    transactions ||--o{ lot_assignments : acquisition_transaction_id
+    transactions ||--o{ lot_assignments : closing_transaction_id
     transactions |o--o| transactions : transfer_transaction_id
     transaction_splits |o--o| transactions : transfer_transaction_id
     categories |o--o{ categories : parent_id
@@ -376,11 +379,16 @@ where possible.
 
 ### `securities`
 
-`id`, `qdb_security_ref` (unique), `name`, `symbol`.
+`id`, `qdb_security_ref` (unique), `name`, `symbol`, `uses_average_cost`.
 
 `name` is the full security name. The qaccess name API stops at 32 bytes, so
 when the extracted name is a prefix of the name in `qdb-type-0f2.bin`, the
 longer one is used.
+
+`uses_average_cost` (schema 59+) is 1 when the security is set to average
+cost. Probable: it is the bit Quicken's own average-cost check reads, set
+only on funds in the file checked, but it has not been compared with
+Quicken's UI.
 
 ### `security_prices`
 
@@ -407,6 +415,24 @@ Investment register actions.
 | `transfer_qdb_register_ref` | Other side of a cash transfer (`transactions.qdb_register_ref` of the other leg). |
 | `transfer_account_qdb_handle` | QDB account handle of the other side, not `accounts.id`. Join `accounts.qdb_handle`. Self-referencing handles are not transfers. The name is `transactions.transfer_account`. Called `transfer_account` before schema 50. |
 | `native_cash_balance` | Quicken's own running cash balance after this row. |
+
+### `lot_assignments`
+
+Sells matched to specific lots (schema 59+). Quicken stores a match only when
+the user chose lots for a sell; every other sell is matched first-in first-out,
+or at average cost, when a report runs, and has no rows here. Open lots,
+remaining shares and cost basis are not stored and are not computed.
+
+| Column | Meaning |
+|---|---|
+| `acquisition_transaction_id` | → `transactions.id` of the lot: a `Bought`, `BoughtX`, `Added`, `ReinvDiv`, `ReinvSh` or `ReinvLg`. |
+| `seq`, `entry_index` | Storage order. Quicken keeps up to 10 entries per record (`entry_index` 0–9) and continues in `seq` 1, 2, … With the acquisition they form the primary key. |
+| `closing_transaction_id` | → `transactions.id` of the `Sold`, `SoldX` or `Removed` that took shares from the lot. |
+| `close_date` | Date of the close. |
+| `shares_in_lot_terms` | Shares taken, in the lot's own terms (before any later split). |
+| `shares_in_close_terms` | The same shares in the closing transaction's terms (after splits). For each closing transaction they sum to its share count. |
+
+Rows are written only when both transactions are exported.
 
 ### `banking_account_balance_periods`
 

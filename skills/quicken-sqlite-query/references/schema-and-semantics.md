@@ -97,7 +97,7 @@ timestamp as a substitute.
 `source_as_of` (schema 41+) is the source QDF's modification time: use it to say
 how fresh the data is, and report it as unavailable when absent.
 
-`schema_version` identifies the export (58; before 46, an export with saved
+`schema_version` identifies the export (59; before 46, an export with saved
 reports was one higher than one without). Schema 43+
 tables are `STRICT`; a `malformed database schema` error means the reader's
 SQLite is older than 3.37. From schema 46 the saved-report tables always exist
@@ -241,6 +241,26 @@ documents.
 SELECT t.transaction_date, t.payee, t.amount, n.note, n.flag_color
 FROM transaction_notes n JOIN transactions t ON t.id = n.transaction_id
 ORDER BY t.transaction_date DESC;
+```
+
+## Lot assignments
+
+Schema 59+. `lot_assignments` holds only the sell-to-lot matches the user
+chose (specific ID): `acquisition_transaction_id` and `closing_transaction_id`
+(→ `transactions.id`), `close_date`, `shares_in_lot_terms` (before later
+splits) and `shares_in_close_terms` (the sell's terms; per sell they sum to
+its share count). Sells with no rows were matched FIFO, or at average cost
+when `securities.uses_average_cost` = 1 (probable meaning), at report time.
+Open lots, remaining shares and cost basis are not in the export; if asked,
+say so, and label anything derived from these rows as your own computation.
+
+```sql
+SELECT c.transaction_date, a.transaction_date AS acquired,
+       l.shares_in_close_terms, c.security
+FROM lot_assignments l
+JOIN transactions a ON a.id = l.acquisition_transaction_id
+JOIN transactions c ON c.id = l.closing_transaction_id
+ORDER BY c.transaction_date, acquired;
 ```
 
 ## Category hierarchy and transfer pairing
@@ -486,7 +506,7 @@ Alternatively, read only the rollup rows for top-level parents;
 each equals its own rows plus its in-budget descendants' rows. `category_qdb_handle` (`category_qid` before schema 50) can also be
 an account, paycheck, or budget-group handle; `budgets.target_kind` (schema 53+)
 says which. For loan targets (kind 17, non-group rows), join
-`category_qdb_handle` to `accounts.record_qid` (schema 57+). Never fall back
+`category_qdb_handle` to `accounts.record_qid` (schema 59+). Never fall back
 to `accounts.qdb_handle` for a loan, even in older exports.
 Use `budget_analytics.category_status` to classify each line
 instead of guessing: `category`, `group` (a `:ZZZZZ` sentinel, `category_name`
