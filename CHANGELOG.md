@@ -21,7 +21,6 @@
 
 ### Features
 
-* add --format tsv|csv|xlsx to saved-report reproduction ([fcfc268](https://github.com/davidski/quicken-exporter/commit/fcfc268d6a3488f4c2d9319239dd5df8e9cc1dbe))
 * add --format tsv|csv|xlsx to saved-report reproduction ([fcfdca8](https://github.com/davidski/quicken-exporter/commit/fcfdca84c5debf61ad2db54faf1fef6850dc8318))
 * add CSV BOM, Excel dates and report-named sheets to report output ([65ba57a](https://github.com/davidski/quicken-exporter/commit/65ba57aeb4f5e02b5c5d477416068393d8c91131))
 * add id foreign keys beside the tag, transfer account and security names ([81b2604](https://github.com/davidski/quicken-exporter/commit/81b2604e1d363e3626576ea4f732a6d1fab53ba5))
@@ -30,17 +29,13 @@
 * drop constant source metadata keys ([13ad1c8](https://github.com/davidski/quicken-exporter/commit/13ad1c8493eb5c16f66b7fb209c1e4494447f187))
 * drop the NULL-dated banking opening row and key the table ([4dca376](https://github.com/davidski/quicken-exporter/commit/4dca376b1b75f889c1e9afaa1b96fb7a648735ea))
 * drop undecoded report columns ([36d86ce](https://github.com/davidski/quicken-exporter/commit/36d86ce68931560203f333cc031867e4cc08e4d3))
-* export account classifications, tax status and credit limits ([3f985e0](https://github.com/davidski/quicken-exporter/commit/3f985e0e4651761b5d22785e22b5727976fa757c))
 * export account subtypes, IRA designations, tax status and credit limits ([29ae426](https://github.com/davidski/quicken-exporter/commit/29ae4261f96cf9228c2cf4f150b28dfd1fb76e0c))
-* export paycheck definitions ([fcc38ce](https://github.com/davidski/quicken-exporter/commit/fcc38ce65d762f59d3c8c99c4e9b8820065032fd))
 * export paycheck definitions ([9196a51](https://github.com/davidski/quicken-exporter/commit/9196a513114f5c9efc4ac09157ba81a034c3e12a))
-* export transaction notes, flags and attachments ([017582f](https://github.com/davidski/quicken-exporter/commit/017582f809b5015bb636cfe20e80d7de20b56a83))
 * export transaction notes, flags and attachments ([3c4036d](https://github.com/davidski/quicken-exporter/commit/3c4036d89bf40350c6a75f27a02772fac9a3f600))
 * fail the export when a foreign key points at a missing row ([970a4fb](https://github.com/davidski/quicken-exporter/commit/970a4fbeb3d6d36ae67bc650f9a62fbfa14f297e))
 * key price, budget and investment period tables WITHOUT ROWID ([eed088e](https://github.com/davidski/quicken-exporter/commit/eed088ef5fb69c0e96bdd6a7b84cfc019a410cf0))
 * make account and category QDB handles unique ([2cd97f6](https://github.com/davidski/quicken-exporter/commit/2cd97f657afbc8be09d108a19640790212c806bf))
 * pass cents through the views and add numeric share columns ([3ed3601](https://github.com/davidski/quicken-exporter/commit/3ed360124101c05cefec8adec98efbdc9cff4ea9))
-* publish a rolling dev bundle from main ([1cf781a](https://github.com/davidski/quicken-exporter/commit/1cf781a13103109b7cf41cdf8a3bd582b9ece423))
 * publish a rolling dev bundle from main ([c0d03d8](https://github.com/davidski/quicken-exporter/commit/c0d03d873137801eb2dbfbcb5062bb8eda1d1259))
 * record whether a schedule reminds or auto-enters ([b204043](https://github.com/davidski/quicken-exporter/commit/b20404326d265dd2c64c36fb94563d7605bfd937))
 * rename misleading columns and drop the extract_date key ([35ff9e3](https://github.com/davidski/quicken-exporter/commit/35ff9e39501a97da0b997b3d83ffd32a1b7db7a7))
@@ -50,8 +45,6 @@
 * **sqlite:** add numeric and cents columns for FI and stored amounts ([04bbd03](https://github.com/davidski/quicken-exporter/commit/04bbd03b80cec9eae7bce35afc3ff2957865ea85))
 * **sqlite:** make every export table STRICT ([f6944f7](https://github.com/davidski/quicken-exporter/commit/f6944f78483001781534192c0f6aa9344357dbb9))
 * **sqlite:** make transactions.account_id NOT NULL ([4d576ea](https://github.com/davidski/quicken-exporter/commit/4d576eaf3327cd4d220803193fe82d577818ceaf))
-* **sqlite:** STRICT tables, stricter values, exact investment cents ([fe58a39](https://github.com/davidski/quicken-exporter/commit/fe58a39dbed3f258124f0019e95472817b587293))
-* stop keeping a rollback copy when installing a bundle ([fad1508](https://github.com/davidski/quicken-exporter/commit/fad1508c2892aa2fff9b536ff7d2f5e37924db77))
 * stop keeping a rollback copy when installing a bundle ([63f6152](https://github.com/davidski/quicken-exporter/commit/63f6152dbda5e0e97636f4e11ebb636aabc1a62b))
 * stop rewriting tables to fake a default row order ([d665e3b](https://github.com/davidski/quicken-exporter/commit/d665e3bc92449a3bdc78a28cbbb70d5b2c38c285))
 * use one schema_version for every export ([651f00a](https://github.com/davidski/quicken-exporter/commit/651f00a5486cfa195ad8ac2f6faae45b20067d50))
@@ -59,41 +52,31 @@
 
 ### Bug Fixes
 
-* compute budget rollup amounts as Quicken displays them ([cc3419f](https://github.com/davidski/quicken-exporter/commit/cc3419f42e4a4aca7595bb8c23c8ffb0dcbd516f))
 * compute budget rollup amounts as Quicken displays them ([d21ba1e](https://github.com/davidski/quicken-exporter/commit/d21ba1e129503b680933f73e87f3ba3fd8a968c0)), closes [#76](https://github.com/davidski/quicken-exporter/issues/76)
-* export from a temporary snapshot so the source QDF is never written ([e0ad572](https://github.com/davidski/quicken-exporter/commit/e0ad572d30ce356b7c449fbf41d8cd111088dea4))
 * export from a temporary snapshot so the source QDF is never written ([5610f89](https://github.com/davidski/quicken-exporter/commit/5610f89095aecd809058dbdec96dd98c6f628789))
 * fail on unknown values only for rows that reach the export ([9735da2](https://github.com/davidski/quicken-exporter/commit/9735da255d8bd3abcbdaa516a28834097b1da2a6))
-* keep catalog-only accounts so budget transfers to them resolve ([f6d4aab](https://github.com/davidski/quicken-exporter/commit/f6d4aabc773ce522a8b57b4cfbf5a14d78103a2d))
 * keep catalog-only accounts so budget transfers to them resolve ([9108f67](https://github.com/davidski/quicken-exporter/commit/9108f67f67fe6ff11aeccceda8a2599393a25e3f)), closes [#75](https://github.com/davidski/quicken-exporter/issues/75)
 * keep rollback folder names unique within a second ([f580fd2](https://github.com/davidski/quicken-exporter/commit/f580fd2bf4498e936f2ac3032798e802365dba30))
 * key paychecks on the paycheck ID that budgets reference ([01b54c6](https://github.com/davidski/quicken-exporter/commit/01b54c67e54b39084da5ff929b13ca9e18883947))
-* link transfers after investment transfer accounts are known ([918af6e](https://github.com/davidski/quicken-exporter/commit/918af6e4c953478751c78212a87a7acfd75b5013))
 * link transfers after investment transfer accounts are known ([2dc5d53](https://github.com/davidski/quicken-exporter/commit/2dc5d536a3f2ddb4283def436d95393e1f8db36f))
 * map budget slots to calendar months for non-January budgets ([f810a6b](https://github.com/davidski/quicken-exporter/commit/f810a6b63d10041c5744a225e954cc412e04ae08)), closes [#59](https://github.com/davidski/quicken-exporter/issues/59)
 * preserve scheduled paycheck deposit method ([369b7bb](https://github.com/davidski/quicken-exporter/commit/369b7bb5a4f36d12e5eb689c6c2b0a571c2bf4b5))
 * ship the paycheck module in the Windows bundle ([cb9d0b4](https://github.com/davidski/quicken-exporter/commit/cb9d0b4db7b1959d09dd8f4d1c51949b84b0fabb))
 * **sqlite:** make investment values add up in cents ([08caf51](https://github.com/davidski/quicken-exporter/commit/08caf514ffe491b29b69c2499b6ac8575d7867af))
 * **sqlite:** reject NaN and infinite money and quantity values ([c095d95](https://github.com/davidski/quicken-exporter/commit/c095d955f6bc107e7a19e99cb00e81c9b2118d51))
-* treat a prefix-only QPH stream as zero prices ([2d6938e](https://github.com/davidski/quicken-exporter/commit/2d6938e609b23d38870cf3060cd7d886899943ae))
 * treat a prefix-only QPH stream as zero prices ([c45fc29](https://github.com/davidski/quicken-exporter/commit/c45fc290e11638c812a77b9969d77374a8303648))
 
 
 ### Performance Improvements
 
-* avoid quadratic price-date rebuild in investment balance periods ([57de0d5](https://github.com/davidski/quicken-exporter/commit/57de0d55be080812c4ca371d9943f489cc841c54))
 * avoid quadratic price-date rebuild in investment balance periods ([e9755d7](https://github.com/davidski/quicken-exporter/commit/e9755d76ca80e117d9634ec9f8198555ccd050dc))
 
 
 ### Documentation
 
-* clarify README export guidance ([b3e37f5](https://github.com/davidski/quicken-exporter/commit/b3e37f5295ce8a65d6c6ad4a0f88fd51eb7b67d9))
 * clarify README export guidance ([14ade65](https://github.com/davidski/quicken-exporter/commit/14ade652de0b5518ddbbf69658b98e47c2622e7a))
-* clarify user and maintainer release flows ([80404c7](https://github.com/davidski/quicken-exporter/commit/80404c72eef093981924e2cbcfa3f5da4145b257))
 * clarify user and maintainer release flows ([8723329](https://github.com/davidski/quicken-exporter/commit/8723329477fafad74a26db1e3b60ac572b77cf91))
-* link the QDF format reference ([6b1abe7](https://github.com/davidski/quicken-exporter/commit/6b1abe79585a14a4f7675524e77f7f27c7506a20))
 * link the QDF format reference ([3d1c2bb](https://github.com/davidski/quicken-exporter/commit/3d1c2bbb260e800e5528075ac770f2a490a340a6))
-* lint Markdown with rumdl and tighten the query skill ([111efc7](https://github.com/davidski/quicken-exporter/commit/111efc7653a38370eb4581503a5caaf40667786e))
 * lint Markdown with rumdl and tighten the query skill ([3337659](https://github.com/davidski/quicken-exporter/commit/33376597bfe38c832b2bf937c23f1ca13f033aa8))
 * note calendar and fiscal-year budget support in README ([453aba1](https://github.com/davidski/quicken-exporter/commit/453aba13afea1a581276ffe1c703eb0306cc0c4e))
 
