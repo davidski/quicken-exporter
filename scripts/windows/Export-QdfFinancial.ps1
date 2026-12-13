@@ -59,9 +59,18 @@ if (-not (Test-Path -LiteralPath $QdfPath -PathType Leaf)) {
     throw "QDF file not found: $QdfPath"
 }
 $qdf = (Resolve-Path -LiteralPath $QdfPath).Path
-# Read before extraction: qdb.dll opens the source and may update its timestamp.
-$sourceAsOf = (Get-Item -LiteralPath $qdf).LastWriteTime.ToString(
+# qdb.dll needs write access and can rewrite pages of a QDF it only reads, so
+# every stage reads a per-run snapshot copy and qdb.dll never opens the source.
+# Source metadata comes from the original, read before the copy.
+$sourceBefore = Get-Item -LiteralPath $qdf
+$sourceAsOf = $sourceBefore.LastWriteTime.ToString(
     'yyyy-MM-ddTHH:mm:sszzz', [Globalization.CultureInfo]::InvariantCulture)
+# The snapshot is the whole data file: always in TEMP, never kept.
+$snapshotDirectory = Join-Path ([IO.Path]::GetTempPath()) (
+    'qdf-snapshot-' + [guid]::NewGuid().ToString('N')
+)
+# Keep the file name: the price-history stage derives the .QPH name from it.
+$snapshotQdf = Join-Path $snapshotDirectory ([IO.Path]::GetFileName($qdf))
 $sqlite = [IO.Path]::GetFullPath($OutputSqlite)
 $sqliteDirectory = [IO.Path]::GetDirectoryName($sqlite)
 if ($KeepExtraction) {
@@ -272,11 +281,18 @@ try {
         Write-QdfProgress '[QDF export] Native extractors ready'
     }
 
+    Write-QdfProgress '[QDF export] Copying the QDF to a temporary snapshot...'
+    New-Item -ItemType Directory -Path $snapshotDirectory | Out-Null
+    [IO.File]::Copy($qdf, $snapshotQdf)
+    # Hash the copy before qdb.dll opens it; the end-of-run check compares the
+    # source against it, which also catches a copy torn by a concurrent save.
+    $snapshotHash = (Get-FileHash -LiteralPath $snapshotQdf -Algorithm SHA256).Hash
+
     Push-Location -LiteralPath $QuickenDirectory
     try {
-        $financialArguments = @($qdf, $extractDirectory)
-        $mapArguments = @($qdf, (Join-Path $extractDirectory 'qdb-account-map.bin'))
-        $reportArguments = @($qdf, $extractDirectory)
+        $financialArguments = @($snapshotQdf, $extractDirectory)
+        $mapArguments = @($snapshotQdf, (Join-Path $extractDirectory 'qdb-account-map.bin'))
+        $reportArguments = @($snapshotQdf, $extractDirectory)
         $financialStatus = Invoke-QdfNativeStage 'Extracting financial records' $helperExe $financialArguments 'qdb.dll could not open the QDF. Check the data-file password and matching Quicken DLL build.' -DatafilePassword $DatafilePassword -AllowPasswordRequired
         if ($financialStatus -eq 4) {
             if (-not $PromptForPassword) {
@@ -288,10 +304,10 @@ try {
         Invoke-QdfNativeStage 'Building account and register indexes' $mapHelperExe $mapArguments 'qdb.dll account-index extraction failed. Check the data-file password and matching Quicken DLL build.' -DatafilePassword $DatafilePassword | Out-Null
         Invoke-QdfNativeStage 'Extracting saved reports' $reportHelperExe $reportArguments 'qdb.dll saved-report extraction failed. Check the data-file password and matching Quicken DLL build.' -DatafilePassword $DatafilePassword | Out-Null
         Invoke-QdfNativeStage 'Extracting budget metadata' $variableHelperExe @(
-            $qdf, 144, (Join-Path $extractDirectory 'qdb-type-144.bin')
+            $snapshotQdf, 144, (Join-Path $extractDirectory 'qdb-type-144.bin')
         ) 'qdb.dll budget-header extraction failed. Check the data-file password and matching Quicken DLL build.' -DatafilePassword $DatafilePassword | Out-Null
         Invoke-QdfNativeStage 'Extracting budget years' $variableHelperExe @(
-            $qdf, '14b', (Join-Path $extractDirectory 'qdb-type-14b-full.bin')
+            $snapshotQdf, '14b', (Join-Path $extractDirectory 'qdb-type-14b-full.bin')
         ) 'qdb.dll budget-year extraction failed. Check the data-file password and matching Quicken DLL build.' -DatafilePassword $DatafilePassword | Out-Null
     }
     finally { Pop-Location }
@@ -304,7 +320,7 @@ try {
     if ($EndDate) { $dateArguments += @('--end-date', $EndDate) }
     Write-QdfProgress '[QDF export] Building SQLite database...'
     $sqliteStarted = Get-Date
-    & $UvPath run --quiet --script $portableScript $extractDirectory $sqlite --format qdb --qdf-path $qdf --source-as-of $sourceAsOf @dateArguments
+    & $UvPath run --quiet --script $portableScript $extractDirectory $sqlite --format qdb --qdf-path $snapshotQdf --source-as-of $sourceAsOf @dateArguments
     if ($LASTEXITCODE -ne 0) { throw "SQLite materialization failed" }
     Write-QdfProgress ("[QDF export] SQLite database complete ({0:0.0}s)" -f ((Get-Date) - $sqliteStarted).TotalSeconds)
 
@@ -324,17 +340,31 @@ try {
     if ($LASTEXITCODE -ne 0) { throw "Budget export failed" }
     Write-QdfProgress ("[QDF export] Budget data complete ({0:0.0}s)" -f ((Get-Date) - $budgetStarted).TotalSeconds)
 
+    $sourceAfter = Get-Item -LiteralPath $qdf
+    if ($sourceAfter.Length -ne $sourceBefore.Length -or
+        $sourceAfter.LastWriteTimeUtc -ne $sourceBefore.LastWriteTimeUtc -or
+        (Get-FileHash -LiteralPath $qdf -Algorithm SHA256).Hash -ne $snapshotHash) {
+        throw "The source QDF changed during the export, so the export may not match it. Close Quicken and rerun: $qdf"
+    }
+
     Write-QdfProgress ("[QDF export] Complete ({0:0.0}s): {1}" -f (((Get-Date) - $overallStarted).TotalSeconds), $sqlite)
 }
 finally {
     try {
-        if (-not $KeepExtraction -and $ownsExtractionDirectory -and (Test-Path -LiteralPath $extractDirectory)) {
-            Remove-Item -LiteralPath $extractDirectory -Recurse -Force
+        if (Test-Path -LiteralPath $snapshotDirectory) {
+            Remove-Item -LiteralPath $snapshotDirectory -Recurse -Force
         }
     }
     finally {
-        if ($null -ne $extractionLock) {
-            $extractionLock.Dispose()
+        try {
+            if (-not $KeepExtraction -and $ownsExtractionDirectory -and (Test-Path -LiteralPath $extractDirectory)) {
+                Remove-Item -LiteralPath $extractDirectory -Recurse -Force
+            }
+        }
+        finally {
+            if ($null -ne $extractionLock) {
+                $extractionLock.Dispose()
+            }
         }
     }
 }

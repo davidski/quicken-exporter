@@ -7,12 +7,15 @@ function Export-QdfFinancial {
     financial data, budgets, security price history, and saved reports.
 
     .DESCRIPTION
-    Runs the read-only native QDF extraction stage through Quicken's 32-bit
-    native DLLs, then runs the bundled Python materializer through uv. A
+    Runs the native QDF extraction stage through Quicken's 32-bit native
+    DLLs, then runs the bundled Python materializer through uv. A
     packaged QdfExport module uses the precompiled helpers in its bin
     directory; a repository checkout compiles the helpers when needed.
 
-    The QDF source is not modified. Unless KeepExtraction is specified, the
+    qdb.dll can write to a QDF it only reads, so every stage reads a
+    temporary snapshot copy under TEMP, which is always deleted, and the
+    source is never opened by qdb.dll. The export fails if the source changes
+    during the run. Unless KeepExtraction is specified, the
     intermediate extraction directory is created under the system TEMP
     directory and removed after the export. Use KeepExtraction to retain it
     beside the requested SQLite output for troubleshooting or to rerun the
@@ -20,7 +23,7 @@ function Export-QdfFinancial {
 
     .PARAMETER QdfPath
     Path to the source Quicken QDF file. The file must be readable by the
-    current account and is opened read-only.
+    current account. It is copied, never opened in place.
 
     .PARAMETER OutputSqlite
     Path for the resulting SQLite database. Its parent directory is created if
@@ -37,7 +40,8 @@ function Export-QdfFinancial {
 
     .PARAMETER KeepExtraction
     Retains the intermediate qdb-financial-extract directory after completion
-    or failure. Without this switch, the directory is removed.
+    or failure. Without this switch, the directory is removed. The QDF
+    snapshot is removed either way.
 
     .PARAMETER QuickenDirectory
     Directory containing the matching 32-bit Quicken DLL set. The default is
