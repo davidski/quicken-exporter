@@ -2353,6 +2353,25 @@ def export_qdb_financial_to_sqlite(
             "DELETE FROM accounts WHERE name = ?",
             [(name,) for name in QDB_INTERNAL_ACCOUNT_NAMES],
         )
+        # Catalog account records the native account list skips never reach
+        # accounts; keep them so budget lines that target them resolve.
+        exported = {
+            row[0]
+            for row in connection.execute(
+                # A "Cash" record can be exported as a category instead.
+                "SELECT qdb_handle FROM accounts UNION SELECT qdb_handle FROM categories"
+            )
+        }
+        connection.executemany(
+            "INSERT INTO catalog_only_accounts(qdb_handle, name, account_type) VALUES (?, ?, ?)",
+            (
+                (handle, name, account_type)
+                for handle, (name, account_type) in parse_qdb_accounts(
+                    directory / "qdb-type-080.bin"
+                ).items()
+                if handle not in exported and name not in QDB_INTERNAL_ACCOUNT_NAMES
+            ),
+        )
         count = connection.execute("SELECT COUNT(*) FROM transactions").fetchone()[0]
         connection.execute(
             "UPDATE metadata SET value = ? WHERE key = 'transaction_count'", (str(count),)

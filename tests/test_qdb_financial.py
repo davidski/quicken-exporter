@@ -361,6 +361,49 @@ def test_export_qdb_financial_always_excludes_internal_accounts(tmp_path):
         assert connection.execute("SELECT name FROM accounts").fetchall() == []
 
 
+def test_export_keeps_catalog_accounts_missing_from_the_native_list(tmp_path):
+    # Handle 6 is a bank record in the 0x80 catalog that the native account
+    # list (qdb-account-status.tsv) omits, as for a deleted account.
+    source = tmp_path / "extract"
+    source.mkdir()
+    (source / "qdb-type-0c6.bin").write_bytes(struct.pack("<II", 0x61, 0))  # no paychecks
+    (source / "qdb-type-13c.bin").write_bytes(struct.pack("<II", 961, 0))
+    write_catalog(
+        source,
+        (1, 3, "Tax Impact of 401(k) Accounts"),
+        (5, 3, "Checking"),
+        (6, 3, "ACCT_9"),
+        (7, 1, "Food"),
+    )
+    (source / "qdb-type-134.bin").write_bytes(struct.pack("<II", 211, 0))
+    (source / "qdb-account-map-134.bin").write_bytes(struct.pack("<4sIII", b"QATM", 1, 211, 0))
+    (source / "qdb-account-status.tsv").write_text(
+        "qdb_handle\taccount_type\taccount_subtype\tis_closed\tis_separate\t"
+        "is_hidden_in_bar\tis_hidden_in_list\n"
+        "1\t0\t0\t0\t0\t0\t0\n"
+        "5\t0\t0\t0\t0\t0\t0\n",
+        encoding="utf-8",
+    )
+
+    destination = tmp_path / "financial.sqlite"
+    export_qdb_financial_to_sqlite(source, destination)
+    with sqlite3.connect(destination) as db:
+        assert db.execute("SELECT name FROM accounts").fetchall() == [("Checking",)]
+        assert db.execute("SELECT * FROM catalog_only_accounts").fetchall() == [
+            (6, "ACCT_9", "Banking")
+        ]
+        db.executemany(
+            "INSERT INTO budgets(budget_qid, budget_name, budget_date, fiscal_year, year, "
+            "month, item_count, item_index, category_qdb_handle, flags, target_kind, "
+            "group_id, budget_amount, secondary_amount) "
+            "VALUES (1, 'Plan', '2026-01-01', 2026, 2026, 1, 3, ?, ?, 0, ?, 0, '0', '0')",
+            [(0, 5, 2), (1, 6, 2), (2, 6, 0)],
+        )
+        assert db.execute(
+            "SELECT item_index, category_status FROM budget_analytics ORDER BY item_index"
+        ).fetchall() == [(0, "account"), (1, "catalog_account"), (2, "unresolved")]
+
+
 def test_export_metadata_investment_counts_exclude_internal_account_rows(tmp_path):
     source = tmp_path / "extract"
     source.mkdir()
