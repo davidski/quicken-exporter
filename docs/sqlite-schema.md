@@ -6,7 +6,7 @@ What the export database contains. The source of truth is `SCHEMA` in
 The home inventory export is a separate database; see
 [qhi-sqlite-schema.md](qhi-sqlite-schema.md).
 
-Current `schema_version`: **54**. Every export has the same tables; the saved-report tables are empty when
+Current `schema_version`: **55**. Every export has the same tables; the saved-report tables are empty when
 the source has no saved reports.
 Version 51 added decoded paycheck definitions and line items, plus paycheck
 resolution in `budget_analytics`.
@@ -18,6 +18,8 @@ now resolves each budget row only in the table its target kind names, adds the
 ID that budgets reference and added `paychecks.record_qid`.
 Version 54 added `catalog_only_accounts` and the `catalog_account` status in
 `budget_analytics`.
+Version 55 added account subtypes, IRA designations, tax-deferred and single
+mutual fund flags, and credit limits to `accounts`.
 Version 37 added `transaction_splits.transfer_transaction_id`.
 Version 38 added `budget_analytics.category_status`.
 Version 41 fixed the decimal scale of money, shares and prices; added the
@@ -194,9 +196,18 @@ One row per Quicken account, including closed and hidden ones.
 | `name` | Account name (unique). |
 | `account_type` | `Investing`, `Banking`, `Credit Card`, `Loan`, `Asset`, `Vehicle`, `House`, `Cash`; `NULL` when the account catalog has no type for it (an account known only as a transfer target, say). |
 | `qdb_handle` | Account handle in the QDB (unique; `NULL` for a name with no catalog entry). |
+| `account_subtype` | `Savings`, `House`, `Vehicle`, `Brokerage`, `401(k)`, `IRA`, `DRIP` or `529`. Unknown or unavailable subtypes are `NULL`. The broad `account_type` is unchanged. |
+| `ira_type` | For the IRA subtype, `Unspecified`, `Traditional`, `Roth`, `Coverdell ESA`, `Keogh`, `SEP` or `SIMPLE`. `Unspecified` is a stored designation. `NULL` means unavailable, unrecognized or inapplicable. |
+| `is_tax_deferred` | Quicken's account setting. Independent of IRA designation. |
+| `is_single_mutual_fund` | Independent of subtype. Quicken's IRA test requires `account_subtype = 'IRA'` and `is_single_mutual_fund = 0`. |
+| `credit_limit_cents` | Credit card limit in integer cents. Zero is preserved and may mean unset. `NULL` for other accounts or missing data. |
 | `is_closed` | Account is closed. |
 | `is_separate` | Marked "separate" (excluded from reports/budgets). |
 | `is_hidden`, `is_hidden_in_bar`, `is_hidden_in_list` | Quicken visibility flags. Hidden usually means retired, not junk. |
+
+Older account status extracts supply the subtype only. The other four new
+columns are `NULL` for those extracts. Savings, DRIP, 529 and IRA designations
+beyond Unspecified, Traditional and Roth have not been checked in real files.
 
 `catalog_only_accounts` lists account records in Quicken's name catalog that
 Quicken's own account list leaves out, so they have no `accounts` row:

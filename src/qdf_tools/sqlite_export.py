@@ -28,7 +28,12 @@ CREATE TABLE accounts (
     is_separate INTEGER NOT NULL DEFAULT 0 CHECK (is_separate IN (0, 1)),
     is_hidden INTEGER NOT NULL DEFAULT 0 CHECK (is_hidden IN (0, 1)),
     is_hidden_in_bar INTEGER NOT NULL DEFAULT 0 CHECK (is_hidden_in_bar IN (0, 1)),
-    is_hidden_in_list INTEGER NOT NULL DEFAULT 0 CHECK (is_hidden_in_list IN (0, 1))
+    is_hidden_in_list INTEGER NOT NULL DEFAULT 0 CHECK (is_hidden_in_list IN (0, 1)),
+    account_subtype TEXT,
+    ira_type TEXT,
+    is_tax_deferred INTEGER CHECK (is_tax_deferred IN (0, 1)),
+    is_single_mutual_fund INTEGER CHECK (is_single_mutual_fund IN (0, 1)),
+    credit_limit_cents INTEGER
 ) STRICT;
 CREATE TABLE categories (
     id INTEGER PRIMARY KEY,
@@ -634,7 +639,7 @@ def write_transactions(
         connection.executemany(
             "INSERT INTO metadata(key, value) VALUES (?, ?)",
             [
-                ("schema_version", "54"),
+                ("schema_version", "55"),
                 ("export_date", dt.date.today().isoformat()),
             ]
             + ([("source_name", source_name)] if source_name else [])
