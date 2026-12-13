@@ -7,6 +7,10 @@ I've been a Quicken user for over 30 (!) years and have a truly stupid amount of
 data in the program. Getting access to it in a form I can analyze and blend with
 other data sources has long been a goal of my recovering data scientist persona.
 
+The exporter implements the record layouts documented in
+[Quicken QDF format](https://github.com/davidski/quicken-qdf-format), an
+unofficial reference for the QDF data file.
+
 ## Features
 
 - Export Quicken QDF data to SQLite on Windows, either from a source checkout
