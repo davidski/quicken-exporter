@@ -469,6 +469,13 @@ Split lines of a schedule: `scheduled_transaction_id` →
 
 Monthly budget amounts. Primary key `(budget_qid, year, month, item_index)`.
 
+Keep earlier exports if you need a history of planned amounts. Quicken can
+[change historical budget item lists](https://github.com/davidski/quicken-qdf-format/blob/main/docs/budgets.md#historical-budget-maintenance)
+even when you haven't edited the budget. If a stored item has no matching
+target, `budget_analytics` keeps the row and its amounts with
+`category_status = 'unresolved'`. Fewer unresolved rows in a later export
+can mean that items disappeared from the QDF.
+
 Quicken stores each budget year as 12 amounts starting from the budget's
 "Start budget on" month. A budget year that would overlap another year of the
 same budget fails the export. Only the per-budget start month has been checked
