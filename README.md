@@ -21,6 +21,10 @@ Export Quicken QDF data to SQLite on Windows, including:
   fund flags, and credit card limits.
 - Spending and investment transactions, categories, and tags.
 - Security price history and saved report definitions.
+- Saved report types we believe we can regenerate:
+  - Net Worth, Account Balances, Transactions, Budget, and Spending.
+  - Itemized Categories, Itemized Payees, and Itemized Tags.
+  - Cash Flow (graph and table) and Expense Summary (graph).
 - Budgets using either calendar years or fiscal years (a custom start month).
 - Transaction notes, flags and attachments.
 - Saved paycheck definitions.
