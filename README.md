@@ -208,6 +208,7 @@ export:
 
 ```powershell
 Import-Module 'C:\Tools\QdfExport\QdfExport.psd1'
+Get-QdfReport -Database C:\Exports\quicken.sqlite
 Reproduce-QdfReport `
   -Database C:\Exports\quicken.sqlite `
   -Output C:\Exports\report.tsv `
@@ -218,7 +219,9 @@ Reports can be exported as CSV, TSV, or XLSX. Outside the bundle, run the
 script directly; uv installs its `openpyxl` dependency on first run:
 
 ```sh
-uv run scripts/reproduce_qdb_report.py quicken.sqlite report.xlsx --format xlsx
+uv run scripts/reproduce_qdb_report.py quicken.sqlite --list
+uv run scripts/reproduce_qdb_report.py quicken.sqlite report.xlsx \
+  --report 'Grocery expenses' --format xlsx
 ```
 
 ## Using the database with chat agents
