@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import argparse
 import datetime as dt
+import sqlite3
 import sys
 from pathlib import Path
 
@@ -67,6 +68,12 @@ def main() -> int:
         "--source-as-of",
         type=dt.datetime.fromisoformat,
         help="source QDF modification time (default: the current mtime of --qdf-path)",
+    )
+    parser.add_argument(
+        "--export-attachments",
+        action="store_true",
+        help="copy decrypted transaction attachments to <output stem>-attachments beside "
+        "the database (the extraction must have been made with -ExportAttachments)",
     )
     args = parser.parse_args()
     source = args.source.expanduser().resolve()
@@ -124,8 +131,26 @@ def main() -> int:
         end_date=args.end_date,
         qdf_path=qdf_path,
         source_as_of=args.source_as_of.isoformat(timespec="seconds") if args.source_as_of else None,
+        attachments_directory=(
+            output.with_name(f"{output.stem}-attachments") if args.export_attachments else None
+        ),
     )
     print(f"SQLite export: {count:,} transactions written to {output}")
+    with sqlite3.connect(output) as connection:
+        attachments, exported = connection.execute(
+            "SELECT COUNT(*), COUNT(exported_path) FROM transaction_attachments"
+        ).fetchone()
+    if exported < attachments:
+        hint = (
+            "they could not be decrypted or the extraction was made without -ExportAttachments"
+            if args.export_attachments
+            else "use -ExportAttachments (--export-attachments; ExportAttachments = $true in the "
+            "scheduled-export config) to write them beside the database"
+        )
+        print(
+            f"WARNING: {attachments - exported:,} of {attachments:,} transaction attachments "
+            f"were not exported as files; {hint}"
+        )
     return 0
 
 

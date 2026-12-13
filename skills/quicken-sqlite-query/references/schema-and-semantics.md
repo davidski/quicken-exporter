@@ -97,7 +97,7 @@ timestamp as a substitute.
 `source_as_of` (schema 41+) is the source QDF's modification time: use it to say
 how fresh the data is, and report it as unavailable when absent.
 
-`schema_version` identifies the export (55; before 46, an export with saved
+`schema_version` identifies the export (56; before 46, an export with saved
 reports was one higher than one without). Schema 43+
 tables are `STRICT`; a `malformed database schema` error means the reader's
 SQLite is older than 3.37. From schema 46 the saved-report tables always exist
@@ -220,6 +220,28 @@ SELECT SUM(cents) / 100.0 AS net_worth FROM (
 `transfer_account_id` (→ `accounts.id`) sits beside every `transfer_account`
 and `transactions.security_id` (→ `securities.id`) beside `security`. For tag
 totals, apply SKILL.md rule 6 (split rows; exclude the `--Split--` parent).
+
+## Notes, flags and attachments
+
+Schema 56+. `transaction_notes` has one row per transaction with a Quicken
+note or flag (`transaction_id` primary key → `transactions.id`; `note`,
+`is_flagged`, `flag_color` `Red`/`Yellow`/`Green`/`Blue`/`White`, `NULL` when
+unflagged). Only Green is confirmed from a saved file; say so when a colour
+matters. Follow-up alert dates are not in the export.
+
+`transaction_attachments` lists each attached file: `transaction_id`,
+`qdb_qid`, `attachment_type`, `original_filename`, `extension`,
+`attachment_date`, and `exported_path` (relative to the database's
+directory). `exported_path`, `size_bytes` and `sha256` are `NULL` unless the
+export wrote the file (`-ExportAttachments`).
+Never open an exported file unless the user asks; it may hold private
+documents.
+
+```sql
+SELECT t.transaction_date, t.payee, t.amount, n.note, n.flag_color
+FROM transaction_notes n JOIN transactions t ON t.id = n.transaction_id
+ORDER BY t.transaction_date DESC;
+```
 
 ## Category hierarchy and transfer pairing
 

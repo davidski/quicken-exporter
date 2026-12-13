@@ -226,6 +226,30 @@ CREATE TABLE transactions (
     amount_cents INTEGER GENERATED ALWAYS AS (CAST(ROUND(CAST(amount AS REAL) * 100) AS INTEGER)) VIRTUAL,
     commission_cents INTEGER GENERATED ALWAYS AS (CAST(ROUND(CAST(commission AS REAL) * 100) AS INTEGER)) VIRTUAL
 ) STRICT;
+-- Quicken's per-transaction note and flag; only transactions with either.
+CREATE TABLE transaction_notes (
+    transaction_id INTEGER PRIMARY KEY REFERENCES transactions(id) ON DELETE CASCADE,
+    note TEXT,
+    is_flagged INTEGER NOT NULL CHECK (is_flagged IN (0, 1)),
+    flag_color TEXT CHECK (flag_color IN ('Red', 'Yellow', 'Green', 'Blue', 'White')),
+    CHECK ((is_flagged = 1) = (flag_color IS NOT NULL)),
+    CHECK (note IS NOT NULL OR is_flagged = 1)
+) STRICT;
+CREATE TABLE transaction_attachments (
+    id INTEGER PRIMARY KEY,
+    transaction_id INTEGER NOT NULL REFERENCES transactions(id) ON DELETE CASCADE,
+    qdb_qid INTEGER NOT NULL UNIQUE,
+    attachment_type TEXT NOT NULL CHECK (attachment_type IN (
+        'statement', 'check', 'receipt', 'invoice', 'confirmation', 'warranty', 'other'
+    )),
+    original_filename TEXT,
+    extension TEXT,
+    attachment_date TEXT CHECK (date(attachment_date) IS attachment_date),
+    second_date TEXT CHECK (date(second_date) IS second_date),
+    size_bytes INTEGER CHECK (size_bytes >= 0),
+    sha256 TEXT CHECK (length(sha256) = 64 AND sha256 NOT GLOB '*[^0-9a-f]*'),
+    exported_path TEXT
+) STRICT;
 CREATE TABLE fi_transactions (
     id INTEGER PRIMARY KEY,
     register_transaction_id INTEGER REFERENCES transactions(id) ON DELETE SET NULL,
@@ -310,6 +334,8 @@ CREATE INDEX ix_transactions_payee ON transactions(payee);
 -- Transfer linking matches on this ref, so a duplicate must fail the export.
 CREATE UNIQUE INDEX ix_transactions_register_ref ON transactions(qdb_register_ref);
 CREATE INDEX ix_transactions_transfer ON transactions(transfer_transaction_id);
+CREATE INDEX ix_transaction_attachments_transaction
+    ON transaction_attachments(transaction_id);
 CREATE INDEX ix_fi_transactions_fit_id ON fi_transactions(fit_id);
 CREATE INDEX ix_fi_transactions_account_date ON fi_transactions(account_id, transaction_date);
 CREATE INDEX ix_fi_transactions_register ON fi_transactions(register_transaction_id);
@@ -639,7 +665,7 @@ def write_transactions(
         connection.executemany(
             "INSERT INTO metadata(key, value) VALUES (?, ?)",
             [
-                ("schema_version", "55"),
+                ("schema_version", "56"),
                 ("export_date", dt.date.today().isoformat()),
             ]
             + ([("source_name", source_name)] if source_name else [])

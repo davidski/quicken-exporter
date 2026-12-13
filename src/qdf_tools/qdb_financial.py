@@ -2310,11 +2310,14 @@ def export_qdb_financial_to_sqlite(
     end_date: dt.date | None = None,
     qdf_path: str | Path | None = None,
     source_as_of: str | None = None,
+    attachments_directory: str | Path | None = None,
 ) -> int:
     """Materialize a complete extracted QDB directory as a financial SQLite export.
 
     ``source_as_of`` is the source QDF's modification time; it defaults to the
     current mtime of ``qdf_path`` and is omitted when neither is given.
+    ``attachments_directory`` receives the decrypted attachment files; without
+    it only their metadata is exported.
     """
     from .sqlite_export import finish_export, link_transfers, write_transactions
 
@@ -2421,6 +2424,12 @@ def export_qdb_financial_to_sqlite(
                 ).items()
                 if handle not in exported and name not in QDB_INTERNAL_ACCOUNT_NAMES
             ),
+        )
+        # After the internal-account delete, so no file is written for its rows.
+        from .qdb_annotations import write_qdb_transaction_annotations_to_sqlite
+
+        write_qdb_transaction_annotations_to_sqlite(
+            directory, connection, destination, attachments_directory
         )
         count = connection.execute("SELECT COUNT(*) FROM transactions").fetchone()[0]
         connection.execute(

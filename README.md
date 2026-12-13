@@ -25,8 +25,9 @@ Quicken for Mac is unsupported because it uses encrypted SQLite;
 [quicken-mac-mcp](https://github.com/dweekly/quicken-mac-mcp) may help connect
 it to AI agents and other tools.
 
-Attachments aren't exported, and detailed loan-payment and net-paycheck budget
-calculations aren't fully supported. Paycheck definitions are exported, but
+Transaction notes, flags and attachments are exported; follow-up alert dates
+aren't, since Quicken keeps them outside the QDF. Detailed loan-payment and
+net-paycheck budget calculations aren't fully supported. Paycheck definitions are exported, but
 their record layout has been checked on one Quicken build only. Report
 reproduction covers selected types; it produces tabular data, not a
 Quicken-style display.
@@ -91,6 +92,20 @@ For a protected QDF, use `-PromptForPassword` or pass `-DatafilePassword` as a
 command line. `-KeepExtraction` preserves intermediates; `-StartDate` and
 `-EndDate` limit the transaction window.
 
+Attachment metadata is always exported. The files themselves are written only
+with `-ExportAttachments`, to a directory beside the database:
+
+```powershell
+# Writes output\quicken.sqlite and output\quicken-attachments\<id>_<name>
+.\scripts\windows\Export-QdfFinancial.ps1 `
+  -QdfPath 'C:\path\to\QData.QDF' `
+  -OutputSqlite .\output\quicken.sqlite -ExportAttachments
+```
+
+Without it, the export logs a warning with the number of attachments left out
+and decrypts nothing. Attachment files are never deleted, including stale ones
+whose attachment Quicken no longer has.
+
 ## Additional workflows
 
 ### Materialize an existing Windows extraction
@@ -123,6 +138,9 @@ Copy the sample config from the release bundle
 (`QdfExport\scripts\windows\QdfScheduledExport.config.psd1.example`) or source
 checkout (`scripts\windows\QdfScheduledExport.config.psd1.example`) and set
 its absolute paths. The commands below assume the bundle is under `C:\Tools`.
+To publish attachments beside the database too, add
+`ExportAttachments = $true`; each run copies new or changed files and deletes
+none.
 
 For a protected QDF, sign in as the Windows user that will run the task and
 create its encrypted password file before registration:
