@@ -7,54 +7,59 @@ I've been a Quicken user for over 30 (!) years and have a truly stupid amount of
 data in the program. Getting access to it in a form I can analyze and blend with
 other data sources has long been a goal of my recovering data scientist persona.
 
-The exporter implements the record layouts documented in
+This exporter implements the record layouts documented in
 [Quicken QDF format](https://github.com/davidski/quicken-qdf-format), an
 unofficial reference for the QDF data file.
 
 ## Features
 
-- Export Quicken QDF data to SQLite on Windows, either from a source checkout
-  or the prebuilt release bundle.
-- Export data from the deprecated but still functional Quicken Home Inventory
-  program to a separate SQLite database.
-- Export account subtypes, IRA designations, tax-deferred and single mutual
+Export Quicken QDF data to SQLite on Windows, including:
+
+- Home Inventory data (from the deprecated but still working Quicken Home
+  Inventory), to its own SQLite database.
+- Account subtypes, IRA designations, tax-deferred and single mutual
   fund flags, and credit card limits.
-- Export spending and investment transactions, categories, and tags. Native
-  QDF exports also include security price history and saved report definitions.
-- Export budgets on calendar years or fiscal years (a custom start month), by
-  calendar month and Quicken fiscal year.
-- Reproduce supported saved reports as TSV, CSV, or XLSX files.
+- Spending and investment transactions, categories, and tags.
+- Security price history and saved report definitions.
+- Budgets using either calendar years or fiscal years (a custom start month).
+- Transaction notes, flags and attachments.
+- Saved paycheck definitions.
 
-Quicken for Mac is unsupported because it uses encrypted SQLite;
-[quicken-mac-mcp](https://github.com/dweekly/quicken-mac-mcp) may help connect
-it to AI agents and other tools.
+You can run saved reports you've defined in Quicken against the exported DB and
+save them as TSV, CSV, or XLSX.
 
-Transaction notes, flags and attachments are exported; follow-up alert dates
-aren't, since Quicken keeps them outside the QDF. Detailed loan-payment and
-net-paycheck budget calculations aren't fully supported. Paycheck definitions are exported, but
-their record layout has been checked on one Quicken build only. Report
-reproduction covers selected types; it produces tabular data, not a
-Quicken-style display.
+### Not supported
+
+- Follow-up alert dates (Quicken stores them outside the QDF).
+- Detailed loan-payment and net-paycheck budget calculations.
+- Quicken for Mac. QMac uses an encrypted SQLite DB;
+  [quicken-mac-mcp](https://github.com/dweekly/quicken-mac-mcp) may help connect
+  it to AI agents and other tools. I have no affiliation with the Mac MCP project.
 
 ## AI disclosure
 
 AI does a lot of the work here, especially the tedious scripts and Windows
 particulars. I work with the agents to keep the slop down, review their work,
-and validate the results. While these are tools I use myself, YMMV.
+and validate the results. While these are tools I use myself, YMMV. Always
+keep backups.
 
 ## Exporting
 
-Exports read Quicken files without modifying them. Each writes a SQLite
-database, replacing any file already at the output path. Quicken's `qdb.dll`
-can write to a QDF it only reads, so the QDF export works from a temporary
-copy (deleted afterwards; needs free space in `TEMP` the size of the QDF) and
-fails if the original changes during the run.
+> [!WARNING]
+> Quicken's `qdb.dll` can modify a QDF it is only reading, including some
+> scheduled-transaction links. The exporter never opens your QDF with
+> `qdb.dll`: it copies the file and exports from the copy.
 
-On Windows with Quicken installed, install `uv` (for example,
-`winget install --id=astral-sh.uv --exact`). The scripts run through `uv`, which
-downloads and manages Python when needed; a separate Python install is not
-required. This project targets Windows PowerShell 5.1; PowerShell 7 hasn't been
-validated. The .NET Framework 4.x runtime is also required.
+> [!NOTE]
+> Each export replaces any existing database at the output path.
+
+### Requirements
+
+- A Windows 10 or 11 host with Quicken installed (both include the .NET
+  Framework 4.x the helpers need).
+- `uv` (for example, `winget install --id=astral-sh.uv --exact`).
+- Windows PowerShell 5.1, included with Windows. PowerShell 7 hasn't been
+  validated.
 
 Before each QDF extraction, close Quicken and make sure no other process is
 using the file. Otherwise, extraction may fail with a password error.
@@ -72,11 +77,11 @@ Export-QdfFinancial -QdfPath 'C:\path\to\QData.QDF' `
   -OutputSqlite 'C:\path\to\quicken.sqlite'
 ```
 
-The bundle includes four precompiled x86 helpers. Run them only if you trust
+The bundle includes several precompiled x86 helpers. Run them only if you trust
 the code and release process. The accompanying SHA-256 detects download
 mismatches; it does not prove the helpers match the published source.
 
-### QDF on Windows from a source checkout
+### Running from a source checkout
 
 From the repository root, run the PowerShell wrapper:
 
@@ -89,7 +94,8 @@ From the repository root, run the PowerShell wrapper:
 This reads `C:\path\to\QData.QDF` and writes `output\quicken.sqlite`.
 
 The wrapper compiles the C# helpers from `scripts/windows` on demand. This
-workflow requires the .NET Framework compiler (`csc.exe`).
+uses the .NET Framework compiler included with Windows, so no additional installs
+are needed.
 
 For a protected QDF, use `-PromptForPassword` or pass `-DatafilePassword` as a
 `SecureString`; the password goes to the helper through standard input, not the
@@ -107,8 +113,9 @@ with `-ExportAttachments`, to a directory beside the database:
 ```
 
 Without it, the export logs a warning with the number of attachments left out
-and decrypts nothing. Attachment files are never deleted, including stale ones
-whose attachment Quicken no longer has.
+and decrypts nothing. Exported attachment files are never deleted. If you
+delete an attachment in Quicken, remove its file from the export directory
+yourself.
 
 ## Additional workflows
 
@@ -181,7 +188,7 @@ then copies and verifies it before replacing the destination.
 Each [release](https://github.com/davidski/quicken-exporter/releases) includes
 the bundle (`qdf-export-bundle.zip`) and its SHA-256 file. From the installed
 bundle, run `Install-QdfRelease.ps1` with a tag from the release page, such as
-`v0.1.0`:
+`v0.2.0`:
 
 ```powershell
 $version = Read-Host 'Release tag'
@@ -191,20 +198,17 @@ $version = Read-Host 'Release tag'
   -TaskName 'Daily QDF SQLite Export'
 ```
 
-It verifies the hash, refuses to update during an export, replaces the current
+The installer verifies the hash, refuses to update during an export, replaces the current
 bundle with the selected version, and writes its tag to `QdfExport\VERSION` so
 you can identify the installed release. To go back, install an earlier tag.
 Keep the config outside the bundle.
 
-To run the latest code from `main`, use `-Version dev`. Every push to `main`
-rebuilds the [`dev` prerelease](https://github.com/davidski/quicken-exporter/releases/tag/dev),
-and `VERSION` records the installed build as `dev-<commit>`. It is untested
-beyond CI, so go back to a tagged release for normal use.
+To run the latest pre-release code from `main`, use `-Version dev`. Pre-release
+versions may be unstable.
 
 ### Reproduce a saved report
 
-After importing the module, reproduce a supported report from an existing
-export:
+Run a saved report against the exported DB:
 
 ```powershell
 Import-Module 'C:\Tools\QdfExport\QdfExport.psd1'
@@ -215,8 +219,7 @@ Reproduce-QdfReport `
   -Report 'Grocery expenses'
 ```
 
-Reports can be exported as CSV, TSV, or XLSX. Outside the bundle, run the
-script directly; uv installs its `openpyxl` dependency on first run:
+You can also run the Python script directly:
 
 ```sh
 uv run scripts/reproduce_qdb_report.py quicken.sqlite --list
@@ -228,8 +231,7 @@ uv run scripts/reproduce_qdb_report.py quicken.sqlite report.xlsx \
 
 See [docs/sqlite-schema.md](docs/sqlite-schema.md) for the financial schema and
 [docs/qhi-sqlite-schema.md](docs/qhi-sqlite-schema.md) for Home Inventory.
-The financial schema evolves as new Quicken data and useful queries are
-supported, so table and column details can change between exporter versions.
+Table and column details can change between exporter versions.
 
 The [`quicken-sqlite-query` skill](skills/quicken-sqlite-query/SKILL.md) gives
 chat agents a read-only workflow for schema and provenance checks, transaction
@@ -272,6 +274,6 @@ matters; don't post that information in an issue.
 ## License and boundaries
 
 This project helps licensed Quicken users access their own data. It does not
-modify QDF files, redistribute Quicken software, or bypass licensing or access
-controls. Quicken is a trademark of Quicken Inc.; this project is not affiliated
-with or endorsed by Quicken Inc. See [LICENSE](LICENSE).
+redistribute Quicken software or bypass licensing or access controls. Quicken
+is a trademark of Quicken Inc.; this project is not affiliated with or endorsed
+by Quicken Inc. See [LICENSE](LICENSE).
