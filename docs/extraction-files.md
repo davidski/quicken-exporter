@@ -41,6 +41,9 @@ The export uses these when present.
 | `qdb-type-144.bin` | 0x144 | Budget headers. Written by `Extract-QdbVariableType.exe`. |
 | `qdb-type-14b-full.bin` | 0x14b | Budget years, in a variable-length layout (key and size per record). Written by `Extract-QdbVariableType.exe`. |
 | `qdb-type-120.bin` | 0x120 | Saved report records. Written by `Extract-QdbReports.exe`. |
+| `qdb-type-113-full.bin` | 0x113 | Transaction note and flag, variable length (key and size per record). The record's first `uint32` is the register ref. |
+| `qdb-type-14e-full.bin` | 0x14e | Attachment list per transaction: register ref, entry count, then one 128-byte entry per attachment starting with its qid. |
+| `qdb-type-14d-full.bin` | 0x14d | Attachment metadata, keyed by the qid in its first `uint32`. |
 
 ### Optional, not decoded
 
@@ -49,6 +52,9 @@ types, listed in the `foreach` in `Extract-QdbFinancial.cs`. They are kept for
 research and are not parsed. 0xb1–0xb6, 0xf8, 0xf9, 0x113,
 0x123, 0x127, 0x128, and 0x135 are scanned for string IDs when building
 `qdb-string-map.tsv`.
+
+The three `-full.bin` files share the `qdb-type-14b-full.bin` layout; their
+per-record key is `qdb.dll`'s slot number, not the record's own key.
 
 ## Other binary files
 

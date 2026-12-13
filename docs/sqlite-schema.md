@@ -6,7 +6,7 @@ What the export database contains. The source of truth is `SCHEMA` in
 The home inventory export is a separate database; see
 [qhi-sqlite-schema.md](qhi-sqlite-schema.md).
 
-Current `schema_version`: **55**. Every export has the same tables; the saved-report tables are empty when
+Current `schema_version`: **56**. Every export has the same tables; the saved-report tables are empty when
 the source has no saved reports.
 Version 51 added decoded paycheck definitions and line items, plus paycheck
 resolution in `budget_analytics`.
@@ -20,6 +20,7 @@ Version 54 added `catalog_only_accounts` and the `catalog_account` status in
 `budget_analytics`.
 Version 55 added account subtypes, IRA designations, tax-deferred and single
 mutual fund flags, and credit limits to `accounts`.
+Version 56 added `transaction_notes` and `transaction_attachments`.
 Version 37 added `transaction_splits.transfer_transaction_id`.
 Version 38 added `budget_analytics.category_status`.
 Version 41 fixed the decimal scale of money, shares and prices; added the
@@ -143,6 +144,8 @@ erDiagram
     accounts |o--o{ scheduled_transactions : account_id
     scheduled_transactions ||--o{ scheduled_transaction_splits : scheduled_transaction_id
     transactions ||--o{ transaction_splits : transaction_id
+    transactions ||--o| transaction_notes : transaction_id
+    transactions ||--o{ transaction_attachments : transaction_id
     transactions |o--o| transactions : transfer_transaction_id
     transaction_splits |o--o| transactions : transfer_transaction_id
     categories |o--o{ categories : parent_id
@@ -302,6 +305,52 @@ this line's `transfer_account`, and whose amount is the negative of the line's
 (within half a cent). Otherwise it is `NULL`, including two identical
 lines to one account, two legs against one line, and a leg equal to the sum of
 several lines. The parent-level link on `transactions` is unaffected.
+
+### `transaction_notes`
+
+Quicken's Notes and Flags for a register transaction (schema 56+). One row per
+transaction that has a note or a flag; most have neither.
+
+| Column | Meaning |
+|---|---|
+| `transaction_id` | Primary key, → `transactions.id`. |
+| `note` | Note text, or `NULL` for a flag with no note. |
+| `is_flagged` | Transaction is flagged. |
+| `flag_color` | `Red`, `Yellow`, `Green`, `Blue` or `White` when flagged, else `NULL`. Green has been checked against a saved file; the others follow the order of Quicken's colour list (Inferred). |
+
+The flag's follow-up alert date is not exported: Quicken keeps it in a
+per-user alerts file, not in the QDF.
+
+### `transaction_attachments`
+
+Files attached to a register transaction (schema 56+). Rows are written
+whether or not the files themselves are exported.
+
+| Column | Meaning |
+|---|---|
+| `id` | Primary key. |
+| `transaction_id` | → `transactions.id`. |
+| `qdb_qid` | Quicken's attachment ID (unique). |
+| `attachment_type` | `statement`, `check`, `receipt`, `invoice`, `confirmation`, `warranty` or `other`, as chosen in Quicken. |
+| `original_filename` | Name of the file the user attached, as Quicken recorded it. |
+| `extension` | Lower-case extension of Quicken's stored copy, for example `pdf`. |
+| `attachment_date` | Date Quicken recorded for the attachment. |
+| `second_date` | A second date in the record; equal to `attachment_date` in every file checked, role unconfirmed. |
+| `size_bytes`, `sha256` | Size and SHA-256 (lower-case hex) of the decrypted file. `NULL` when the file was not exported: attachments are decrypted only with `-ExportAttachments`. |
+| `exported_path` | Where the export wrote the file, relative to the database's directory (`<db-stem>-attachments/<qdb_qid>_<name>`, `/`-separated), or `NULL` when it was not exported. |
+
+Files are written only with `-ExportAttachments` (`--export-attachments` in
+`export_financial_sqlite.py`); without it the export prints a warning with the
+number left out. The file name is the original name reduced to letters,
+digits, `.`, `_`, `-` and spaces. Attachment files are never deleted, by
+either the export or the scheduled publish (`ExportAttachments` in its
+config, which copies new or changed files): stale files from earlier exports
+stay.
+
+Untested: unencrypted, cloud-only and password-protected-file attachments,
+and the two other attachment-list record types Quicken uses for some
+transaction kinds (not read). An attachment that fails to decrypt is counted
+in the warning, with `NULL` size, hash and path.
 
 ### `fi_transactions`
 

@@ -80,6 +80,7 @@ $bundleFiles = @(
     @{ Source = 'src\qdf_tools\qph.py'; Target = 'src\qdf_tools\qph.py' },
     @{ Source = 'src\qdf_tools\qdb_budgets.py'; Target = 'src\qdf_tools\qdb_budgets.py' },
     @{ Source = 'src\qdf_tools\qdb_paychecks.py'; Target = 'src\qdf_tools\qdb_paychecks.py' },
+    @{ Source = 'src\qdf_tools\qdb_annotations.py'; Target = 'src\qdf_tools\qdb_annotations.py' },
     @{ Source = 'src\qdf_tools\qdb_reports.py'; Target = 'src\qdf_tools\qdb_reports.py' },
     @{ Source = 'src\qdf_tools\report_reproduction.py'; Target = 'src\qdf_tools\report_reproduction.py' },
     @{ Source = 'src\qdf_tools\qhi_idb.py'; Target = 'src\qdf_tools\qhi_idb.py' }

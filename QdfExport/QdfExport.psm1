@@ -43,6 +43,12 @@ function Export-QdfFinancial {
     or failure. Without this switch, the directory is removed. The QDF
     snapshot is removed either way.
 
+    .PARAMETER ExportAttachments
+    Writes decrypted transaction attachments to a <name>-attachments directory
+    beside OutputSqlite. Without it, nothing is decrypted, only attachment
+    metadata is exported, and a warning gives the number of attachments left
+    out. Files from earlier exports in that directory are never removed.
+
     .PARAMETER QuickenDirectory
     Directory containing the matching 32-bit Quicken DLL set. The default is
     C:\Program Files (x86)\Quicken.
@@ -94,6 +100,8 @@ function Export-QdfFinancial {
         [string]$EndDate,
 
         [switch]$KeepExtraction,
+
+        [switch]$ExportAttachments,
 
         [string]$QuickenDirectory = 'C:\Program Files (x86)\Quicken',
         [string]$UvPath = 'uv'

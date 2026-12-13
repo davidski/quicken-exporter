@@ -1,7 +1,10 @@
 using System;
+using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Runtime.InteropServices;
+using System.Security.Cryptography;
+using System.Text;
 
 internal static class ExtractQdbFinancial
 {
@@ -11,6 +14,31 @@ internal static class ExtractQdbFinancial
     private static extern IntPtr GetProcAddress(IntPtr module, string name);
     [DllImport("kernel32.dll")]
     private static extern uint SetErrorMode(uint mode);
+    [DllImport("ole32.dll")]
+    private static extern int StgOpenStorage([MarshalAs(UnmanagedType.LPWStr)] string name, IntPtr priority, uint mode, IntPtr exclude, uint reserved, out IStorage storage);
+
+    // Only the vtable slots this helper calls have real signatures; the
+    // placeholders keep the slot order and are never invoked.
+    [ComImport, Guid("0000000b-0000-0000-C000-000000000046"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    private interface IStorage
+    {
+        void CreateStreamUnused();
+        void OpenStream([MarshalAs(UnmanagedType.LPWStr)] string name, IntPtr reserved1, uint mode, uint reserved2, out System.Runtime.InteropServices.ComTypes.IStream stream);
+        void CreateStorageUnused();
+        void OpenStorage([MarshalAs(UnmanagedType.LPWStr)] string name, IntPtr priority, uint mode, IntPtr exclude, uint reserved, out IStorage storage);
+        void CopyToUnused();
+        void MoveElementToUnused();
+        void CommitUnused();
+        void RevertUnused();
+        void EnumElements(uint reserved1, IntPtr reserved2, uint reserved3, out IEnumStatStg entries);
+    }
+
+    [ComImport, Guid("0000000d-0000-0000-C000-000000000046"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    private interface IEnumStatStg
+    {
+        [PreserveSig]
+        int Next(uint count, [Out, MarshalAs(UnmanagedType.LPArray)] System.Runtime.InteropServices.ComTypes.STATSTG[] entries, out uint fetched);
+    }
 
     [UnmanagedFunctionPointer(CallingConvention.StdCall)] private delegate IntPtr OpenDb(IntPtr path);
     [UnmanagedFunctionPointer(CallingConvention.StdCall)] private delegate int NumItems(IntPtr db, uint type);
@@ -35,6 +63,10 @@ internal static class ExtractQdbFinancial
     [UnmanagedFunctionPointer(CallingConvention.StdCall)] private delegate int AccountInfoFlag(uint flags, uint db, uint account, IntPtr name);
     [UnmanagedFunctionPointer(CallingConvention.StdCall)] private delegate int GetCreditCardLimit(uint flags, uint db, uint account, out long cents, IntPtr optional);
     [UnmanagedFunctionPointer(CallingConvention.StdCall)] private delegate bool InfoFlag(IntPtr info);
+    [UnmanagedFunctionPointer(CallingConvention.StdCall)] private delegate int GetDBDataD(IntPtr db, IntPtr input, uint length, out IntPtr output, out uint outputLength, int tryFallbackKeys);
+    [UnmanagedFunctionPointer(CallingConvention.StdCall)] private delegate void QwFree(ref IntPtr pointer);
+
+    private const string AttachmentsArgument = "--attachments";
 
     private static T Load<T>(IntPtr module, string name) where T : class
     {
@@ -45,10 +77,15 @@ internal static class ExtractQdbFinancial
 
     public static int Main(string[] args)
     {
+        // --attachments decrypts each attachment to output-dir/attachments.
+        // Without it no attachment stream is read or decrypted; the record
+        // metadata is extracted either way.
+        var writeAttachments = Array.IndexOf(args, AttachmentsArgument) >= 0;
+        args = Array.FindAll(args, a => a != AttachmentsArgument);
         if (args.Length < 2 || args.Length > 3 ||
             (args.Length == 3 && args[2] != QdbPassword.PasswordStdinArgument))
             throw new ArgumentException(
-                "usage: Extract-QdbFinancial.exe input.qdf output-dir [--password-stdin]"
+                "usage: Extract-QdbFinancial.exe input.qdf output-dir [--attachments] [--password-stdin]"
             );
         // Keep unattended exports non-interactive if a native DLL reports an
         // unexpected fault. The process still returns nonzero to PowerShell.
@@ -68,6 +105,11 @@ internal static class ExtractQdbFinancial
         var spec = Load<GetSpec>(module, "QDBGetItemSpec");
         var get = Load<GetItem2>(module, "QDB2GetItem");
         var close = Load<CloseDb>(module, "QDBCloseDB");
+        // Read before QDBOpenDB: the storage objects are released on return,
+        // and an open root storage makes the QDB open fail.
+        var attachmentStreams = writeAttachments
+            ? ReadAttachmentStreams(args[0])
+            : new List<KeyValuePair<string, byte[]>>();
         var bytes = System.Text.Encoding.Default.GetBytes(args[0] + "\0");
         var path = Marshal.AllocHGlobal(bytes.Length);
         Marshal.Copy(bytes, 0, path, bytes.Length);
@@ -130,6 +172,8 @@ internal static class ExtractQdbFinancial
                     0x113, 0x123, 0x127, 0x128, 0x12b, 0x12c, 0x12d, 0x12e,
                     0x135, 0x136, 0x137, 0x138, 0x139, 0x13a, 0x13b
                 }) ExtractType(db, num, spec, get, companion, args[1]);
+                ExtractAnnotations(db, num, spec, get, args[1]);
+                if (writeAttachments) DecryptAttachments(db, module, util, attachmentStreams, args[1]);
                 ExtractTransactionStrings(db, args[1]);
                 ExtractSecurityPrices(db, access, args[0], args[1]);
             }
@@ -229,6 +273,216 @@ internal static class ExtractQdbFinancial
             }
         }
         finally { Marshal.FreeHGlobal(info); }
+    }
+
+    // Attachment bytes are streams under Attach/Txn in the outer compound
+    // file, which qdb.dll does not read. Returns (stream path, encrypted bytes).
+    // ponytail: holds every attachment in memory; stream them one at a time if
+    // files with hundreds of MB of attachments show up.
+    private static List<KeyValuePair<string, byte[]>> ReadAttachmentStreams(string file)
+    {
+        var result = new List<KeyValuePair<string, byte[]>>();
+        IStorage root;
+        var hr = StgOpenStorage(file, IntPtr.Zero, 0x20 /* READ | SHARE_DENY_WRITE */, IntPtr.Zero, 0, out root);
+        if (hr != 0)
+        {
+            Console.WriteLine("attachments: StgOpenStorage returned 0x" + hr.ToString("x"));
+            return result;
+        }
+        IStorage attach = null;
+        IStorage txn = null;
+        try
+        {
+            try
+            {
+                root.OpenStorage("Attach", IntPtr.Zero, 0x10 /* READ | SHARE_EXCLUSIVE */, IntPtr.Zero, 0, out attach);
+                attach.OpenStorage("Txn", IntPtr.Zero, 0x10, IntPtr.Zero, 0, out txn);
+            }
+            catch (COMException)
+            {
+                return result; // no transaction attachments
+            }
+            ReadStreams(txn, "Attach/Txn", result);
+        }
+        finally
+        {
+            if (txn != null) Marshal.FinalReleaseComObject(txn);
+            if (attach != null) Marshal.FinalReleaseComObject(attach);
+            Marshal.FinalReleaseComObject(root);
+        }
+        Console.WriteLine("attachments: streams=" + result.Count);
+        return result;
+    }
+
+    private static void ReadStreams(IStorage storage, string path, List<KeyValuePair<string, byte[]>> result)
+    {
+        IEnumStatStg entries;
+        storage.EnumElements(0, IntPtr.Zero, 0, out entries);
+        var read = Marshal.AllocHGlobal(4);
+        try
+        {
+            var stat = new System.Runtime.InteropServices.ComTypes.STATSTG[1];
+            uint fetched;
+            while (entries.Next(1, stat, out fetched) == 0 && fetched == 1)
+            {
+                var name = stat[0].pwcsName;
+                if (stat[0].type == 1) // STGTY_STORAGE
+                {
+                    IStorage child;
+                    storage.OpenStorage(name, IntPtr.Zero, 0x10, IntPtr.Zero, 0, out child);
+                    try { ReadStreams(child, path + "/" + name, result); }
+                    finally { Marshal.FinalReleaseComObject(child); }
+                }
+                else if (stat[0].type == 2) // STGTY_STREAM
+                {
+                    System.Runtime.InteropServices.ComTypes.IStream stream;
+                    storage.OpenStream(name, IntPtr.Zero, 0x10, 0, out stream);
+                    try
+                    {
+                        var buffer = new byte[checked((int)stat[0].cbSize)];
+                        Marshal.WriteInt32(read, 0, 0);
+                        stream.Read(buffer, buffer.Length, read);
+                        if (Marshal.ReadInt32(read, 0) != buffer.Length)
+                            throw new InvalidOperationException("short read of attachment stream " + path + "/" + name);
+                        result.Add(new KeyValuePair<string, byte[]>(path + "/" + name, buffer));
+                    }
+                    finally { Marshal.FinalReleaseComObject(stream); }
+                }
+            }
+        }
+        finally
+        {
+            Marshal.FreeHGlobal(read);
+            Marshal.FinalReleaseComObject(entries);
+        }
+    }
+
+    // Each stream is decrypted by qdb.dll itself (QDB_GetDBDataD, the call
+    // Quicken makes), so no key or IV lives here. Writes each file to
+    // attachments/<n>.bin and lists it in qdb-attachment-files.tsv; size,
+    // sha256 and file are empty when decryption fails.
+    private static void DecryptAttachments(IntPtr db, IntPtr qdb, IntPtr util, List<KeyValuePair<string, byte[]>> streams, string outputDir)
+    {
+        var decrypt = Load<GetDBDataD>(qdb, "_QDB_GetDBDataD@24");
+        var free = Load<QwFree>(util, "QW_FPF");
+        var filesDirectory = Path.Combine(outputDir, "attachments");
+        if (streams.Count > 0) Directory.CreateDirectory(filesDirectory);
+        using (var writer = new StreamWriter(Path.Combine(outputDir, "qdb-attachment-files.tsv"), false, new UTF8Encoding(false)))
+        using (var sha = SHA256.Create())
+        {
+            writer.WriteLine("stream_path\tsize\tsha256\tfile");
+            for (var index = 0; index < streams.Count; index++)
+            {
+                var encrypted = streams[index].Value;
+                byte[] plain = null;
+                var input = Marshal.AllocHGlobal(Math.Max(encrypted.Length, 1));
+                try
+                {
+                    Marshal.Copy(encrypted, 0, input, encrypted.Length);
+                    IntPtr output;
+                    uint length;
+                    // On failure qdb.dll frees the output itself, so only a
+                    // successful result is passed to QW_FPF.
+                    if (decrypt(db, input, (uint)encrypted.Length, out output, out length, 1) != 0 && output != IntPtr.Zero)
+                    {
+                        try
+                        {
+                            plain = new byte[length];
+                            Marshal.Copy(output, plain, 0, plain.Length);
+                        }
+                        finally { free(ref output); }
+                    }
+                }
+                finally { Marshal.FreeHGlobal(input); }
+                var file = "";
+                if (plain != null)
+                {
+                    var name = (index + 1).ToString(CultureInfo.InvariantCulture) + ".bin";
+                    File.WriteAllBytes(Path.Combine(filesDirectory, name), plain);
+                    file = "attachments/" + name;
+                }
+                if (plain == null) Console.WriteLine("attachment could not be decrypted: " + streams[index].Key);
+                writer.WriteLine(
+                    CleanField(streams[index].Key) + "\t" +
+                    (plain == null ? "" : plain.Length.ToString(CultureInfo.InvariantCulture)) + "\t" +
+                    (plain == null ? "" : BitConverter.ToString(sha.ComputeHash(plain)).Replace("-", "").ToLowerInvariant()) + "\t" +
+                    file);
+            }
+        }
+    }
+
+    // Notes/flags (0x113), attachment lists (0x14e) and attachment metadata
+    // (0x14d) are variable-length, so ExtractType's fixed read would cut them.
+    // As with the other types, QDB2GetItem takes a slot number from 1 to
+    // QDBNumItems, and some slots are empty; the record's own key (register
+    // ref or attachment qid) is its first uint32. Written in the QVAR layout
+    // as qdb-type-XXX-full.bin, with the slot number as the QVAR key.
+    private static void ExtractAnnotations(IntPtr db, NumItems num, GetSpec spec, GetItem2 get, string outputDir)
+    {
+        foreach (var type in new uint[] { 0x113, 0x14e, 0x14d })
+        {
+            var count = num(db, type);
+            var itemSpec = spec(type);
+            var baseSize = itemSpec == IntPtr.Zero ? 0 : Marshal.ReadInt32(itemSpec, 0x20);
+            if (count < 0 || baseSize <= 0 || baseSize > 0x100000)
+            {
+                Console.WriteLine(string.Format("type=0x{0:x} skipped: count={1} base-size={2}", type, count, baseSize));
+                continue; // not in this build
+            }
+            var written = 0;
+            var output = Marshal.AllocHGlobal(4);
+            try
+            {
+                using (var stream = File.Create(Path.Combine(outputDir, string.Format("qdb-type-{0:x3}-full.bin", type))))
+                using (var writer = new BinaryWriter(stream))
+                {
+                    writer.Write(Encoding.ASCII.GetBytes("QVAR"));
+                    writer.Write(1);
+                    writer.Write(baseSize);
+                    writer.Write(0);
+                    for (uint key = 1; key <= (uint)count; key++)
+                    {
+                        var row = ReadVariableItem(db, get, type, key, baseSize, output);
+                        if (row == null) continue;
+                        writer.Write(key);
+                        writer.Write(row.Length);
+                        writer.Write(row);
+                        written++;
+                    }
+                    stream.Position = 12;
+                    writer.Write(written);
+                }
+            }
+            finally { Marshal.FreeHGlobal(output); }
+            Console.WriteLine(string.Format("type=0x{0:x} slots={1} items={2} base-size={3}", type, count, written, baseSize));
+        }
+    }
+
+    // Reads one item, growing the buffer to the size QDB2GetItem reports.
+    // Returns null when the key has no item.
+    private static byte[] ReadVariableItem(IntPtr db, GetItem2 get, uint type, uint key, int size, IntPtr output)
+    {
+        while (true)
+        {
+            var buffer = Marshal.AllocHGlobal(size);
+            try
+            {
+                Marshal.Copy(new byte[size], 0, buffer, size);
+                Marshal.WriteInt32(output, 0, 0);
+                if (get(db, type, 0, key, 0, (uint)size, buffer, output) == IntPtr.Zero) return null;
+                var actual = Marshal.ReadInt32(output, 0);
+                if (actual > 0x100000)
+                    throw new InvalidOperationException(string.Format("type 0x{0:x} key {1}: invalid size {2}", type, key, actual));
+                if (actual <= size)
+                {
+                    var row = new byte[size];
+                    Marshal.Copy(buffer, row, 0, size);
+                    return row;
+                }
+                size = actual;
+            }
+            finally { Marshal.FreeHGlobal(buffer); }
+        }
     }
 
     private static string CleanField(string value)

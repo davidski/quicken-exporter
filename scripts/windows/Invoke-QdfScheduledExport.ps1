@@ -60,9 +60,18 @@ if (-not (Test-Path -LiteralPath $config.QuickenDirectory -PathType Container)) 
 }
 if (-not (Test-Path -LiteralPath $config.UvPath -PathType Leaf)) { throw "uv not found: $($config.UvPath)" }
 
+$fileName = $config.OutputFilePattern -f (Get-Date)
+if ([IO.Path]::GetFileName($fileName) -ne $fileName) {
+    throw 'OutputFilePattern must produce a file name, not a path'
+}
+$exportAttachments = $config.ContainsKey('ExportAttachments') -and [bool]$config.ExportAttachments
+# The attachments directory is named after the database, and the database's
+# exported_path values name that directory, so stage under the published name.
+$attachmentsName = [IO.Path]::GetFileNameWithoutExtension($fileName) + '-attachments'
+
 $runId = '{0:yyyyMMdd-HHmmss}-{1}' -f (Get-Date), $PID
 $runDirectory = Join-Path $config.StagingDirectory $runId
-$localSqlite = Join-Path $runDirectory 'quicken.sqlite'
+$localSqlite = Join-Path $runDirectory $fileName
 $logFile = Join-Path $config.LogDirectory ("qdf-export-$runId.log")
 $lockFile = Join-Path $config.StagingDirectory 'scheduled-export.lock'
 
@@ -73,6 +82,7 @@ New-Item -ItemType Directory -Force -Path $runDirectory | Out-Null
 $lock = $null
 $transcriptStarted = $false
 $temporaryDestination = $null
+$attachmentPartial = $null
 $runStarted = $null
 $runSucceeded = $false
 
@@ -137,20 +147,50 @@ try {
     if ($null -ne $datafilePassword) {
         $exportParameters.DatafilePassword = $datafilePassword
     }
+    if ($exportAttachments) {
+        $exportParameters.ExportAttachments = $true
+    }
     & $wrapper @exportParameters
     if ($LASTEXITCODE -ne 0) { throw "Exporter returned exit code $LASTEXITCODE" }
     if (-not (Test-Path -LiteralPath $localSqlite -PathType Leaf)) { throw 'Exporter produced no SQLite file' }
     if ((Get-Item -LiteralPath $localSqlite).Length -eq 0) { throw 'Exporter produced an empty SQLite file' }
 
     New-Item -ItemType Directory -Force -Path $config.DestinationDirectory | Out-Null
-    $fileName = $config.OutputFilePattern -f (Get-Date)
-    if ([IO.Path]::GetFileName($fileName) -ne $fileName) {
-        throw 'OutputFilePattern must produce a file name, not a path'
-    }
     $destination = Join-Path $config.DestinationDirectory $fileName
     $replace = $config.ContainsKey('ReplaceExisting') -and [bool]$config.ReplaceExisting
     if ((Test-Path -LiteralPath $destination) -and -not $replace) {
         throw "Destination already exists and ReplaceExisting is false: $destination"
+    }
+
+    $localAttachments = Join-Path $runDirectory $attachmentsName
+    if ($exportAttachments -and (Test-Path -LiteralPath $localAttachments -PathType Container)) {
+        # Published before the database, so every exported_path it lists
+        # exists. New or changed files are copied under a temporary name and
+        # renamed; nothing in the destination directory is ever deleted.
+        $destinationAttachments = Join-Path $config.DestinationDirectory $attachmentsName
+        New-Item -ItemType Directory -Force -Path $destinationAttachments | Out-Null
+        $copied = 0
+        $unchanged = 0
+        foreach ($file in Get-ChildItem -LiteralPath $localAttachments -File) {
+            $target = Join-Path $destinationAttachments $file.Name
+            if ((Test-Path -LiteralPath $target -PathType Leaf) -and
+                (Get-Item -LiteralPath $target).Length -eq $file.Length -and
+                (Get-FileHash -LiteralPath $target).Hash -eq (Get-FileHash -LiteralPath $file.FullName).Hash) {
+                $unchanged++
+                continue
+            }
+            $attachmentPartial = "$target.partial-$runId"
+            Copy-Item -LiteralPath $file.FullName -Destination $attachmentPartial
+            if (Test-Path -LiteralPath $target) {
+                [IO.File]::Replace($attachmentPartial, $target, [NullString]::Value)
+            }
+            else {
+                [IO.File]::Move($attachmentPartial, $target)
+            }
+            $attachmentPartial = $null
+            $copied++
+        }
+        Write-Output ("Published attachments: {0} ({1} copied, {2} unchanged)" -f $destinationAttachments, $copied, $unchanged)
     }
 
     # Copy to a same-directory temporary name, then rename. Consumers never see
@@ -192,6 +232,9 @@ finally {
     if ($null -ne $lock) { $lock.Dispose() }
     if ($null -ne $temporaryDestination -and (Test-Path -LiteralPath $temporaryDestination)) {
         Remove-Item -LiteralPath $temporaryDestination -Force
+    }
+    if ($null -ne $attachmentPartial -and (Test-Path -LiteralPath $attachmentPartial)) {
+        Remove-Item -LiteralPath $attachmentPartial -Force
     }
     if (-not $KeepExtraction -and (Test-Path -LiteralPath $runDirectory)) {
         Remove-Item -LiteralPath $runDirectory -Recurse -Force

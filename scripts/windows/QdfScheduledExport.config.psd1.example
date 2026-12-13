@@ -21,4 +21,9 @@
 
     # Maintain one current export by atomically replacing the previous file.
     ReplaceExisting = $true
+
+    # Optional: also decrypt transaction attachments and publish them to
+    # <OutputFilePattern name>-attachments beside the database. New or changed
+    # files are copied; files are never deleted. Off when absent.
+    # ExportAttachments = $true
 }

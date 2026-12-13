@@ -20,6 +20,10 @@ param(
 
     [switch]$KeepExtraction,
 
+    # Write decrypted transaction attachments to <db-stem>-attachments beside
+    # the SQLite file. Attachment metadata is exported either way.
+    [switch]$ExportAttachments,
+
     [string]$QuickenDirectory = 'C:\Program Files (x86)\Quicken',
     [string]$UvPath = 'uv'
 )
@@ -291,6 +295,8 @@ try {
     Push-Location -LiteralPath $QuickenDirectory
     try {
         $financialArguments = @($snapshotQdf, $extractDirectory)
+        # The helper reads the attachment streams from this snapshot too.
+        if ($ExportAttachments) { $financialArguments += '--attachments' }
         $mapArguments = @($snapshotQdf, (Join-Path $extractDirectory 'qdb-account-map.bin'))
         $reportArguments = @($snapshotQdf, $extractDirectory)
         $financialStatus = Invoke-QdfNativeStage 'Extracting financial records' $helperExe $financialArguments 'qdb.dll could not open the QDF. Check the data-file password and matching Quicken DLL build.' -DatafilePassword $DatafilePassword -AllowPasswordRequired
@@ -315,12 +321,20 @@ try {
     # Keep the Python stage uv-only.  --script uses the PEP 723 script runner
     # and does not create or depend on a project .venv.  qdb.dll extraction
     # remains the preceding Windows-only C# stage.
-    $dateArguments = @()
-    if ($StartDate) { $dateArguments += @('--start-date', $StartDate) }
-    if ($EndDate) { $dateArguments += @('--end-date', $EndDate) }
+    $materializeArguments = @()
+    if ($StartDate) { $materializeArguments += @('--start-date', $StartDate) }
+    if ($EndDate) { $materializeArguments += @('--end-date', $EndDate) }
+    if ($ExportAttachments) { $materializeArguments += '--export-attachments' }
     Write-QdfProgress '[QDF export] Building SQLite database...'
     $sqliteStarted = Get-Date
-    & $UvPath run --quiet --script $portableScript $extractDirectory $sqlite --format qdb --qdf-path $snapshotQdf --source-as-of $sourceAsOf @dateArguments
+    # Native output bypasses Start-Transcript; re-emit warnings so the
+    # scheduled export log records them.
+    & $UvPath run --quiet --script $portableScript $extractDirectory $sqlite --format qdb --qdf-path $snapshotQdf --source-as-of $sourceAsOf @materializeArguments |
+        ForEach-Object {
+            $line = [string]$_
+            if ($line.StartsWith('WARNING: ')) { Write-Warning $line.Substring(9) }
+            else { Write-QdfProgress $line }
+        }
     if ($LASTEXITCODE -ne 0) { throw "SQLite materialization failed" }
     Write-QdfProgress ("[QDF export] SQLite database complete ({0:0.0}s)" -f ((Get-Date) - $sqliteStarted).TotalSeconds)
 
