@@ -30,6 +30,7 @@ $staging = "$BundleRoot.staging"
 
 # A running export locks the helper executables and would mix old and new files.
 function Assert-ExportIdle {
+    param([Parameter(Mandatory = $true)] [string]$TaskName)
     $task = Get-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue
     if (-not $task) { Write-Warning "No scheduled task '$TaskName'; pass -TaskName to check yours is idle." }
     $busy = Get-CimInstance Win32_Process |
@@ -63,7 +64,7 @@ try {
     }
     Set-Content -LiteralPath (Join-Path $new 'VERSION') -Value $installed -Encoding Ascii
 
-    Assert-ExportIdle
+    Assert-ExportIdle -TaskName $TaskName
     # The old bundle moves into staging, which is deleted below. Directory.Move is
     # a same-volume rename: it moves everything or nothing, so a failed swap can
     # put the old bundle back.

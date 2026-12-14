@@ -60,9 +60,9 @@ def test_all_native_extractors_accept_optional_password_and_packaging_includes_b
     assert "Resolve-QdfExportRoot" in package
     assert "scripts\\reproduce_qdb_report.py" in package
     assert "src\\qdf_tools\\report_reproduction.py" in package
-    assert "scripts\\windows\\Reproduce-QdfReport.ps1" in package
-    assert "Reproduce-QdfReport" in module
-    assert "Reproduce-QdfReport" in read("QdfExport/QdfExport.psd1")
+    assert "scripts\\windows\\Export-QdfReport.ps1" in package
+    assert "Export-QdfReport" in module
+    assert "Export-QdfReport" in read("QdfExport/QdfExport.psd1")
     assert "Join-Path $PSScriptRoot '..\\..'" not in wrapper
     assert "Join-Path $PSScriptRoot '..\\..'" not in package
     assert "v4.0.30319" not in wrapper

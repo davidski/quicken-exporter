@@ -193,7 +193,7 @@ Run a saved report against the exported DB:
 ```powershell
 Import-Module 'C:\Tools\QdfExport\QdfExport.psd1'
 Get-QdfReport -Database C:\Exports\quicken.sqlite
-Reproduce-QdfReport `
+Export-QdfReport `
   -Database C:\Exports\quicken.sqlite `
   -Output C:\Exports\report.tsv `
   -Report 'Grocery expenses'

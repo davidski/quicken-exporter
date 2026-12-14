@@ -68,7 +68,7 @@ $bundleFiles = @(
     @{ Source = 'scripts\export_qdb_budgets.py'; Target = 'scripts\export_qdb_budgets.py' },
     @{ Source = 'scripts\reproduce_qdb_report.py'; Target = 'scripts\reproduce_qdb_report.py' },
     @{ Source = 'scripts\windows\Export-QdfFinancial.ps1'; Target = 'scripts\windows\Export-QdfFinancial.ps1' },
-    @{ Source = 'scripts\windows\Reproduce-QdfReport.ps1'; Target = 'scripts\windows\Reproduce-QdfReport.ps1' },
+    @{ Source = 'scripts\windows\Export-QdfReport.ps1'; Target = 'scripts\windows\Export-QdfReport.ps1' },
     @{ Source = 'scripts\windows\Install-QdfRelease.ps1'; Target = 'scripts\windows\Install-QdfRelease.ps1' },
     @{ Source = 'scripts\windows\Invoke-QdfScheduledExport.ps1'; Target = 'scripts\windows\Invoke-QdfScheduledExport.ps1' },
     @{ Source = 'scripts\windows\Register-QdfScheduledExport.ps1'; Target = 'scripts\windows\Register-QdfScheduledExport.ps1' },
@@ -89,7 +89,7 @@ $bundleFiles = @(
     @{ Source = 'src\qdf_tools\tax_schedule.py'; Target = 'src\qdf_tools\tax_schedule.py' }
 )
 
-function Compile-Extractor {
+function Build-Extractor {
     param(
         [Parameter(Mandatory = $true)] [string]$Source,
         [Parameter(Mandatory = $true)] [string]$Output,
@@ -122,14 +122,14 @@ try {
     New-Item -ItemType Directory -Force -Path $compiledDirectory | Out-Null
 
     $sourceDirectory = Join-Path $exportRoot 'scripts\windows'
-    Compile-Extractor (Join-Path $sourceDirectory 'Extract-QdbFinancial.cs') `
-        (Join-Path $compiledDirectory 'Extract-QdbFinancial.exe') 'qdb financial extractor'
-    Compile-Extractor (Join-Path $sourceDirectory 'Extract-QdbAccountMap.cs') `
-        (Join-Path $compiledDirectory 'Extract-QdbAccountMap.exe') 'qdb account-index extractor'
-    Compile-Extractor (Join-Path $sourceDirectory 'Extract-QdbReports.cs') `
-        (Join-Path $compiledDirectory 'Extract-QdbReports.exe') 'qdb saved-report extractor'
-    Compile-Extractor (Join-Path $sourceDirectory 'Extract-QdbVariableType.cs') `
-        (Join-Path $compiledDirectory 'Extract-QdbVariableType.exe') 'qdb variable-type extractor'
+    Build-Extractor -Source (Join-Path $sourceDirectory 'Extract-QdbFinancial.cs') `
+        -Output (Join-Path $compiledDirectory 'Extract-QdbFinancial.exe') -Description 'qdb financial extractor'
+    Build-Extractor -Source (Join-Path $sourceDirectory 'Extract-QdbAccountMap.cs') `
+        -Output (Join-Path $compiledDirectory 'Extract-QdbAccountMap.exe') -Description 'qdb account-index extractor'
+    Build-Extractor -Source (Join-Path $sourceDirectory 'Extract-QdbReports.cs') `
+        -Output (Join-Path $compiledDirectory 'Extract-QdbReports.exe') -Description 'qdb saved-report extractor'
+    Build-Extractor -Source (Join-Path $sourceDirectory 'Extract-QdbVariableType.cs') `
+        -Output (Join-Path $compiledDirectory 'Extract-QdbVariableType.exe') -Description 'qdb variable-type extractor'
 
     foreach ($file in $bundleFiles) {
         $source = Join-Path $exportRoot $file.Source
@@ -172,7 +172,7 @@ and run Register-QdfScheduledExport from the imported module.
 
 To reproduce a saved report from an existing SQLite export, list the report
 names with Get-QdfReport -Database C:\path\quicken.sqlite, then run
-Reproduce-QdfReport -Database C:\path\quicken.sqlite -Output C:\path\report.tsv
+Export-QdfReport -Database C:\path\quicken.sqlite -Output C:\path\report.tsv
 -Report '<name>' [-Format tsv|csv|xlsx]. This is a separate read-only post-processing
 operation and does not open or modify the QDF. CSV output starts with a UTF-8
 byte-order mark for Excel. XLSX output has one sheet named after the report,
