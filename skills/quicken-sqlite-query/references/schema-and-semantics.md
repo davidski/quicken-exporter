@@ -97,7 +97,7 @@ timestamp as a substitute.
 `source_as_of` (schema 41+) is the source QDF's modification time: use it to say
 how fresh the data is, and report it as unavailable when absent.
 
-`schema_version` identifies the export (59; before 46, an export with saved
+`schema_version` identifies the export (60; before 46, an export with saved
 reports was one higher than one without). Schema 43+
 tables are `STRICT`; a `malformed database schema` error means the reader's
 SQLite is older than 3.37. From schema 46 the saved-report tables always exist
@@ -269,8 +269,10 @@ Check the columns before using them; older extracts lack them.
 
 - Category metadata (schema 58+): `categories.description`, `group_name` and
   `group_qdb_handle` describe the native category catalog. `tax_line_item_ref`
-  is a numeric tax reference, not the displayed line-item label. These fields
-  can be `NULL` when unavailable.
+  is a numeric tax reference; `tax_line_item_label` (schema 60+) is the displayed
+  line-item label from Quicken's tax schedule. Both can be `NULL` when
+  unavailable; the label is `NULL` unless the export had the schedule. Check
+  `metadata.tax_schedule_sha256` (schema 60+) to see whether one was used.
 - `category_id` (schema 33+) on `transactions`, `transaction_splits`,
   `scheduled_transactions`, and `scheduled_transaction_splits` →
   `categories.id`. It is `NULL` for transfers, `--Split--` parents, and

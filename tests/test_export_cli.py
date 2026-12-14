@@ -31,3 +31,23 @@ def test_qif_format_flag_is_invalid_choice(tmp_path):
 
     assert result.returncode == 2
     assert "invalid choice" in result.stderr
+
+
+def test_missing_tax_schedule_is_an_error(tmp_path):
+    result = _run(
+        "--tax-schedule", str(tmp_path / "TAX.SCD"), str(tmp_path), str(tmp_path / "o.sqlite")
+    )
+
+    assert result.returncode == 2
+    assert "--tax-schedule" in result.stderr
+    assert "No such file" in result.stderr
+
+
+def test_tax_schedule_without_labels_is_an_error(tmp_path):
+    schedule = tmp_path / "TAX.SCD"
+    schedule.write_bytes(b"End\r\n")
+
+    result = _run("--tax-schedule", str(schedule), str(tmp_path), str(tmp_path / "o.sqlite"))
+
+    assert result.returncode == 2
+    assert "no '<ref> <code> <label>' lines" in result.stderr

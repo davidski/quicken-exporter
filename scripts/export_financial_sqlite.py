@@ -75,7 +75,13 @@ def main() -> int:
         help="copy decrypted transaction attachments to <output stem>-attachments beside "
         "the database (the extraction must have been made with -ExportAttachments)",
     )
+    parser.add_argument(
+        "--tax-schedule",
+        type=Path,
+        help="Quicken's TAX.SCD file; fills category tax-line labels (default: labels stay NULL)",
+    )
     args = parser.parse_args()
+    _load_project()
     source = args.source.expanduser().resolve()
     output = args.output.expanduser().resolve()
     if not source.exists():
@@ -83,6 +89,15 @@ def main() -> int:
     qdf_path = args.qdf_path.expanduser().resolve() if args.qdf_path else None
     if qdf_path is not None and not qdf_path.is_file():
         parser.error(f"QDF path does not exist: {qdf_path}")
+    tax_schedule = None
+    if args.tax_schedule is not None:
+        from qdf_tools.tax_schedule import read_tax_schedule
+
+        tax_path = args.tax_schedule.expanduser().resolve()
+        try:
+            tax_schedule = read_tax_schedule(tax_path)
+        except (OSError, ValueError) as error:
+            parser.error(f"--tax-schedule {tax_path}: {error}")
 
     if source.is_file() and source.suffix.lower() == ".qif":
         parser.error(QIF_REMOVED_MESSAGE)
@@ -121,7 +136,6 @@ def main() -> int:
     if missing:
         parser.error("incomplete QDB extraction directory; missing: " + ", ".join(missing))
 
-    _load_project()
     from qdf_tools.qdb_financial import export_qdb_financial_to_sqlite
 
     count = export_qdb_financial_to_sqlite(
@@ -134,6 +148,7 @@ def main() -> int:
         attachments_directory=(
             output.with_name(f"{output.stem}-attachments") if args.export_attachments else None
         ),
+        tax_schedule=tax_schedule,
     )
     print(f"SQLite export: {count:,} transactions written to {output}")
     with sqlite3.connect(output) as connection:

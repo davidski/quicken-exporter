@@ -6,7 +6,7 @@ What the export database contains. The source of truth is `SCHEMA` in
 The home inventory export is a separate database; see
 [qhi-sqlite-schema.md](qhi-sqlite-schema.md).
 
-Current `schema_version`: **59**. Every export has the same tables; the saved-report tables are empty when
+Current `schema_version`: **60**. Every export has the same tables; the saved-report tables are empty when
 the source has no saved reports.
 Version 51 added decoded paycheck definitions and line items, plus paycheck
 resolution in `budget_analytics`.
@@ -24,6 +24,7 @@ Version 56 added `transaction_notes` and `transaction_attachments`.
 Version 57 adds `accounts.record_qid` and resolves loan budget targets through it.
 Version 58 adds native category descriptions, group handles and names, and tax-line reference codes to `categories`.
 Version 59 adds `lot_assignments` and `securities.uses_average_cost`.
+Version 60 adds `categories.tax_line_item_label` and `metadata.tax_schedule_sha256`.
 Version 37 added `transaction_splits.transfer_transaction_id`.
 Version 38 added `budget_analytics.category_status`.
 Version 41 fixed the decimal scale of money, shares and prices; added the
@@ -190,6 +191,8 @@ Common keys: `schema_version`, `source_name`, `export_date`, `source_as_of`,
 
 - `export_date`: the day the database was written. Exports before schema 50
   also hold it as `extract_date`.
+- `tax_schedule_sha256` (schema 60+): SHA-256 of the `TAX.SCD` file that filled
+  `categories.tax_line_item_label`. Absent when the export had no tax schedule.
 - `source_as_of`: the source QDF file's modification time (ISO 8601 with UTC
   offset), so an old source stays visible even in a new export. Absent when the
   export ran from an extraction directory without `--qdf-path`.
@@ -232,9 +235,12 @@ Name lists. `id`, unique `name`, `qdb_handle` (unique in `categories`). Category
 `NULL` at the top level) and `depth` (0 at the top level). A parent that
 appears only inside a child's name is added as its own row, with no
 `qdb_handle`. Native QDB exports also provide `description`, `group_qdb_handle`,
-`group_name` and `tax_line_item_ref`. The tax field is a numeric reference code;
-the exporter does not currently resolve it to the displayed tax-line label.
-They are `NULL` for source formats without this metadata. Descriptions and
+`group_name` and `tax_line_item_ref`. The tax field is a numeric reference code.
+`tax_line_item_label` is its displayed label, taken from Quicken's `TAX.SCD` file
+when the export runs with `--tax-schedule` (the Windows wrapper passes it when the
+file is in the Quicken directory). It is `NULL` when no schedule was given or the
+reference is not in that file. The column is `NULL` for source formats without
+this metadata. Descriptions and
 group names are also `NULL` when their text cannot be resolved; the group handle
 is retained when available. See the [QDF category record reference](https://github.com/davidski/quicken-qdf-format/blob/main/docs/categories.md)
 for the underlying record fields.

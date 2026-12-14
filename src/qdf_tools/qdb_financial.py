@@ -13,6 +13,7 @@ from pathlib import Path
 
 from .qif import QifSplit, QifTransaction
 from .sqlite_export import _finite, _money, _quantity
+from .tax_schedule import TaxSchedule, write_tax_line_labels
 
 TYPE_13C = 0x13C
 TAG_CATALOG_TYPE = 0x7F
@@ -2337,13 +2338,15 @@ def export_qdb_financial_to_sqlite(
     qdf_path: str | Path | None = None,
     source_as_of: str | None = None,
     attachments_directory: str | Path | None = None,
+    tax_schedule: TaxSchedule | None = None,
 ) -> int:
     """Materialize a complete extracted QDB directory as a financial SQLite export.
 
     ``source_as_of`` is the source QDF's modification time; it defaults to the
     current mtime of ``qdf_path`` and is omitted when neither is given.
     ``attachments_directory`` receives the decrypted attachment files; without
-    it only their metadata is exported.
+    it only their metadata is exported.  ``tax_schedule`` fills the category
+    tax-line labels; without it they stay NULL.
     """
     from .sqlite_export import finish_export, link_transfers, write_transactions
 
@@ -2482,13 +2485,17 @@ def export_qdb_financial_to_sqlite(
         investment_count, linked_count = connection.execute(
             "SELECT COUNT(*), COUNT(transaction_id) FROM investment_transactions"
         ).fetchone()
+        metadata_rows = [
+            ("investment_transaction_count", str(investment_count)),
+            ("investment_transaction_linked_count", str(linked_count)),
+        ]
+        if tax_schedule is not None:
+            write_tax_line_labels(connection, tax_schedule)
+            metadata_rows.append(("tax_schedule_sha256", tax_schedule.sha256))
         connection.executemany(
             "INSERT INTO metadata(key, value) VALUES (?, ?) "
             "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-            [
-                ("investment_transaction_count", str(investment_count)),
-                ("investment_transaction_linked_count", str(linked_count)),
-            ],
+            metadata_rows,
         )
         finish_export(connection)
     return count
