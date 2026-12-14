@@ -6,7 +6,7 @@ What the export database contains. The source of truth is `SCHEMA` in
 The home inventory export is a separate database; see
 [qhi-sqlite-schema.md](qhi-sqlite-schema.md).
 
-Current `schema_version`: **63**. Every export has the same tables; the saved-report tables are empty when
+Current `schema_version`: **64**. Every export has the same tables; the saved-report tables are empty when
 the source has no saved reports.
 Version 51 added decoded paycheck definitions and line items, plus paycheck
 resolution in `budget_analytics`.
@@ -29,6 +29,12 @@ Version 61 adds `categories.is_hidden`, the Category List hidden status from the
 Version 62 adds `tags.is_hidden` and `tags.description` from the native tag record.
 Version 63 removes the always-NULL `fi_transactions.cleared` column; cleared
 status belongs to the linked register transaction.
+Version 64 (unreleased; `origin/main` is 63) adds the per-security fields from the native
+0x0f2 record to `securities`: investment-type index, decoded type code and label, asset class,
+`cusip_id_fallback`, `cusip_cache_count`, and the Watch, Hide and Download Quotes flags. It
+also adds the per-BID CUSIP cache table `security_cusip_ids`. These are NULL for an extract
+without the 0x0f2 record (and `cusip_cache_count` without a 0x0f3 record for that security).
+The type code and label need `qdb-security-types.tsv`, and the cache needs `qdb-type-0f3.bin`.
 Version 37 added `transaction_splits.transfer_transaction_id`.
 Version 38 added `budget_analytics.category_status`.
 Version 41 fixed the decimal scale of money, shares and prices; added the
@@ -397,7 +403,10 @@ where possible.
 
 ### `securities`
 
-`id`, `qdb_security_ref` (unique), `name`, `symbol`, `uses_average_cost`.
+`id`, `qdb_security_ref` (unique), `name`, `symbol`, `uses_average_cost`,
+`security_type_index`, `security_type_code`, `security_type`, `asset_class_code`, `asset_class`,
+`cusip_id_fallback`, `cusip_cache_count`, `is_watched`, `is_hidden`, `download_quotes`.
+Related table: `security_cusip_ids`, below.
 
 `name` is the full security name. The qaccess name API stops at 32 bytes, so
 when the extracted name is a prefix of the name in `qdb-type-0f2.bin`, the
@@ -407,6 +416,92 @@ longer one is used.
 cost. Probable: it is the bit Quicken's own average-cost check reads, set
 only on funds in the file checked, but it has not been compared with
 Quicken's UI.
+
+Schema 64+ fields. All are NULL when the extract has no `qdb-type-0f2.bin` record
+for the security (older extracts).
+
+- `is_watched`, `is_hidden`, `download_quotes` (0/1): the Watch, Hide and Download
+  Quotes flags. The qaccess serializer key names and the Quicken screenshots
+  confirm them; Hide matched all 25 visible rows.
+
+- `security_type_index`: the raw byte at 0xB3, 1-based. It is not a label. Use
+  `security_type` for the name.
+
+- `security_type_code`: the code `_SEC_GetTypeID@8` in `qaccess.dll` returns for that
+  index. The extractor calls it with `index - 1` after `FHGetHeader`, which loads the QDB
+  header resource. The code is the high byte of the 6-byte investment-table entry at
+  header offset 0x46 + 6 × (index − 1) + 5. `FHGetHeader` does not report success, so a
+  header that did not load would read as 0 (unset), not as a label. Indices above 32 are
+  NULL: the table is inferred to hold 32 entries (0x46–0x105), and past that qaccess reads
+  the next table. Raw 0 and code 0 are NULL. Codes outside the table are kept as numbers
+  with a NULL label. Codes 1–13 are covered by the table below.
+
+- `security_type`: the label for the code, from `qwmain.dll`'s en-US string table
+  (resource IDs 0x2f1e–0x2f36, selected by the switch at RVA 0x254841 that the only caller,
+  RVA 0x26043b, uses with record byte 0xB3):
+
+  | code | label | code | label |
+  |---|---|---|---|
+  | 1 | Other | 8 | ESPP |
+  | 2 | Bond | 9 | US Savings Bond |
+  | 3 | CD | 10 | Option |
+  | 4 | Emp. Stock Opt. | 11 | Crypto |
+  | 5 | Market Index | 12 | Inv Partnership |
+  | 6 | Mutual Fund | 13 | RSU |
+  | 7 | Stock | | |
+
+  These are the strings Quicken uses for the security type in those dialogs, abbreviations
+  included. Not checked against a screenshot. A second label function in `qwmain.dll`
+  (`MapInvSecTypeEnumToString`) was not reconciled with this table.
+
+- `asset_class_code` is the u16 at 0xC0 and is authoritative. `asset_class` is its
+  label from Quicken's US table (0 Unclassified through 0xFFFF Asset Mixture,
+  with 14-21 as Custom1-Custom8). Codes outside that table, and any non-US
+  country profile, may have different labels, so `asset_class` can be NULL or
+  wrong for those. The profile country is not exported.
+
+- `cusip_id_fallback`: the text the string-pool reference at 0xD4 resolves to through
+  `qdb-string-map.tsv`. This is the fallback value, not the CUSIP that the Security List
+  shows. Quicken uses it only when no `security_cusip_ids` row for the BID has a nonzero
+  ref. It matched 16 of 17 nonblank and 8 of 8 blank screenshot cells, from the older
+  export. One nonblank, untruncated value is unexplained, so treat it as unverified.
+
+- `cusip_cache_count`: the raw u16 entry count at +4 of the security's 0x0f3 record. NULL
+  when the extract has no 0x0f3 record for the security (no per-BID overrides recorded,
+  or an older extract). It is not the number of rows. Compare it with the rows in
+  `security_cusip_ids` as described below.
+
+### `security_cusip_ids`
+
+Per-BID CUSIP cache from the 0x0f3 record (parent 0x0f2, 278 bytes). `security_id` →
+`securities.id`, `bid` (the raw BID key), `entry_index` (slot 0–9), `cusip_string_ref`
+(raw u32 string-pool reference), `cusip_id` (its text, NULL when the ref is 0, 0xFFFFFFFF,
+or absent from `qdb-string-map.tsv`). Primary key `(security_id, bid)`, WITHOUT ROWID.
+
+How it is read: qaccess's `_GetSecurityCusipForBID@8` finds the first entry whose BID
+matches. A nonzero ref is the cached CUSIP. A zero ref falls through to the 0xf2
+fallback. Entry `i` has its ref at `0x26 + 24·i` and its BID at `0x2a + 24·i`, and
+the record's count is at `+4`. The layout was checked against the existing extract:
+764 entries from 91 securities, and 740 of those refs equal the security's own 0xD4
+ref. The other 24 differ, which is what a per-BID override looks like. The BID's meaning
+is not known. Do not assume it matches an account or the Security List's selection.
+
+Limits:
+
+- Duplicate BIDs: only the first slot for a BID is stored. That matches the native
+  first-match lookup, so the stored row is the one Quicken would return. Later
+  duplicates are dropped. A duplicate can make `cusip_cache_count` larger than the row
+  count for a security, even with no over-capacity count.
+- Over capacity: the record is 278 bytes and holds ten entry slots (0–9). A count above 10
+  means the raw count exceeds the ten slots visible in the fixed record. The entries
+  past slot 9 are not in the file, and their format is unresolved. In this extract 42
+  securities have a count above 10 (up to 18). This is inferred from the record size; it
+  has not been checked against Quicken.
+- To tell the two causes apart, compare `cusip_cache_count` with `security_cusip_ids`
+  rows: a count above 10 means over-capacity; a count of 10 or less with fewer rows means
+  duplicate BIDs.
+- Securities with no 0x0f3 record have no rows here. A zero or unmapped ref keeps its
+  row, with `cusip_id` NULL.
 
 ### `security_prices`
 

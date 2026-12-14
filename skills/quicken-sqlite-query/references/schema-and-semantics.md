@@ -97,7 +97,7 @@ timestamp as a substitute.
 `source_as_of` (schema 41+) is the source QDF's modification time: use it to say
 how fresh the data is, and report it as unavailable when absent.
 
-`schema_version` identifies the export (63; before 46, an export with saved
+`schema_version` identifies the export (64; before 46, an export with saved
 reports was one higher than one without). Schema 43+
 tables are `STRICT`; a `malformed database schema` error means the reader's
 SQLite is older than 3.37. From schema 46 the saved-report tables always exist
@@ -255,6 +255,21 @@ its share count). Sells with no rows were matched FIFO, or at average cost
 when `securities.uses_average_cost` = 1 (probable meaning), at report time.
 Open lots, remaining shares and cost basis are not in the export; if asked,
 say so, and label anything derived from these rows as your own computation.
+
+Schema 64+ `securities` also has `is_watched`, `is_hidden`, `download_quotes`,
+`asset_class_code`/`asset_class` (US labels; the code is authoritative), and
+`security_type` (label from the code qaccess returns; NULL when unresolved, zero, or
+unknown; `security_type_code` is the code and `security_type_index` the raw byte). These
+are NULL for extracts without the 0x0f2 record.
+
+The CUSIP is in two places. `cusip_id_fallback` is the 0x0f2 value, used only when no
+cache row matches. `security_cusip_ids` (schema 64+) holds the per-BID cache, keyed by
+`(security_id, bid)`, and the BID's meaning is not known. Do not treat either as the
+CUSIP the Security List shows. Only the first row for each BID is kept (the native
+first-match lookup). `cusip_cache_count` is the raw entry count, not a row count. A value
+above 10 means the count is over the ten slots visible in the fixed record; the entries
+past that are not in the export. When the count is 10 or less but there are fewer rows,
+the cache repeated a BID. See `docs/sqlite-schema.md`.
 
 ```sql
 SELECT c.transaction_date, a.transaction_date AS acquired,
