@@ -112,7 +112,7 @@ CREATE TABLE budgets (
     month INTEGER NOT NULL CHECK (month BETWEEN 1 AND 12),
     item_count INTEGER NOT NULL,
     item_index INTEGER NOT NULL,
-    category_qdb_handle INTEGER NOT NULL,
+    target_qdb_handle INTEGER NOT NULL,
     flags INTEGER NOT NULL,
     target_kind INTEGER NOT NULL,
     group_id INTEGER NOT NULL,
@@ -416,7 +416,7 @@ CREATE INDEX ix_transaction_splits_category_id ON transaction_splits(category_id
 CREATE INDEX ix_scheduled_transactions_category_id ON scheduled_transactions(category_id);
 CREATE INDEX ix_scheduled_transaction_splits_category_id
     ON scheduled_transaction_splits(category_id);
-CREATE INDEX ix_budgets_category ON budgets(category_qdb_handle);
+CREATE INDEX ix_budgets_category ON budgets(target_qdb_handle);
 CREATE INDEX ix_security_prices_date ON security_prices(price_date);
 CREATE INDEX ix_investment_transactions_account_date
     ON investment_transactions(account_id, transaction_date);
@@ -491,7 +491,7 @@ SELECT
     budgets.year,
     budgets.month,
     budgets.item_index,
-    budgets.category_qdb_handle,
+    budgets.target_qdb_handle,
     budgets.target_kind,
     budgets.group_id,
     budgets.group_name,
@@ -501,6 +501,9 @@ SELECT
     CASE WHEN sentinels.qdb_handle IS NULL THEN 0 ELSE 1 END
         AS is_parent_remainder,
     paychecks.name AS paycheck_name,
+    -- Transfer, savings-goal and loan targets; an orphan has a name but no id.
+    COALESCE(accounts.id, loans.id) AS account_id,
+    COALESCE(accounts.name, loans.name, account_orphans.name) AS account_name,
     budgets.budget_amount,
     budgets.secondary_amount,
     budgets.budget_amount_numeric,
@@ -511,7 +514,7 @@ SELECT
         AS rollover_enabled,
     CASE WHEN budgets.secondary_amount_cents <> 0 THEN 1 ELSE 0 END
         AS has_manual_rollover_amount,
-    -- Every budget row is kept; this says how its category_qdb_handle resolved.
+    -- Every budget row is kept; this says how its target_qdb_handle resolved.
     -- Handles collide across tables, so each row looks only in the table its
     -- target_kind names (joins below); group rows (flag 0x0001) resolve nowhere.
     CASE
@@ -525,23 +528,23 @@ SELECT
     END AS category_status
 FROM budgets
 LEFT JOIN categories
-    ON categories.qdb_handle = budgets.category_qdb_handle
+    ON categories.qdb_handle = budgets.target_qdb_handle
     AND budgets.target_kind = 0 AND (budgets.flags & 0x0001) = 0
 LEFT JOIN category_group_sentinels AS sentinels
-    ON sentinels.qdb_handle = budgets.category_qdb_handle
+    ON sentinels.qdb_handle = budgets.target_qdb_handle
     AND budgets.target_kind = 0 AND (budgets.flags & 0x0001) = 0
 -- Loan targets store the account record ID, which can equal another account handle.
 LEFT JOIN accounts
-    ON accounts.qdb_handle = budgets.category_qdb_handle
+    ON accounts.qdb_handle = budgets.target_qdb_handle
     AND budgets.target_kind IN (0x01, 0x02, 0x12) AND (budgets.flags & 0x0001) = 0
 LEFT JOIN accounts AS loans
-    ON loans.record_qid = budgets.category_qdb_handle
+    ON loans.record_qid = budgets.target_qdb_handle
     AND budgets.target_kind = 0x11 AND (budgets.flags & 0x0001) = 0
 LEFT JOIN account_orphans
-    ON account_orphans.qdb_handle = budgets.category_qdb_handle
+    ON account_orphans.qdb_handle = budgets.target_qdb_handle
     AND budgets.target_kind IN (0x01, 0x02, 0x12) AND (budgets.flags & 0x0001) = 0
 LEFT JOIN paychecks
-    ON paychecks.qdb_handle = budgets.category_qdb_handle
+    ON paychecks.qdb_handle = budgets.target_qdb_handle
     AND budgets.target_kind = 0x10 AND (budgets.flags & 0x0001) = 0
 LEFT JOIN categories AS parents
     ON parents.name = sentinels.parent_name;
@@ -740,7 +743,7 @@ def write_transactions(
         connection.executemany(
             "INSERT INTO metadata(key, value) VALUES (?, ?)",
             [
-                ("schema_version", "70"),
+                ("schema_version", "71"),
                 ("export_date", dt.date.today().isoformat()),
             ]
             + ([("source_name", source_name)] if source_name else [])

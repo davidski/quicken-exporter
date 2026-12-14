@@ -97,7 +97,7 @@ timestamp as a substitute.
 `source_as_of` (schema 41+) is the source QDF's modification time: use it to say
 how fresh the data is, and report it as unavailable when absent.
 
-`schema_version` identifies the export (70; before 46, an export with saved
+`schema_version` identifies the export (71; before 46, an export with saved
 reports was one higher than one without). Schema 43+
 tables are `STRICT`; a `malformed database schema` error means the reader's
 SQLite is older than 3.37. From schema 46 the saved-report tables always exist
@@ -494,11 +494,11 @@ rows: summing every row counts the parent and each child twice. For a total or a
 exclude the rollup rows and sum the rest:
 
 ```sql
-SELECT target_kind, category_qdb_handle, SUM(budget_amount_cents) / 100.0 AS planned
+SELECT target_kind, target_qdb_handle, SUM(budget_amount_cents) / 100.0 AS planned
 FROM budgets
 WHERE budget_qid = :budget_qid AND year = :year
   AND (flags & 0x0020) = 0
-GROUP BY target_kind, category_qdb_handle;
+GROUP BY target_kind, target_qdb_handle;
 ```
 
 This sums a calendar year. For the budget year Quicken shows (for example
@@ -537,11 +537,14 @@ ORDER BY p.name, p.qdb_handle, i.line_number;
 ```
 
 Alternatively, read only the rollup rows for top-level parents;
-each equals its own rows plus its in-budget descendants' rows. `category_qdb_handle` (`category_qid` before schema 50) can also be
-an account, paycheck, or budget-group handle; `budgets.target_kind` (schema 53+)
-says which. For loan targets (kind 17, non-group rows), join
-`category_qdb_handle` to `accounts.record_qid` (schema 59+). Never fall back
-to `accounts.qdb_handle` for a loan, even in older exports.
+each equals its own rows plus its in-budget descendants' rows. `target_qdb_handle` (`category_qdb_handle` in schema 50–70, `category_qid`
+before 50) can be a category, account, paycheck or budget-group handle;
+`budgets.target_kind` (schema 53+) says which. From schema 71,
+`budget_analytics.account_id` and `account_name` resolve transfer, loan and
+savings-goal targets (an orphaned account has a name but no id); use them
+instead of joining by hand. On older extracts, join loan targets (kind 17,
+non-group rows) to `accounts.record_qid` (schema 59+), never
+`accounts.qdb_handle`.
 Use `budget_analytics.category_status` to classify each line
 instead of guessing: `category`, `group` (a `:ZZZZZ` sentinel, `category_name`
 is its parent), `account` (a transfer, loan, or savings-goal account),

@@ -6,7 +6,7 @@ What the export database contains. The source of truth is `SCHEMA` in
 The home inventory export is a separate database; see
 [qhi-sqlite-schema.md](qhi-sqlite-schema.md).
 
-Current `schema_version`: **70**. Every export has the same tables; the
+Current `schema_version`: **71**. Every export has the same tables; the
 saved-report tables are empty when the source has no saved reports. Schema
 changes in each release are listed in the [changelog](../CHANGELOG.md).
 
@@ -32,7 +32,7 @@ cannot open a database with `STRICT` tables and report a malformed schema.
   `INTEGER` twin for exact sums. The column tables below leave the twins out.
 - **`qdb_*` columns** are Quicken's own identifiers. Use them to trace a row
   back to Quicken or to join on a shared Quicken key, for example
-  `budgets.category_qdb_handle` → `categories.qdb_handle`.
+  `budgets.target_qdb_handle` → `categories.qdb_handle`.
 - **Balance periods** have one row per date on which a balance changes. A row
   covers `balance_date` up to, not including, `next_balance_date`, which is
   `NULL` on the latest row. The balance on day `D` is the row where
@@ -78,7 +78,7 @@ erDiagram
     securities ||--o{ security_prices : security_id
     securities |o--o{ investment_transactions : security_id
     securities ||--o{ investment_position_balance_periods : security_id
-    categories ||--o{ budgets : "qdb_handle = category_qdb_handle"
+    categories ||--o{ budgets : "qdb_handle = target_qdb_handle"
     reports ||--o{ report_components : report_id
     report_components ||--o{ report_filter_groups : component_id
     report_filter_groups ||--o{ report_filter_values : filter_group_id
@@ -491,7 +491,7 @@ Monthly budget amounts. Primary key `(budget_qid, year, month, item_index)`.
 | `year`, `month` | Calendar month of the amount. |
 | `item_count`, `item_index` | Line position within the budget. |
 | `target_kind` | What the line budgets; see below. |
-| `category_qdb_handle` | Handle of the target, in the table that `target_kind` names. |
+| `target_qdb_handle` | Handle of the target, in the table that `target_kind` names. |
 | `group_id` | Budget group: the row's own ID on a group row, otherwise its group. 0 for no group. |
 | `group_name` | Group name: `category_groups.name`, or `Paychecks`, `Loan Payments` or `Savings Goals`. |
 | `flags` | Quicken's line flags; see below. |
@@ -549,7 +549,8 @@ Quicken's saved reports, mainly for reproducing them.
 
 `budget_analytics` resolves each line only in the table its `target_kind`
 names. It adds `category_id` and `category_name` (the parent's, for a
-`:ZZZZZ` line), `paycheck_name`, `is_parent_remainder` (1 for a `:ZZZZZ`
+`:ZZZZZ` line), `account_id` and `account_name` (for transfer, loan and
+savings-goal lines; an orphaned account has a name but no id), `paycheck_name`, `is_parent_remainder` (1 for a `:ZZZZZ`
 line), `rollover_enabled` and `has_manual_rollover_amount`. Every budget line
 is kept. `category_status` says what the line resolved to:
 
