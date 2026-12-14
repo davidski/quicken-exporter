@@ -6,7 +6,7 @@ What the export database contains. The source of truth is `SCHEMA` in
 The home inventory export is a separate database; see
 [qhi-sqlite-schema.md](qhi-sqlite-schema.md).
 
-Current `schema_version`: **71**. Every export has the same tables; the
+Current `schema_version`: **72**. Every export has the same tables; the
 saved-report tables are empty when the source has no saved reports. Schema
 changes in each release are listed in the [changelog](../CHANGELOG.md).
 
@@ -160,13 +160,6 @@ Text columns are `NULL` when Quicken's text for them can't be resolved.
 
 Quicken's category groups: `id`, `name` and `sort_index` (display order, from
 0). Deleted groups leave gaps in `id`.
-
-### `category_group_sentinels`
-
-Quicken's hidden `Parent:ZZZZZ` entries, which hold a budget group's
-remainder: `qdb_handle`, `name` (such as `Food:ZZZZZ`) and `parent_name` (such
-as `Food`). They are never in `categories`. `budget_analytics` assigns their
-budget lines to the parent.
 
 ### `tags`
 
@@ -500,7 +493,7 @@ Monthly budget amounts. Primary key `(budget_qid, year, month, item_index)`.
 
 | `target_kind` | Target | Join |
 |---|---|---|
-| 0 | Category | `categories.qdb_handle`, or `category_group_sentinels.qdb_handle` |
+| 0 | Category | `categories.qdb_handle`, or `budget_category_remainders.qdb_handle` |
 | 1, 2 | Transfer in, transfer out | `accounts.qdb_handle` |
 | 16 | Paycheck | `paychecks.qdb_handle` |
 | 17 | Loan payment | `accounts.record_qid` |
@@ -524,6 +517,14 @@ Monthly budget amounts. Primary key `(budget_qid, year, month, item_index)`.
   [drop historical budget items](https://github.com/davidski/quicken-qdf-format/blob/main/docs/budgets.md#historical-budget-maintenance)
   without a budget edit. An item with no target stays, as `unresolved` in
   `budget_analytics`.
+
+### `budget_category_remainders`
+
+Quicken's hidden `Parent:ZZZZZ` categories. Budgets use one to hold the rest
+of a parent category, the part not under any of its subcategories. Columns:
+`qdb_handle`, `name` (such as `Food:ZZZZZ`) and `parent_name` (such as
+`Food`). They are never in `categories`, and `budget_analytics` assigns their
+lines to the parent.
 
 ### Saved reports
 

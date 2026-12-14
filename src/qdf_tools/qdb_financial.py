@@ -955,7 +955,7 @@ def write_qdb_category_catalog_to_sqlite(source: str | Path, destination: str | 
     The category catalog is stored in QDF type 0x80 beside account names.
     ``:ZZZZZ`` entries are Quicken's internal category-group sentinels and are
     excluded from the category table.  Their handles are kept in
-    ``category_group_sentinels`` so budget lines that target them can be
+    ``budget_category_remainders`` so budget lines that target them can be
     attributed to the parent category.
     """
     directory = Path(source)
@@ -1005,9 +1005,9 @@ def write_qdb_category_catalog_to_sqlite(source: str | Path, destination: str | 
             "INSERT INTO category_groups(id, sort_index, name) VALUES (?, ?, ?)",
             ((group_id, *group) for group_id, group in groups.items()),
         )
-        connection.execute("DELETE FROM category_group_sentinels")
+        connection.execute("DELETE FROM budget_category_remainders")
         connection.executemany(
-            "INSERT INTO category_group_sentinels(qdb_handle, name, parent_name) VALUES (?, ?, ?)",
+            "INSERT INTO budget_category_remainders(qdb_handle, name, parent_name) VALUES (?, ?, ?)",
             sentinel_rows,
         )
         connection.executemany(

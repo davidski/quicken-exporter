@@ -302,7 +302,7 @@ def test_group_sentinel_budget_lines_resolve_to_parent_category(tmp_path):
             ("Home:Garden",),
         ]
         assert connection.execute(
-            "SELECT qdb_handle, name, parent_name FROM category_group_sentinels ORDER BY qdb_handle"
+            "SELECT qdb_handle, name, parent_name FROM budget_category_remainders ORDER BY qdb_handle"
         ).fetchall() == [(33, "Food:ZZZZZ", "Food"), (35, "Home:Garden:ZZZZZ", "Home:Garden")]
         assert connection.execute(
             "SELECT item_index, target_qdb_handle, category_name, category_id, "

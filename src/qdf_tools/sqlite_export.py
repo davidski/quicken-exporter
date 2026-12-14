@@ -58,7 +58,7 @@ CREATE TABLE category_groups (
     sort_index INTEGER NOT NULL,
     name TEXT NOT NULL
 ) STRICT;
-CREATE TABLE category_group_sentinels (
+CREATE TABLE budget_category_remainders (
     qdb_handle INTEGER PRIMARY KEY,
     name TEXT NOT NULL,
     parent_name TEXT NOT NULL
@@ -530,7 +530,7 @@ FROM budgets
 LEFT JOIN categories
     ON categories.qdb_handle = budgets.target_qdb_handle
     AND budgets.target_kind = 0 AND (budgets.flags & 0x0001) = 0
-LEFT JOIN category_group_sentinels AS sentinels
+LEFT JOIN budget_category_remainders AS sentinels
     ON sentinels.qdb_handle = budgets.target_qdb_handle
     AND budgets.target_kind = 0 AND (budgets.flags & 0x0001) = 0
 -- Loan targets store the account record ID, which can equal another account handle.
@@ -743,7 +743,7 @@ def write_transactions(
         connection.executemany(
             "INSERT INTO metadata(key, value) VALUES (?, ?)",
             [
-                ("schema_version", "71"),
+                ("schema_version", "72"),
                 ("export_date", dt.date.today().isoformat()),
             ]
             + ([("source_name", source_name)] if source_name else [])
