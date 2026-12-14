@@ -993,6 +993,26 @@ def write_qdb_tag_catalog_to_sqlite(source: str | Path, destination: str | Path)
     return len(tags)
 
 
+CATEGORY_GROUP_RECORD = "qdb-type-146.bin"
+
+
+def parse_qdb_category_groups(path: Path) -> dict[int, tuple[int, str]]:
+    """Read category groups (type 0x146, 84 bytes): ID -> (sort index, name).
+
+    These are the groups ``0x80 +0x32A`` and kind-0 budget group rows name;
+    the tag catalog (0x7f) only shares their numbering.
+    """
+    if not path.is_file():
+        return {}
+    groups = {}
+    for record in _read_fixed_records(path, 84):
+        group_id, sort_index = struct.unpack_from("<II", record)
+        name = _cstring(record, 8, 8 + 41)
+        if group_id and name:
+            groups[group_id] = (sort_index, name)
+    return groups
+
+
 def write_qdb_category_catalog_to_sqlite(source: str | Path, destination: str | Path) -> int:
     """Add native categories that have no transaction in the export window.
 
@@ -1023,7 +1043,7 @@ def write_qdb_category_catalog_to_sqlite(source: str | Path, destination: str | 
     )
     category_handles = {handle for handle, _ in category_rows}
     strings = parse_qdb_string_map(directory / STRING_MAP_NAME)
-    group_names = _qdb_tag_names(directory)
+    groups = parse_qdb_category_groups(directory / CATEGORY_GROUP_RECORD)
     category_metadata = []
     for record in _read_fixed_records(names_path, 850):
         handle = struct.unpack_from("<I", record, 0)[0]
@@ -1037,13 +1057,18 @@ def write_qdb_category_catalog_to_sqlite(source: str | Path, destination: str | 
             (
                 strings.get(description_id) if description_id not in (0, 0xFFFFFFFF) else None,
                 group_handle if group_handle not in (0, 0xFFFF) else None,
-                group_names.get(group_handle) if group_handle not in (0, 0xFFFF) else None,
+                groups[group_handle][1] if group_handle in groups else None,
                 tax_ref if tax_value != 0xFFFF and tax_ref else None,
                 int(bool(record[0x2AB] & 0x80)),
                 handle,
             )
         )
     with sqlite3.connect(destination) as connection:
+        connection.execute("DELETE FROM category_groups")
+        connection.executemany(
+            "INSERT INTO category_groups(id, sort_index, name) VALUES (?, ?, ?)",
+            ((group_id, *group) for group_id, group in groups.items()),
+        )
         connection.execute("DELETE FROM category_group_sentinels")
         connection.executemany(
             "INSERT INTO category_group_sentinels(qdb_handle, name, parent_name) VALUES (?, ?, ?)",
@@ -1056,7 +1081,7 @@ def write_qdb_category_catalog_to_sqlite(source: str | Path, destination: str | 
             ((name, qdb_handle) for qdb_handle, name in category_rows),
         )
         connection.executemany(
-            "UPDATE categories SET description = ?, group_qdb_handle = ?, "
+            "UPDATE categories SET description = ?, group_id = ?, "
             "group_name = ?, tax_line_item_ref = ?, is_hidden = ? WHERE qdb_handle = ?",
             category_metadata,
         )
@@ -2625,6 +2650,9 @@ def export_qdb_financial_to_sqlite(
                WHERE transfer_account IS NULL AND transfer_transaction_id IS NOT NULL"""
         )
     write_qdb_investment_balance_periods_to_sqlite(directory, destination)
+    from .qdb_loans import write_qdb_loans_to_sqlite
+
+    write_qdb_loans_to_sqlite(directory, destination)
     write_qdb_scheduled_transactions_to_sqlite(directory, destination)
     report_source = directory / "qdb-reports.bin"
     if report_source.is_file():
@@ -2748,6 +2776,12 @@ def write_qdb_scheduled_transactions_to_sqlite(source: str | Path, destination: 
                 "SELECT name, qdb_handle FROM accounts WHERE qdb_handle IS NOT NULL"
             )
         }
+        loan_ids = dict(
+            connection.execute(
+                "SELECT accounts.qdb_handle, loans.id FROM loans "
+                "JOIN accounts ON accounts.id = loans.account_id"
+            )
+        )
         category_names = {}
         category_ids = {}
         for i, n, h in connection.execute(
@@ -2778,14 +2812,21 @@ def write_qdb_scheduled_transactions_to_sqlite(source: str | Path, destination: 
             amount_type = SCHEDULED_AMOUNT_TYPES.get(int(row["amount_type"]))
             if amount_type is None:
                 raise ValueError(f"unknown amount type {row['amount_type']} for schedule {qid}")
+            # SchedTransaction::IsLoanPayment: the loan-payment flag, and the schedule
+            # pays a loan account (qaccess reports it as the transfer account).
+            loan_id = (
+                loan_ids.get(int(row["transfer_account"])) or loan_ids.get(int(row["category"]))
+                if row.get("is_loan_payment") == "1"
+                else None
+            )
             entry_mode = SCHEDULED_ENTRY_MODES.get(int(row["remind_type"]))
             if entry_mode is None:
                 raise ValueError(f"unknown remind type {row['remind_type']} for schedule {qid}")
             cursor = connection.execute(
                 "INSERT INTO scheduled_transactions(qdb_qid, account_id, next_date, end_date, "
                 "remaining_payments, amount, stored_amount, amount_type, payee, memo, category, "
-                "category_id, transfer_account, frequency, method, entry_mode, lead_days) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
+                "category_id, transfer_account, frequency, method, entry_mode, lead_days, loan_id) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
                 "ON CONFLICT(qdb_qid) DO NOTHING",
                 (
                     qid,
@@ -2805,6 +2846,7 @@ def write_qdb_scheduled_transactions_to_sqlite(source: str | Path, destination: 
                     row["method"] or None,
                     entry_mode,
                     int(row["lead_days"]),
+                    loan_id,
                 ),
             )
             if cursor.rowcount:

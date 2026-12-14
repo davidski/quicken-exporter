@@ -66,6 +66,7 @@ internal static class ExtractQdbFinancial
     [UnmanagedFunctionPointer(CallingConvention.StdCall)] private delegate bool InfoFlag(IntPtr info);
     [UnmanagedFunctionPointer(CallingConvention.StdCall)] private delegate int GetDBDataD(IntPtr db, IntPtr input, uint length, out IntPtr output, out uint outputLength, int tryFallbackKeys);
     [UnmanagedFunctionPointer(CallingConvention.StdCall)] private delegate void QwFree(ref IntPtr pointer);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate void RegisterItem();
     // qaccess FHGetHeader(a1, db): a1 is unused; db is passed to QDBGetResource(db, 1, header).
     [UnmanagedFunctionPointer(CallingConvention.StdCall)] private delegate IntPtr LoadHeader(IntPtr unused, IntPtr db);
     // qaccess _SEC_GetTypeID@8(db, index): index is the 0-based raw 0xB3 byte minus 1.
@@ -104,6 +105,9 @@ internal static class ExtractQdbFinancial
         if (module == IntPtr.Zero) throw new InvalidOperationException("LoadLibrary QDB.dll failed");
         var access = LoadLibrary("qaccess.dll");
         if (access == IntPtr.Zero) throw new InvalidOperationException("LoadLibrary qaccess.dll failed");
+        // Category groups (0x146) have no item spec until qaccess registers
+        // it; without this QDBNumItems(db, 0x146) is 0. Must precede the open.
+        Load<RegisterItem>(access, "?RegisterItem@SuperCategory@@SAXXZ")();
         var open = Load<OpenDb>(module, "QDBOpenDB");
         var openNoPassword = Load<OpenDb>(module, "_QDBNet_OpenDBNoPassword@4");
         var num = Load<NumItems>(module, "QDBNumItems");
@@ -156,6 +160,7 @@ internal static class ExtractQdbFinancial
                 ExtractType(db, num, spec, get, 0x99, args[1]);
                 ExtractType(db, num, spec, get, 0x9c, args[1]);
                 ExtractType(db, num, spec, get, 0xcb, args[1]);
+                ExtractType(db, num, spec, get, 0x146, args[1]);
                 ExtractType(db, num, spec, get, 0xad, args[1]);
                 ExtractType(db, num, spec, get, 0x13c, args[1], true);
                 ExtractType(db, num, spec, get, 0x134, args[1], true);

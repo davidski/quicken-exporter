@@ -6,7 +6,7 @@ What the export database contains. The source of truth is `SCHEMA` in
 The home inventory export is a separate database; see
 [qhi-sqlite-schema.md](qhi-sqlite-schema.md).
 
-Current `schema_version`: **64**. Every export has the same tables; the saved-report tables are empty when
+Current `schema_version`: **65**. Every export has the same tables; the saved-report tables are empty when
 the source has no saved reports.
 Version 51 added decoded paycheck definitions and line items, plus paycheck
 resolution in `budget_analytics`.
@@ -29,12 +29,17 @@ Version 61 adds `categories.is_hidden`, the Category List hidden status from the
 Version 62 adds `tags.is_hidden` and `tags.description` from the native tag record.
 Version 63 removes the always-NULL `fi_transactions.cleared` column; cleared
 status belongs to the linked register transaction.
-Version 64 (unreleased; `origin/main` is 63) adds the per-security fields from the native
+Version 64 adds the per-security fields from the native
 0x0f2 record to `securities`: investment-type index, decoded type code and label, asset class,
 `cusip_id_fallback`, `cusip_cache_count`, and the Watch, Hide and Download Quotes flags. It
 also adds the per-BID CUSIP cache table `security_cusip_ids`. These are NULL for an extract
 without the 0x0f2 record (and `cusip_cache_count` without a 0x0f3 record for that security).
 The type code and label need `qdb-security-types.tsv`, and the cache needs `qdb-type-0f3.bin`.
+Version 65 adds `category_groups`, `budgets.group_name`, `loans`,
+`loan_rate_changes`, `loan_payment_splits` and `scheduled_transactions.loan_id`.
+It renames `categories.group_qdb_handle` to `group_id`. `categories.group_name`
+now comes from the category-group record; earlier versions took it from the
+tag catalog, which only shares the numbering, so it was wrong.
 Version 37 added `transaction_splits.transfer_transaction_id`.
 Version 38 added `budget_analytics.category_status`.
 Version 41 fixed the decimal scale of money, shares and prices; added the
@@ -156,6 +161,11 @@ erDiagram
     accounts ||--o{ investment_account_balance_periods : account_id
     accounts ||--o{ investment_position_balance_periods : account_id
     accounts |o--o{ scheduled_transactions : account_id
+    accounts ||--o| loans : account_id
+    loans ||--o{ loan_rate_changes : loan_id
+    loans ||--o{ loan_payment_splits : loan_id
+    loans |o--o{ scheduled_transactions : loan_id
+    category_groups |o--o{ categories : group_id
     scheduled_transactions ||--o{ scheduled_transaction_splits : scheduled_transaction_id
     transactions ||--o{ transaction_splits : transaction_id
     transactions ||--o| transaction_notes : transaction_id
@@ -248,8 +258,8 @@ Category names use Quicken's
 `Parent:Child` form. `categories` also has `parent_id` (→ `categories.id`,
 `NULL` at the top level) and `depth` (0 at the top level). A parent that
 appears only inside a child's name is added as its own row, with no
-`qdb_handle`. Native QDB exports also provide `description`, `group_qdb_handle`,
-`group_name`, `tax_line_item_ref` and `is_hidden`. `is_hidden` is a non-null
+`qdb_handle`. Native QDB exports also provide `description`, `group_id`
+(→ `category_groups.id`), `group_name`, `tax_line_item_ref` and `is_hidden`. `is_hidden` is a non-null
 integer: 1 when the category is hidden in Quicken's Category List, else 0.
 Hidden categories remain in the export. Native categories read this status from
 the QDF category record; categories without a native record use the default 0.
@@ -259,9 +269,13 @@ when the export runs with `--tax-schedule` (the Windows wrapper passes it when t
 file is in the Quicken directory). It is `NULL` when no schedule was given or the
 reference is not in that file. The column is `NULL` for source formats without
 this metadata. Descriptions and
-group names are also `NULL` when their text cannot be resolved; the group handle
+group names are also `NULL` when their text cannot be resolved; the group ID
 is retained when available. See the [QDF category record reference](https://github.com/davidski/quicken-qdf-format/blob/main/docs/categories.md)
 for the underlying record fields.
+
+`category_groups` lists Quicken's category groups (Category List →
+Category Groups): `id`, `sort_index` (zero-based display order) and `name`.
+IDs are not dense; deleted groups leave gaps.
 
 `category_group_sentinels` holds Quicken's hidden
 `Parent:ZZZZZ` group-remainder entries: `qdb_handle`, `name` (the sentinel,
@@ -604,12 +618,50 @@ schedule; past instances are ordinary rows in `transactions`.
 | `method` | `Payment`, `Paycheck Deposit`, `Deposit`, or `Transfer`. |
 | `entry_mode` | `remind` (Quicken reminds you to enter it) or `auto_enter` (Quicken enters it automatically). |
 | `lead_days` | Days before `next_date` that Quicken reminds you or enters the transaction, depending on `entry_mode`. |
+| `loan_id` | → `loans.id` when this schedule is the loan's payment: Quicken's loan-payment flag is set and the schedule pays that loan's account. Otherwise `NULL`. |
 
 ### `scheduled_transaction_splits`
 
 Split lines of a schedule: `scheduled_transaction_id` →
 `scheduled_transactions.id`, `line_number`, `category`, `category_id`,
 `transfer_account` / `transfer_account_id`, `amount` / `amount_numeric`.
+
+### `loans`, `loan_rate_changes`, `loan_payment_splits`
+
+The loan setup Quicken stores for each loan account (Loan Details). An account
+is a loan to Quicken only when it has a `loans` row. Some `Loan` accounts are
+plain liability accounts with none. The current balance, current rate, next
+due date and remaining term are computed by Quicken's loan engine. They are
+not stored and not exported. The balance is the loan account's register
+balance; the current rate and payment are the latest `loan_rate_changes` row on
+or before a date; the next due date is the linked schedule's `next_date`.
+
+| `loans` column | Meaning |
+|---|---|
+| `id` | Primary key. |
+| `record_qid` | Quicken's loan record ID (unique). |
+| `account_id` | → `accounts.id` of the loan account. |
+| `lender` | Payee name entered for the loan. |
+| `original_balance_cents` | Opening balance, integer cents. |
+| `original_years` | Original length in years. Inferred from the data (stored as hundredths of a year), not confirmed against Quicken's code. |
+| `payments_per_year` | Payment frequency (12 = monthly). |
+| `opening_date` | Loan opening date. |
+| `payment_kind` | `scheduled` (paid by a scheduled transaction, see `scheduled_transactions.loan_id`) or `memorized` (paid by a memorized payee). |
+| `pay_from_account_id` | → `accounts.id` the payment comes from. |
+
+`loan_rate_changes` has one row per entry in the loan's rate history:
+`record_qid` (primary key), `loan_id` → `loans.id`, `effective_date`,
+`rate_percent` (6.8 means 6.8%) and `payment_cents` (the payment from that
+date). The first row by date is the initial rate. Rows also record payment-only
+changes at the same rate. Sort by `effective_date`, not `record_qid`.
+
+`loan_payment_splits` is the payment split Quicken saved with the loan:
+`loan_id`, `line_number` (primary key together), `account_id` or
+`category_id` for the line's target, and `amount_cents`. Line 0 is the loan
+account (principal), line 1 the interest category, line 2 the loan account
+again (extra principal), and later lines are other amounts such as escrow.
+The amounts are the last saved template, not the next payment's split. In
+observed data, line 0 holds the full principal-and-interest payment.
 
 ### `budgets`
 
@@ -638,7 +690,8 @@ tested.
 | `category_qdb_handle` | Target handle. Its table depends on `target_kind`; handles from different tables can be equal. |
 | `flags` | Raw flags; bit `0x0001` = budget group row, bit `0x0010` = category is in the budget (shown in Quicken's budget), bit `0x0020` = a parent's rollup line, bit `0x0800` = rollover enabled. |
 | `target_kind` | Which table `category_qdb_handle` belongs to: `0` category (→ `categories.qdb_handle`, or `category_group_sentinels.qdb_handle` for a `:ZZZZZ` line), `1`/`2` account (transfer in/out), `0x10` (16) paycheck (→ `paychecks.qdb_handle`), `0x11` (17) loan account (→ `accounts.record_qid`), `0x12` (18) savings goal account. On group rows, the kind of item the group holds. |
-| `group_id` | Budget group: the row's own group ID on a group row, else its parent group. Group names are not decoded. |
+| `group_id` | Budget group: the row's own group ID on a group row, else its parent group. `0` means the line is in no group. |
+| `group_name` | The group's name. The year's group row with this `group_id` decides the source: for kind `0` it is `category_groups.name` (`NULL` when that group was deleted); for kinds `0x10`, `0x11` and `0x12` it is Quicken's fixed label `Paychecks`, `Loan Payments` or `Savings Goals`. `NULL` when `group_id` is 0. Budget membership is per year, so a line can sit in a different group than its category's current `categories.group_id`. |
 | `budget_amount` | Budgeted amount. On a rollup line (flag `0x0020`) it is computed, as Quicken displays it: the sum of the parent category's own lines and the lines of each descendant category that is in the budget, along with every category between it and the parent, for the same budget and month. A category is in the budget for a budget year when any of its non-rollup lines has flag `0x0010`; one that is not hides its whole subtree. Rollups are not additive with their lines; exclude them before summing. |
 | `secondary_amount` | Manual rollover amount, if set. On rollup lines, computed like `budget_amount` (sum of in-budget lines). |
 
@@ -666,7 +719,7 @@ settings.
 | `banking_account_balance_intervals` | Banking balance periods with `account_name`, `account_type`, and `balance` in dollars. |
 | `investment_account_balance_intervals` | Investment account periods with account name/type and `cash_balance_numeric`, `investment_value_numeric` and `total_value_numeric` (REAL), and their `*_cents`. |
 | `investment_position_balance_intervals` | Position periods with account and security name/symbol and `shares_numeric`, `price_numeric` and `market_value_numeric` (REAL), and `market_value_cents`. |
-| `budget_analytics` | Budgets joined to category, account, and paycheck targets, with `fiscal_year`, `year` and `month` as in `budgets`. `category_name` and `category_id` (→ `categories.id`; join `categories` for the parent's `qdb_handle`) come from `categories`, or from the parent for a `:ZZZZZ` sentinel. `paycheck_name` resolves a paycheck target through `paychecks.qdb_handle`. Each row is looked up only in the table its `target_kind` names, so `category_name` and `paycheck_name` are never both set. `is_parent_remainder` is 1 for a sentinel line, else 0. `target_kind` and `group_id` are copied from `budgets`. `category_status` is `budget_group` (flag `0x0001`; the handle is a group ID and is not looked up), `group` (a `:ZZZZZ` sentinel), `category`, `account` (kinds 1, 2, `0x11` loan and `0x12` savings goal), `catalog_account` (a transfer or savings goal whose handle is only in `catalog_only_accounts`), `paycheck`, or `unresolved` (an unknown kind, or a handle missing from its table). Every budget row and amount is kept. `budget_amount_cents`, `secondary_amount_cents`, and the `rollover_enabled` and `has_manual_rollover_amount` flags are included. |
+| `budget_analytics` | Budgets joined to category, account, and paycheck targets, with `fiscal_year`, `year` and `month` as in `budgets`. `category_name` and `category_id` (→ `categories.id`; join `categories` for the parent's `qdb_handle`) come from `categories`, or from the parent for a `:ZZZZZ` sentinel. `paycheck_name` resolves a paycheck target through `paychecks.qdb_handle`. Each row is looked up only in the table its `target_kind` names, so `category_name` and `paycheck_name` are never both set. `is_parent_remainder` is 1 for a sentinel line, else 0. `target_kind`, `group_id` and `group_name` are copied from `budgets`. `category_status` is `budget_group` (flag `0x0001`; the handle is a group ID and is not looked up), `group` (a `:ZZZZZ` sentinel), `category`, `account` (kinds 1, 2, `0x11` loan and `0x12` savings goal), `catalog_account` (a transfer or savings goal whose handle is only in `catalog_only_accounts`), `paycheck`, or `unresolved` (an unknown kind, or a handle missing from its table). Every budget row and amount is kept. `budget_amount_cents`, `secondary_amount_cents`, and the `rollover_enabled` and `has_manual_rollover_amount` flags are included. |
 | `report_readable` | Reports flattened with their components. |
 | `unpaired_transfers` | Transfer rows with no linked other leg (opening balances excluded), plus `account_name`. May hold a residue of historical or zero-amount rows, so compare against a prior extract rather than expecting zero; new rows point to a decoding gap or a missing leg. |
 
