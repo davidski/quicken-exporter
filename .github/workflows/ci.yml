@@ -93,4 +93,5 @@ jobs:
           $install.Version = 'dev'
           .\scripts\windows\Install-QdfRelease.ps1 @install
           if ((Get-Content "$root\QdfExport\VERSION") -ne 'dev-abcdef1') { throw 'dev commit not recorded' }
+          if (-not (Test-Path "$root\QdfExport\src\qdf_tools\qdb_lots.py")) { throw 'Lot exporter module was not bundled' }
           Import-Module "$root\QdfExport\QdfExport.psd1"

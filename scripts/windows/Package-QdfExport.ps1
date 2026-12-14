@@ -77,6 +77,7 @@ $bundleFiles = @(
     @{ Source = 'src\qdf_tools\qif.py'; Target = 'src\qdf_tools\qif.py' },
     @{ Source = 'src\qdf_tools\sqlite_export.py'; Target = 'src\qdf_tools\sqlite_export.py' },
     @{ Source = 'src\qdf_tools\qdb_financial.py'; Target = 'src\qdf_tools\qdb_financial.py' },
+    @{ Source = 'src\qdf_tools\qdb_lots.py'; Target = 'src\qdf_tools\qdb_lots.py' },
     @{ Source = 'src\qdf_tools\qph.py'; Target = 'src\qdf_tools\qph.py' },
     @{ Source = 'src\qdf_tools\qdb_budgets.py'; Target = 'src\qdf_tools\qdb_budgets.py' },
     @{ Source = 'src\qdf_tools\qdb_paychecks.py'; Target = 'src\qdf_tools\qdb_paychecks.py' },
