@@ -828,6 +828,27 @@ def write_qdb_category_catalog_to_sqlite(source: str | Path, destination: str | 
         for qdb_handle, name in names.items()
         if name.endswith(":ZZZZZ")
     )
+    category_handles = {handle for handle, _ in category_rows}
+    strings = parse_qdb_string_map(directory / STRING_MAP_NAME)
+    group_names = _qdb_tag_names(directory)
+    category_metadata = []
+    for record in _read_fixed_records(names_path, 850):
+        handle = struct.unpack_from("<I", record, 0)[0]
+        if handle not in category_handles:
+            continue
+        description_id = struct.unpack_from("<I", record, 0x2B0)[0]
+        group_handle = struct.unpack_from("<H", record, 0x32A)[0]
+        tax_value = struct.unpack_from("<H", record, 0x2AD)[0]
+        tax_ref = tax_value >> 4
+        category_metadata.append(
+            (
+                strings.get(description_id) if description_id not in (0, 0xFFFFFFFF) else None,
+                group_handle if group_handle not in (0, 0xFFFF) else None,
+                group_names.get(group_handle) if group_handle not in (0, 0xFFFF) else None,
+                tax_ref if tax_value != 0xFFFF and tax_ref else None,
+                handle,
+            )
+        )
     with sqlite3.connect(destination) as connection:
         connection.execute("DELETE FROM category_group_sentinels")
         connection.executemany(
@@ -839,6 +860,11 @@ def write_qdb_category_catalog_to_sqlite(source: str | Path, destination: str | 
             "ON CONFLICT(name) DO UPDATE SET "
             "qdb_handle = COALESCE(categories.qdb_handle, excluded.qdb_handle)",
             ((name, qdb_handle) for qdb_handle, name in category_rows),
+        )
+        connection.executemany(
+            "UPDATE categories SET description = ?, group_qdb_handle = ?, "
+            "group_name = ?, tax_line_item_ref = ? WHERE qdb_handle = ?",
+            category_metadata,
         )
         from .sqlite_export import _materialize_categories
 

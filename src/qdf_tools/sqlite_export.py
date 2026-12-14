@@ -42,7 +42,11 @@ CREATE TABLE categories (
     -- Budgets and reports join on the handle, so a duplicate fails the export.
     qdb_handle INTEGER UNIQUE,
     parent_id INTEGER REFERENCES categories(id) ON DELETE SET NULL,
-    depth INTEGER NOT NULL DEFAULT 0
+    depth INTEGER NOT NULL DEFAULT 0,
+    description TEXT,
+    group_qdb_handle INTEGER,
+    group_name TEXT,
+    tax_line_item_ref INTEGER
 ) STRICT;
 CREATE TABLE category_group_sentinels (
     qdb_handle INTEGER PRIMARY KEY,
@@ -669,7 +673,7 @@ def write_transactions(
         connection.executemany(
             "INSERT INTO metadata(key, value) VALUES (?, ?)",
             [
-                ("schema_version", "57"),
+                ("schema_version", "58"),
                 ("export_date", dt.date.today().isoformat()),
             ]
             + ([("source_name", source_name)] if source_name else [])
