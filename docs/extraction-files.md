@@ -23,7 +23,7 @@ The export fails if any of these is missing.
 |---|---|---|
 | `qdb-type-13c.bin` | 0x13c | Canonical transactions, 961-byte records: date, amount, payee, FITID, and string-pool references. Primary source for `transactions`. |
 | `qdb-type-134.bin` | 0x134 | Account index, 211-byte records. One row per canonical transaction, tying it to its account. |
-| `qdb-type-080.bin` | 0x80 | Account and category catalog: account names and high-level kind, plus category descriptions, group references, and tax-reference codes (`:ZZZZZ` group sentinels are skipped). |
+| `qdb-type-080.bin` | 0x80 | Account and category catalog: account names and high-level kind, plus category descriptions, group references, tax-reference codes, and hidden status (`:ZZZZZ` group sentinels are skipped). |
 
 ### Optional, decoded
 

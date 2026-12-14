@@ -57,7 +57,9 @@ description: Query user-selected SQLite databases containing Quicken extracts fo
      `tax_line_item_ref` is a numeric tax reference; `tax_line_item_label` (schema
      60+) is its displayed label, `NULL` when the export had no tax schedule or the
      reference is unknown. These fields may be `NULL` for non-native exports or
-     unresolved references.
+     unresolved references. On schema 61+, `categories.is_hidden` is 1 when the
+     category is hidden in Quicken's Category List and is always 0 or 1. Hidden
+     categories remain in the export.
      Resolve a bracketed transfer category through
      `transfer_account` before calling it missing. On schema 33+, join through
      `category_id` and roll up through `categories.parent_id` and `depth`, not
@@ -119,7 +121,7 @@ before using them and report deliberate differences:
   residue of historical or zero-amount rows, so compare against a prior extract
   rather than expecting zero)
 
-Exports write `schema_version` 60; the saved-report tables always exist and are
+Exports write `schema_version` 61; the saved-report tables always exist and are
 empty when the source has none. Rows have no guaranteed order (before schema 50,
 `transactions` happened to come back newest-first), so always use `ORDER BY`. Schema 43+ tables are `STRICT` and need SQLite
 3.37 or later. Native exports fill `transactions.tag` and

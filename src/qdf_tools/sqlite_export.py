@@ -47,7 +47,8 @@ CREATE TABLE categories (
     group_qdb_handle INTEGER,
     group_name TEXT,
     tax_line_item_ref INTEGER,
-    tax_line_item_label TEXT
+    tax_line_item_label TEXT,
+    is_hidden INTEGER NOT NULL DEFAULT 0 CHECK (is_hidden IN (0, 1))
 ) STRICT;
 CREATE TABLE category_group_sentinels (
     qdb_handle INTEGER PRIMARY KEY,
@@ -690,7 +691,7 @@ def write_transactions(
         connection.executemany(
             "INSERT INTO metadata(key, value) VALUES (?, ?)",
             [
-                ("schema_version", "60"),
+                ("schema_version", "61"),
                 ("export_date", dt.date.today().isoformat()),
             ]
             + ([("source_name", source_name)] if source_name else [])
