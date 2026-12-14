@@ -49,6 +49,22 @@ The project also includes a small browser dashboard for exploring spending, budg
   [quicken-mac-mcp](https://github.com/dweekly/quicken-mac-mcp) may help connect
   it to AI agents and other tools. I have no affiliation with the Mac MCP project.
 
+## How it works
+
+1. The PowerShell module copies your QDF to a temporary snapshot. Your
+   original file is never opened.
+2. Small C# helpers load the libraries of your installed Quicken, so Quicken
+   itself reads the snapshot, and write its records and streams to an
+   extraction directory. That is why the export needs Windows and Quicken,
+   and why the helpers are 32-bit, like Quicken.
+3. Python decodes those records into SQLite, following the layouts in the
+   [Quicken QDF format](https://github.com/davidski/quicken-qdf-format)
+   reference. This step runs on any platform (see
+   [Materialize an existing Windows extraction](#materialize-an-existing-windows-extraction)).
+
+Home Inventory is simpler: a Python script reads the `QHI.IDB` file directly,
+on any platform.
+
 ## AI disclosure
 
 AI does a lot of the work here, especially the tedious scripts and Windows
@@ -164,68 +180,11 @@ uv run --script scripts/export_qhi_sqlite.py \
 
 [docs/qhi-sqlite-schema.md](docs/qhi-sqlite-schema.md) describes the output.
 
-### Schedule recurring exports
+### Schedule exports and update releases
 
-Copy the sample config from the release bundle
-(`QdfExport\scripts\windows\QdfScheduledExport.config.psd1.example`) or source
-checkout (`scripts\windows\QdfScheduledExport.config.psd1.example`) and set
-its absolute paths. The commands below assume the bundle is under `C:\Tools`.
-To publish attachments beside the database too, add
-`ExportAttachments = $true`; each run copies new or changed files and deletes
-none.
-
-For a protected QDF, sign in as the Windows user that will run the task and
-create its encrypted password file before registration:
-
-```powershell
-New-Item -ItemType Directory -Force 'C:\ProgramData\QdfExport' | Out-Null
-$password = Read-Host 'QDF password' -AsSecureString
-$password | ConvertFrom-SecureString |
-  Set-Content 'C:\ProgramData\QdfExport\qdf-password.dpapi'
-```
-
-Set `DatafilePasswordSecretPath` in the copied config to this file. Never store
-the plaintext password in the config.
-
-```powershell
-DatafilePasswordSecretPath = 'C:\ProgramData\QdfExport\qdf-password.dpapi'
-```
-
-Then register and test the task:
-
-```powershell
-$configPath = 'C:\path\QdfScheduledExport.config.psd1'
-Import-Module 'C:\Tools\QdfExport\QdfExport.psd1'
-Register-QdfScheduledExport -ConfigPath $configPath -At '02:00'
-Start-ScheduledTask -TaskName 'Daily QDF SQLite Export'
-Get-ScheduledTaskInfo -TaskName 'Daily QDF SQLite Export'
-```
-
-For network shares, use a UNC destination. The task builds the database locally,
-then copies and verifies it before replacing the destination.
-
-### Update to a new release
-
-Each [release](https://github.com/davidski/quicken-exporter/releases) includes
-the bundle (`qdf-export-bundle.zip`) and its SHA-256 file. From the installed
-bundle, run `Install-QdfRelease.ps1` with a tag from the release page, such as
-`v0.2.0`:
-
-```powershell
-$version = Read-Host 'Release tag'
-& 'C:\Tools\QdfExport\scripts\windows\Install-QdfRelease.ps1' `
-  -Version $version `
-  -BundleRoot 'C:\Tools' `
-  -TaskName 'Daily QDF SQLite Export'
-```
-
-The installer verifies the hash, refuses to update during an export, replaces the current
-bundle with the selected version, and writes its tag to `QdfExport\VERSION` so
-you can identify the installed release. To go back, install an earlier tag.
-Keep the config outside the bundle.
-
-To run the latest pre-release code from `main`, use `-Version dev`. Pre-release
-versions may be unstable.
+To run the export as a Windows scheduled task, including for a protected QDF
+or a network-share destination, and to update the installed bundle, see
+[docs/scheduled-exports.md](docs/scheduled-exports.md).
 
 ### Reproduce a saved report
 
