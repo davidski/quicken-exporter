@@ -6,7 +6,7 @@ What the export database contains. The source of truth is `SCHEMA` in
 The home inventory export is a separate database; see
 [qhi-sqlite-schema.md](qhi-sqlite-schema.md).
 
-Current `schema_version`: **57**. Every export has the same tables; the saved-report tables are empty when
+Current `schema_version`: **58**. Every export has the same tables; the saved-report tables are empty when
 the source has no saved reports.
 Version 51 added decoded paycheck definitions and line items, plus paycheck
 resolution in `budget_analytics`.
@@ -20,8 +20,9 @@ Version 54 added `catalog_only_accounts` and the `catalog_account` status in
 `budget_analytics`.
 Version 55 added account subtypes, IRA designations, tax-deferred and single
 mutual fund flags, and credit limits to `accounts`.
-Version 57 adds `accounts.record_qid` and resolves loan budget targets through it.
 Version 56 added `transaction_notes` and `transaction_attachments`.
+Version 57 adds `accounts.record_qid` and resolves loan budget targets through it.
+Version 58 adds native category descriptions, group handles and names, and tax-line reference codes to `categories`.
 Version 37 added `transaction_splits.transfer_transaction_id`.
 Version 38 added `budget_analytics.category_status`.
 Version 41 fixed the decimal scale of money, shares and prices; added the
@@ -227,7 +228,13 @@ Name lists. `id`, unique `name`, `qdb_handle` (unique in `categories`). Category
 `Parent:Child` form. `categories` also has `parent_id` (→ `categories.id`,
 `NULL` at the top level) and `depth` (0 at the top level). A parent that
 appears only inside a child's name is added as its own row, with no
-`qdb_handle`.
+`qdb_handle`. Native QDB exports also provide `description`, `group_qdb_handle`,
+`group_name` and `tax_line_item_ref`. The tax field is a numeric reference code;
+the exporter does not currently resolve it to the displayed tax-line label.
+They are `NULL` for source formats without this metadata. Descriptions and
+group names are also `NULL` when their text cannot be resolved; the group handle
+is retained when available. See the [QDF category record reference](https://github.com/davidski/quicken-qdf-format/blob/main/docs/categories.md)
+for the underlying record fields.
 
 `category_group_sentinels` holds Quicken's hidden
 `Parent:ZZZZZ` group-remainder entries: `qdb_handle`, `name` (the sentinel,

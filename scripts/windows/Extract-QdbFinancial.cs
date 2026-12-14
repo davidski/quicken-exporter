@@ -742,6 +742,25 @@ internal static class ExtractQdbFinancial
                         ids.Add(BitConverter.ToUInt32(registerData, 8 + i * registerSize + 0x63));
             }
         }
+        // Category descriptions live in the same string pool as names, but
+        // their IDs are stored in the 0x80 catalog rather than transaction rows.
+        var categorySource = Path.Combine(outputDir, "qdb-type-080.bin");
+        if (File.Exists(categorySource))
+        {
+            var categoryData = File.ReadAllBytes(categorySource);
+            if (categoryData.Length >= 8)
+            {
+                var categorySize = BitConverter.ToInt32(categoryData, 0);
+                var categoryCount = BitConverter.ToInt32(categoryData, 4);
+                if (categorySize == 850 && categoryCount >= 0 &&
+                    8L + (long)categorySize * categoryCount <= categoryData.Length)
+                    for (int i = 0; i < categoryCount; i++)
+                    {
+                        var id = BitConverter.ToUInt32(categoryData, 8 + i * categorySize + 0x2b0);
+                        if (id != 0 && id != UInt32.MaxValue) ids.Add(id);
+                    }
+            }
+        }
         var getString = Load<GetString>(LoadLibrary("QDB.dll"), "QDBGetString");
         var buffer = Marshal.AllocHGlobal(2048);
         try

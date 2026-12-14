@@ -23,7 +23,7 @@ The export fails if any of these is missing.
 |---|---|---|
 | `qdb-type-13c.bin` | 0x13c | Canonical transactions, 961-byte records: date, amount, payee, FITID, and string-pool references. Primary source for `transactions`. |
 | `qdb-type-134.bin` | 0x134 | Account index, 211-byte records. One row per canonical transaction, tying it to its account. |
-| `qdb-type-080.bin` | 0x80 | Account and category catalog: account names and high-level kind, plus the category list (`:ZZZZZ` group sentinels are skipped). |
+| `qdb-type-080.bin` | 0x80 | Account and category catalog: account names and high-level kind, plus category descriptions, group references, and tax-reference codes (`:ZZZZZ` group sentinels are skipped). |
 
 ### Optional, decoded
 
@@ -36,7 +36,7 @@ The export uses these when present.
 | `qdb-type-086.bin` | 0x86 | Legacy transaction records. They carry the register reference and FITID, which bridges 0xf7 and 0x13c. |
 | `qdb-type-08e.bin` | 0x8e | Pending transactions, used for payee and category overrides. |
 | `qdb-type-0b7.bin` | 0xb7 | Pending payees: the user-facing payee at 0x63 and the downloaded payee at 0x67. |
-| `qdb-type-07f.bin` | 0x7f | Tag catalog, 135-byte records. |
+| `qdb-type-07f.bin` | 0x7f | Tag and category-group text catalog, 135-byte records. |
 | `qdb-type-0f2.bin` | 0xf2 | Security names, 390-byte records: `uint32` security ref at offset 0, full name as a cp1252 C string at offset 4. Restores names that `qdb-securities.tsv` cut at 32 bytes. |
 | `qdb-type-0a3.bin` | 0xa3 | Account record IDs and catalog handles for loan budget targets. |
 | `qdb-type-144.bin` | 0x144 | Budget headers. Written by `Extract-QdbVariableType.exe`. |
@@ -70,7 +70,7 @@ Written by the helpers from qaccess APIs.
 
 | File | Required | Contents |
 |---|---|---|
-| `qdb-string-map.tsv` | yes | QDB string-pool ID → text for payees and categories. Category names start with `=`. |
+| `qdb-string-map.tsv` | yes | QDB string-pool ID → text for payees, category names, and category descriptions. Category names start with `=`. |
 | `qdb-account-status.tsv` | no | Per account handle: type, subtype, closed, separate, hidden in bar, and hidden in list. Newer files append `ira_type` (numeric designation for IRA subtypes), `is_tax_deferred`, `is_single_mutual_fund` and `credit_limit_cents` (cards only). Inapplicable values are empty. The original seven-column header is still accepted. |
 | `qdb-register-memo.tsv` | no | Memo and check number for each register reference. |
 | `qdb-register-splits.tsv` | no | Split lines from qaccess's native Transaction object. |
