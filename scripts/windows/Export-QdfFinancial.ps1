@@ -325,6 +325,11 @@ try {
     if ($StartDate) { $materializeArguments += @('--start-date', $StartDate) }
     if ($EndDate) { $materializeArguments += @('--end-date', $EndDate) }
     if ($ExportAttachments) { $materializeArguments += '--export-attachments' }
+    # TAX.SCD maps tax references to labels; without it the labels stay NULL.
+    $taxSchedule = Join-Path $QuickenDirectory 'TAX.SCD'
+    if (Test-Path -LiteralPath $taxSchedule -PathType Leaf) {
+        $materializeArguments += @('--tax-schedule', $taxSchedule)
+    }
     Write-QdfProgress '[QDF export] Building SQLite database...'
     $sqliteStarted = Get-Date
     # Native output bypasses Start-Transcript; re-emit warnings so the

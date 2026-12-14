@@ -54,8 +54,10 @@ description: Query user-selected SQLite databases containing Quicken extracts fo
      unsplit transactions, use the transaction row.
    - Categories (schema 58+): `categories.description` is the description,
      `group_name` is the resolved category group when available, and
-     `tax_line_item_ref` is a numeric tax reference, not the displayed label.
-     These fields may be `NULL` for non-native exports or unresolved references.
+     `tax_line_item_ref` is a numeric tax reference; `tax_line_item_label` (schema
+     60+) is its displayed label, `NULL` when the export had no tax schedule or the
+     reference is unknown. These fields may be `NULL` for non-native exports or
+     unresolved references.
      Resolve a bracketed transfer category through
      `transfer_account` before calling it missing. On schema 33+, join through
      `category_id` and roll up through `categories.parent_id` and `depth`, not
@@ -117,7 +119,7 @@ before using them and report deliberate differences:
   residue of historical or zero-amount rows, so compare against a prior extract
   rather than expecting zero)
 
-Exports write `schema_version` 59; the saved-report tables always exist and are
+Exports write `schema_version` 60; the saved-report tables always exist and are
 empty when the source has none. Rows have no guaranteed order (before schema 50,
 `transactions` happened to come back newest-first), so always use `ORDER BY`. Schema 43+ tables are `STRICT` and need SQLite
 3.37 or later. Native exports fill `transactions.tag` and
