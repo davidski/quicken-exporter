@@ -432,9 +432,7 @@ def test_export_keeps_catalog_accounts_missing_from_the_native_list(tmp_path):
     export_qdb_financial_to_sqlite(source, destination)
     with sqlite3.connect(destination) as db:
         assert db.execute("SELECT name FROM accounts").fetchall() == [("Checking",)]
-        assert db.execute("SELECT * FROM orphaned_accounts").fetchall() == [
-            (6, "ACCT_9", "Banking")
-        ]
+        assert db.execute("SELECT * FROM account_orphans").fetchall() == [(6, "ACCT_9", "Banking")]
         db.executemany(
             "INSERT INTO budgets(budget_qid, budget_name, budget_date, fiscal_year, year, "
             "month, item_count, item_index, category_qdb_handle, flags, target_kind, "
