@@ -97,7 +97,7 @@ timestamp as a substitute.
 `source_as_of` (schema 41+) is the source QDF's modification time: use it to say
 how fresh the data is, and report it as unavailable when absent.
 
-`schema_version` identifies the export (67; before 46, an export with saved
+`schema_version` identifies the export (68; before 46, an export with saved
 reports was one higher than one without). Schema 43+
 tables are `STRICT`; a `malformed database schema` error means the reader's
 SQLite is older than 3.37. From schema 46 the saved-report tables always exist
@@ -259,7 +259,7 @@ ORDER BY t.transaction_date DESC;
 
 ## Lot assignments
 
-Schema 59+. `lot_assignments` holds only the sell-to-lot matches the user
+Schema 68+ (`lot_assignments` in schema 59–67). `security_lot_sales` holds only the sell-to-lot matches the user
 chose (specific ID): `acquisition_transaction_id` and `closing_transaction_id`
 (→ `transactions.id`), `close_date`, `shares_in_lot_terms` (before later
 splits) and `shares_in_close_terms` (the sell's terms; per sell they sum to
@@ -282,7 +282,7 @@ ticker or another ID, so check its shape before treating it as a CUSIP. Schema
 ```sql
 SELECT c.transaction_date, a.transaction_date AS acquired,
        l.shares_in_close_terms, c.security
-FROM lot_assignments l
+FROM security_lot_sales l
 JOIN transactions a ON a.id = l.acquisition_transaction_id
 JOIN transactions c ON c.id = l.closing_transaction_id
 ORDER BY c.transaction_date, acquired;

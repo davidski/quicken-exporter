@@ -6,7 +6,7 @@ What the export database contains. The source of truth is `SCHEMA` in
 The home inventory export is a separate database; see
 [qhi-sqlite-schema.md](qhi-sqlite-schema.md).
 
-Current `schema_version`: **67**. Every export has the same tables; the
+Current `schema_version`: **68**. Every export has the same tables; the
 saved-report tables are empty when the source has no saved reports. Schema
 changes in each release are listed in the [changelog](../CHANGELOG.md).
 
@@ -60,8 +60,8 @@ erDiagram
     transactions ||--o{ transaction_splits : transaction_id
     transactions ||--o| transaction_notes : transaction_id
     transactions ||--o{ transaction_attachments : transaction_id
-    transactions ||--o{ lot_assignments : acquisition_transaction_id
-    transactions ||--o{ lot_assignments : closing_transaction_id
+    transactions ||--o{ security_lot_sales : acquisition_transaction_id
+    transactions ||--o{ security_lot_sales : closing_transaction_id
     transactions |o--o| transactions : transfer_transaction_id
     transaction_splits |o--o| transactions : transfer_transaction_id
     categories |o--o{ categories : parent_id
@@ -342,7 +342,7 @@ Investment register actions.
 | `transfer_qdb_register_ref` | `transactions.qdb_register_ref` of the other leg of a cash transfer. |
 | `transfer_account_qdb_handle` | Other account of a transfer, as `accounts.qdb_handle`. A handle that points at the row's own account isn't a transfer. |
 
-### `lot_assignments`
+### `security_lot_sales`
 
 Sales matched to specific lots. Quicken stores these only when you chose lots
 for a sale. Other sales are matched first-in first-out, or at average cost,
