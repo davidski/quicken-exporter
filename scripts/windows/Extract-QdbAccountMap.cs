@@ -73,7 +73,6 @@ internal static class ExtractQdbAccountMap
         private readonly RegCtor ctor;
         private readonly RegDtor dtor;
         private readonly MemoRef memoRef;
-        private readonly GetClearStatus getClearStatus;
     private readonly GetText getMemo;
     private readonly GetText getPayee;
     private readonly GetText getCheckNumText;
@@ -105,7 +104,6 @@ internal static class ExtractQdbAccountMap
         {
             ctor = Load<RegCtor>(module, "??0RegTransaction@@QAE@GI@Z");
             dtor = Load<RegDtor>(module, "??1RegTransaction@@UAE@XZ");
-            getClearStatus = Load<GetClearStatus>(module, "?GetClearStatus@RegTransaction@@QAEHXZ");
             memoRef = Load<MemoRef>(module, "?GetMemoRef@Transaction@@QAEKXZ");
             getMemo = Load<GetText>(module, "?GetMemo@Transaction@@QAE_NPADH@Z");
             getPayee = Load<GetText>(module, "?GetPayee@Transaction@@QAEPADPADH@Z");
@@ -208,16 +206,6 @@ internal static class ExtractQdbAccountMap
                 return getCheckNumText(self, buffer, 4096)
                     ? (Marshal.PtrToStringAnsi(buffer) ?? "")
                     : "";
-            }
-            finally { dtor(self); }
-        }
-        public int ReadClearStatus(ushort account, uint key)
-        {
-            for (var i = 0; i < 0x10000; i++) Marshal.WriteByte(self, i, 0);
-            ctor(self, account, key - 1);
-            try
-            {
-                return getClearStatus(self);
             }
             finally { dtor(self); }
         }
@@ -516,13 +504,11 @@ internal static class ExtractQdbAccountMap
         {
             using (var stream = new FileStream(outputPath, FileMode.Create, FileAccess.Write, FileShare.Read))
             using (var writer = new BinaryWriter(stream))
-            using (var clearStatusWriter = memoApi == null ? null : new StreamWriter(Path.Combine(Path.GetDirectoryName(outputPath), "qdb-register-clear-status.tsv"), false, new UTF8Encoding(false)))
             using (var memoWriter = memoApi == null ? null : new StreamWriter(Path.Combine(Path.GetDirectoryName(outputPath), "qdb-register-memo.tsv"), false, Encoding.UTF8))
             using (var splitWriter = memoApi == null ? null : new StreamWriter(Path.Combine(Path.GetDirectoryName(outputPath), "qdb-register-splits.tsv"), false, Encoding.UTF8))
             using (var investmentWriter = memoApi == null ? null : new StreamWriter(Path.Combine(Path.GetDirectoryName(outputPath), "qdb-investment-transactions.tsv"), false, new UTF8Encoding(false)))
             {
                 if (memoWriter != null) memoWriter.WriteLine("register_ref\tmemo_ref\tmemo\tpayee\tcheck_number\taccount\tkey");
-                if (clearStatusWriter != null) clearStatusWriter.WriteLine("register_ref\taccount\tkey\tclear_status");
                 if (splitWriter != null) splitWriter.WriteLine("register_ref\tsplit_index\tcategory_handle\ttransfer_handle\tmemo_ref\tamount_cents\traw_hex\taccount\tkey");
                 if (investmentWriter != null) investmentWriter.WriteLine("register_ref\taccount\tkey\tsecurity_ref\tshares\tprice\tinvestment_amount\ttransaction_amount\tbackfill_pair\tis_backfill_cash\ttransfer_qid\txfer_account\tstart_location\tdestination_location\tnative_cash_balance\tinv_txn_type\tinv_txn_type_name\tis_cash\ttransaction_date");
                 writer.Write(new byte[] { (byte)'Q', (byte)'A', (byte)'T', (byte)'M' });
@@ -545,14 +531,6 @@ internal static class ExtractQdbAccountMap
                         writer.Write(key);
                         writer.Write(row);
                         var registerRef = BitConverter.ToUInt32(row, 0);
-                        if (clearStatusWriter != null)
-                        {
-                            clearStatusWriter.WriteLine(string.Join("\t",
-                                registerRef,
-                                handle,
-                                key,
-                                memoApi.ReadClearStatus(handle, key)));
-                        }
                         if (memoWriter != null)
                         {
                             var memo = memoApi.Read(handle, key);

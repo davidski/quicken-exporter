@@ -41,7 +41,9 @@ The export uses these when present.
 | `qdb-type-0cb.bin` | 0xcb | Loans, 2560-byte records, one per loan account. |
 | `qdb-type-0cc.bin` | 0xcc | Loan rate changes, 28-byte records, joined to the loan by its record ID at offset 4. |
 | `qdb-type-0a3.bin` | 0xa3 | Account record IDs and catalog handles for loan budget targets. |
-| `qdb-type-0f2.bin` | 0xf2 | Security names, 390-byte records: `uint32` security ref at offset 0, full name as a cp1252 C string at offset 4. Restores names that `qdb-securities.tsv` cut at 32 bytes. Byte 0xB4 bit 5 is the average-cost flag. |
+| `qdb-type-0f2.bin` | 0xf2 | Security records, 390 bytes: `uint32` security ref at offset 0, full name as a cp1252 C string at offset 4 (restores names that `qdb-securities.tsv` cut at 32 bytes). Other decoded offsets: symbol at 0x91 (not read; the TSV supplies it), type index at 0xB3 (raw), Watch at 0xB2 bit 0x40, Hide at 0xB4 bit 0x10, Download Quotes at 0xB4 bit 0x80, average cost at 0xB4 bit 0x20, asset-class u16 at 0xC0, CUSIP string-pool ref at 0xD4. |
+| `qdb-type-0f3.bin` | 0xf3 | Per-security CUSIP cache, 278-byte records, parent `0xf2`: `uint32` security ref at offset 0, `u16` entry count at 4, then 24-byte entries from offset 0x26 (`uint32` string-pool ref, then `uint32` BID). Decoded into `security_cusip_ids` (slots 0–9 only). |
+| `qdb-security-types.tsv` | 0xf2 + qaccess | One row per 0xf2 record: `qdb_security_ref`, raw type index (0xB3), and the type code from `_SEC_GetTypeID@8` (blank when unresolved). Written by `Extract-QdbFinancial.exe` after `FHGetHeader`. |
 | `qdb-type-144.bin` | 0x144 | Budget headers. Written by `Extract-QdbVariableType.exe`. |
 | `qdb-type-14b-full.bin` | 0x14b | Budget years, in a variable-length layout (key and size per record). Written by `Extract-QdbVariableType.exe`. |
 | `qdb-type-120.bin` | 0x120 | Saved report records. Written by `Extract-QdbReports.exe`. |
@@ -79,7 +81,6 @@ Written by the helpers from qaccess APIs.
 | `qdb-account-status.tsv` | no | Per account handle: type, subtype, closed, separate, hidden in bar, and hidden in list. Newer files append `ira_type` (numeric designation for IRA subtypes), `is_tax_deferred`, `is_single_mutual_fund` and `credit_limit_cents` (cards only). Inapplicable values are empty. The original seven-column header is still accepted. |
 | `qdb-register-memo.tsv` | no | Memo and check number for each register reference. |
 | `qdb-register-splits.tsv` | no | Split lines from qaccess's native Transaction object. |
-| `qdb-register-clear-status.tsv` | no | Cleared status for each register reference. |
 | `qdb-canonical-check-numbers.tsv` | no | Check numbers read directly from canonical transaction objects. |
 | `qdb-scheduled-transactions.tsv` | no | Scheduled transactions from qaccess's SchedTransaction object: next/end date, amounts, payee, frequency. Newer files append `is_loan_payment` (Quicken's loan-payment flag); older files without it give no loan links. |
 | `qdb-scheduled-transaction-splits.tsv` | no | Split lines of each scheduled transaction (raw category/transfer handles). |

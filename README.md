@@ -33,7 +33,8 @@ Export Quicken QDF data to SQLite on Windows, including:
   the saved payment split, and the linked payment schedule. Current balances
   are not computed.
 - Export the sell-to-lot matches Quicken stores (specific ID) and each
-  security's average-cost flag. Open lots and cost basis are not computed.
+  security's average-cost flag, watch, hide and download-quotes flags, asset
+  class, security type and CUSIP ID. Open lots and cost basis are not computed.
 
 You can run saved reports you've defined in Quicken against the exported DB and
 save them as TSV, CSV, or XLSX.

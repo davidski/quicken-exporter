@@ -128,8 +128,26 @@ CREATE TABLE securities (
     qdb_security_ref INTEGER NOT NULL UNIQUE,
     name TEXT NOT NULL,
     symbol TEXT,
-    uses_average_cost INTEGER NOT NULL DEFAULT 0 CHECK (uses_average_cost IN (0, 1))
+    uses_average_cost INTEGER NOT NULL DEFAULT 0 CHECK (uses_average_cost IN (0, 1)),
+    security_type_index INTEGER,
+    security_type_code INTEGER,
+    security_type TEXT,
+    asset_class_code INTEGER,
+    asset_class TEXT,
+    cusip_id_fallback TEXT,
+    cusip_cache_count INTEGER,
+    is_watched INTEGER CHECK (is_watched IN (0, 1)),
+    is_hidden INTEGER CHECK (is_hidden IN (0, 1)),
+    download_quotes INTEGER CHECK (download_quotes IN (0, 1))
 ) STRICT;
+CREATE TABLE security_cusip_ids (
+    security_id INTEGER NOT NULL REFERENCES securities(id) ON DELETE CASCADE,
+    bid INTEGER NOT NULL,
+    entry_index INTEGER NOT NULL,
+    cusip_string_ref INTEGER,
+    cusip_id TEXT,
+    PRIMARY KEY (security_id, bid)
+) STRICT, WITHOUT ROWID;
 CREATE TABLE security_prices (
     security_id INTEGER NOT NULL REFERENCES securities(id) ON DELETE CASCADE,
     price_date TEXT NOT NULL CHECK (date(price_date) IS price_date),
@@ -729,7 +747,7 @@ def write_transactions(
         connection.executemany(
             "INSERT INTO metadata(key, value) VALUES (?, ?)",
             [
-                ("schema_version", "64"),
+                ("schema_version", "65"),
                 ("export_date", dt.date.today().isoformat()),
             ]
             + ([("source_name", source_name)] if source_name else [])

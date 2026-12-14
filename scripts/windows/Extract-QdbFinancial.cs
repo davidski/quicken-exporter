@@ -67,6 +67,10 @@ internal static class ExtractQdbFinancial
     [UnmanagedFunctionPointer(CallingConvention.StdCall)] private delegate int GetDBDataD(IntPtr db, IntPtr input, uint length, out IntPtr output, out uint outputLength, int tryFallbackKeys);
     [UnmanagedFunctionPointer(CallingConvention.StdCall)] private delegate void QwFree(ref IntPtr pointer);
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate void RegisterItem();
+    // qaccess FHGetHeader(a1, db): a1 is unused; db is passed to QDBGetResource(db, 1, header).
+    [UnmanagedFunctionPointer(CallingConvention.StdCall)] private delegate IntPtr LoadHeader(IntPtr unused, IntPtr db);
+    // qaccess _SEC_GetTypeID@8(db, index): index is the 0-based raw 0xB3 byte minus 1.
+    [UnmanagedFunctionPointer(CallingConvention.StdCall)] private delegate int SecurityTypeId(IntPtr db, int index);
 
     private const string AttachmentsArgument = "--attachments";
 
@@ -183,6 +187,7 @@ internal static class ExtractQdbFinancial
                 if (writeAttachments) DecryptAttachments(db, module, util, attachmentStreams, args[1]);
                 ExtractTransactionStrings(db, args[1]);
                 ExtractSecurityPrices(db, access, args[0], args[1]);
+                ExtractSecurityTypes(db, access, args[1]);
             }
             catch (UnsupportedRecordTypeException error)
             {
@@ -659,6 +664,47 @@ internal static class ExtractQdbFinancial
             Marshal.FreeHGlobal(name);
         }
         Console.WriteLine("security prices: securities=" + securityCount + " quotes=" + quoteCount);
+    }
+
+    // Writes qdb-security-types.tsv: the raw 0xB3 type index from each 0xf2
+    // record and the type code qaccess returns for it. The code indexes the
+    // investment table of the QDB header, which FHGetHeader loads from the open
+    // file. Raw 0 means no type. Indices above 32 are left blank: the table
+    // holding entries 1..32 spans header bytes 0x46..0x105 (6-byte entries), and
+    // past that qaccess reads the next table. Quicken's own header global is not
+    // checked; if the header did not load, qaccess returns 0 (unset) and the
+    // Python side writes no label.
+    private static void ExtractSecurityTypes(IntPtr db, IntPtr access, string outputDir)
+    {
+        var source = Path.Combine(outputDir, "qdb-type-0f2.bin");
+        if (!File.Exists(source)) return;
+        var data = File.ReadAllBytes(source);
+        if (data.Length < 8) return;
+        var size = BitConverter.ToInt32(data, 0); var count = BitConverter.ToInt32(data, 4);
+        if (size != 390 || count < 0 || 8L + (long)size * count > data.Length)
+            throw new InvalidOperationException("unexpected qdb-type-0f2.bin layout for security types");
+        var loadHeader = Load<LoadHeader>(access, "FHGetHeader");
+        var typeId = Load<SecurityTypeId>(access, "_SEC_GetTypeID@8");
+        loadHeader(IntPtr.Zero, db);
+        var resolved = 0;
+        using (var writer = new StreamWriter(Path.Combine(outputDir, "qdb-security-types.tsv"), false, new System.Text.UTF8Encoding(false)))
+        {
+            writer.WriteLine("qdb_security_ref\tsecurity_type_index\tsecurity_type_code");
+            for (var i = 0; i < count; i++)
+            {
+                var offset = 8 + i * size;
+                var securityRef = BitConverter.ToUInt32(data, offset);
+                if (securityRef == 0) continue;
+                var index = data[offset + 0xB3];
+                var code = (index >= 1 && index <= 32) ? typeId(db, index - 1).ToString(CultureInfo.InvariantCulture) : "";
+                if (code.Length > 0) resolved++;
+                writer.WriteLine(
+                    securityRef.ToString(CultureInfo.InvariantCulture) + "\t" +
+                    index.ToString(CultureInfo.InvariantCulture) + "\t" + code
+                );
+            }
+        }
+        Console.WriteLine("security types: resolved=" + resolved);
     }
 
     // Type 0xf2 holds one 390-byte record per security: the uint32 security
