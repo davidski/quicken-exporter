@@ -91,7 +91,9 @@ CREATE TABLE paycheck_items (
 CREATE TABLE tags (
     id INTEGER PRIMARY KEY,
     name TEXT NOT NULL UNIQUE,
-    qdb_handle INTEGER
+    qdb_handle INTEGER,
+    is_hidden INTEGER NOT NULL DEFAULT 0 CHECK (is_hidden IN (0, 1)),
+    description TEXT
 ) STRICT;
 CREATE TABLE budgets (
     budget_qid INTEGER NOT NULL,
@@ -691,7 +693,7 @@ def write_transactions(
         connection.executemany(
             "INSERT INTO metadata(key, value) VALUES (?, ?)",
             [
-                ("schema_version", "61"),
+                ("schema_version", "62"),
                 ("export_date", dt.date.today().isoformat()),
             ]
             + ([("source_name", source_name)] if source_name else [])

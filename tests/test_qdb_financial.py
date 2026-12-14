@@ -22,6 +22,7 @@ from qdf_tools.qdb_financial import (
     write_qdb_register_balance_periods_to_sqlite,
     write_qdb_scheduled_transactions_to_sqlite,
     write_qdb_security_prices_to_sqlite,
+    write_qdb_tag_catalog_to_sqlite,
 )
 from qdf_tools.qif import QifSplit, QifTransaction
 from qdf_tools.sqlite_export import link_transfers, write_transactions
@@ -1124,7 +1125,42 @@ def test_write_transactions_materializes_tags_table(tmp_path):
 
     with sqlite3.connect(destination) as connection:
         assert connection.execute("SELECT tag FROM transactions").fetchone() == ("Vacation",)
-        assert connection.execute("SELECT name FROM tags").fetchall() == [("Vacation",)]
+        assert connection.execute("SELECT name, is_hidden, description FROM tags").fetchall() == [
+            ("Vacation", 0, None)
+        ]
+
+
+def test_write_qdb_tag_metadata_to_sqlite(tmp_path):
+    tag_rows = [
+        (9001, "Example Hidden Described", 1, "Synthetic hidden tag note"),
+        (9002, "Example Visible Described", 0, "Synthetic visible tag note"),
+        (9003, "Example Hidden Bare", 1, None),
+        (9004, "Example Visible Bare", 0, None),
+    ]
+    records = []
+    for handle, name, is_hidden, description in tag_rows:
+        record = bytearray(135)
+        struct.pack_into("<I", record, 0, handle)
+        record[4 : 4 + len(name)] = name.encode("ascii")
+        record[0x41 : 0x41 + len(description or "")] = (description or "").encode("ascii")
+        record[0x83] = is_hidden
+        records.append(record)
+    (tmp_path / "qdb-type-07f.bin").write_bytes(
+        struct.pack("<II", 135, len(records)) + b"".join(records)
+    )
+
+    destination = tmp_path / "export.sqlite"
+    names = [name for _, name, _, _ in tag_rows]
+    write_transactions(destination, [], tags=names)
+    assert write_qdb_tag_catalog_to_sqlite(tmp_path, destination) == 4
+
+    with sqlite3.connect(destination) as connection:
+        assert (
+            connection.execute(
+                "SELECT qdb_handle, name, is_hidden, description FROM tags ORDER BY qdb_handle"
+            ).fetchall()
+            == tag_rows
+        )
 
 
 def test_write_qdb_scheduled_transactions_to_sqlite(tmp_path):

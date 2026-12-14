@@ -97,7 +97,7 @@ timestamp as a substitute.
 `source_as_of` (schema 41+) is the source QDF's modification time: use it to say
 how fresh the data is, and report it as unavailable when absent.
 
-`schema_version` identifies the export (61; before 46, an export with saved
+`schema_version` identifies the export (62; before 46, an export with saved
 reports was one higher than one without). Schema 43+
 tables are `STRICT`; a `malformed database schema` error means the reader's
 SQLite is older than 3.37. From schema 46 the saved-report tables always exist
@@ -214,7 +214,9 @@ SELECT SUM(cents) / 100.0 AS net_worth FROM (
 
 ## Tags
 
-`tags` is the catalog (`name`, `qdb_handle`). `transactions.tag` and
+`tags` is the catalog (`name`, `qdb_handle`, `is_hidden`, `description`).
+`is_hidden` is a non-null integer (0 or 1); `description` is NULL when absent.
+`transactions.tag` and
 `transaction_splits.tag` are tag names resolved through the catalog. On schema
 50+, join `tag_id` → `tags.id`; on older extracts, join by name. Likewise
 `transfer_account_id` (→ `accounts.id`) sits beside every `transfer_account`
