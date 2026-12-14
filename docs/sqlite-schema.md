@@ -6,7 +6,7 @@ What the export database contains. The source of truth is `SCHEMA` in
 The home inventory export is a separate database; see
 [qhi-sqlite-schema.md](qhi-sqlite-schema.md).
 
-Current `schema_version`: **66**. Every export has the same tables; the
+Current `schema_version`: **67**. Every export has the same tables; the
 saved-report tables are empty when the source has no saved reports. Schema
 changes in each release are listed in the [changelog](../CHANGELOG.md).
 
@@ -129,12 +129,12 @@ One row per Quicken account, including closed and hidden ones.
 Not checked in real files: the `Savings`, `DRIP` and `529` subtypes, and IRA
 types other than `Unspecified`, `Traditional` and `Roth`.
 
-### `catalog_only_accounts`
+### `orphaned_accounts`
 
-Accounts in Quicken's name catalog that its account list leaves out, so they
-have no `accounts` row: `qdb_handle`, `name` and `account_type`. They look like
-deleted accounts that a budget still refers to. Budget lines that target one
-get `budget_analytics.category_status = 'catalog_account'`.
+Accounts that budgets or reports still refer to but that Quicken no longer
+lists, usually because they were deleted. They have no `accounts` row:
+`qdb_handle`, `name` and `account_type`. Budget lines that target one
+get `budget_analytics.category_status = 'orphaned_account'`.
 
 ### `categories`
 
@@ -557,7 +557,7 @@ is kept. `category_status` says what the line resolved to:
 | `group` | A `:ZZZZZ` group remainder, assigned to its parent. |
 | `budget_group` | A group row. |
 | `account` | A transfer, loan or savings-goal account. |
-| `catalog_account` | An account found only in `catalog_only_accounts`. |
+| `orphaned_account` | An account found only in `orphaned_accounts`. |
 | `paycheck` | A paycheck. |
 | `unresolved` | An unknown kind, or a handle missing from its table. |
 

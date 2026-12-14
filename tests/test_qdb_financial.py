@@ -432,7 +432,7 @@ def test_export_keeps_catalog_accounts_missing_from_the_native_list(tmp_path):
     export_qdb_financial_to_sqlite(source, destination)
     with sqlite3.connect(destination) as db:
         assert db.execute("SELECT name FROM accounts").fetchall() == [("Checking",)]
-        assert db.execute("SELECT * FROM catalog_only_accounts").fetchall() == [
+        assert db.execute("SELECT * FROM orphaned_accounts").fetchall() == [
             (6, "ACCT_9", "Banking")
         ]
         db.executemany(
@@ -444,7 +444,7 @@ def test_export_keeps_catalog_accounts_missing_from_the_native_list(tmp_path):
         )
         assert db.execute(
             "SELECT item_index, category_status FROM budget_analytics ORDER BY item_index"
-        ).fetchall() == [(0, "account"), (1, "catalog_account"), (2, "unresolved")]
+        ).fetchall() == [(0, "account"), (1, "orphaned_account"), (2, "unresolved")]
 
 
 def test_export_metadata_investment_counts_exclude_internal_account_rows(tmp_path):
