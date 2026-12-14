@@ -30,7 +30,7 @@ Common extract designs include:
 - `transactions` with one parent row per transaction and `transaction_splits` containing category/payee/amount detail;
 - the revised native export's register-first `transactions` rows (QDB register records) with parallel FI/download rows in `transaction_downloads`;
 - canonical posting tables such as `transaction_lines`;
-- `scheduled_transactions` / `scheduled_transaction_splits` for Quicken's scheduled bills, deposits, and transfers (future instances only; never add them to ledger totals). `entry_mode` (schema 47+) says whether Quicken only reminds (`remind`) or enters the transaction itself (`auto_enter`), `lead_days` days before `next_date`; `loan_id` (schema 65+) marks a loan's payment schedule;
+- `scheduled_transactions` / `scheduled_transaction_splits` for Quicken's scheduled bills, deposits, and transfers (future instances only; never add them to ledger totals). `entry_mode` says whether Quicken only reminds (`remind`) or enters the transaction itself (`auto_enter`), `lead_days` days before `next_date`; `loan_id` marks a loan's payment schedule;
 - specialized tables for investments, balances, or reports.
 
 Determine which design is present before aggregating. If splits exist, do not sum a `--Split--` parent together with its split rows. Confirm whether amounts are stored as decimal values, integer minor units such as cents, or signed values whose direction must be inferred from account type and transaction type.
@@ -65,23 +65,6 @@ For budgets, identify the budget, period grain, category/account dimension, and 
 
 `PRAGMA quick_check = ok`, foreign-key checks, and amount reconciliation support structural consistency. They do not prove that the export contains every Quicken table, that semantic labels match the Quicken UI, or that the extract faithfully represents a full QDF. Say "the extract contains" rather than "Quicken contains" unless independently verified.
 
-## Names in older extracts
-
-Check `schema_version` before using a table or view name. These were renamed
-for v0.3.0:
-
-| Current name | Schema | Earlier name |
-|---|---|---|
-| `account_orphans` | 70+ | `orphaned_accounts` (67–69), `catalog_only_accounts` (before 67) |
-| `security_lot_sales` | 68+ | `lot_assignments` |
-| `budgets.target_qdb_handle` | 71+ | `category_qdb_handle` |
-| `budget_category_remainders` | 72+ | `category_group_sentinels` |
-| `transaction_downloads` | 73+ | `fi_transactions` |
-| `budget_lines` | 73+ | `budget_analytics` |
-| `report_settings` | 73+ | `report_readable` |
-| `paycheck_splits` | 73+ | `paycheck_items` |
-| `banking_account_balances`, `investment_account_balances`, `investment_position_balances` | 73+ | `*_balance_intervals` |
-
 ## Export-specific provenance
 
 The supported input is a complete extracted QDF directory (produced on Windows)
@@ -105,20 +88,18 @@ WHERE key IN (
 ORDER BY key;
 ```
 
-`export_date` (schema 41+) is the ISO (`YYYY-MM-DD`) date on which the
-SQLite database was materialized; before schema 50 the same date is also under
-`extract_date`, and before schema 41 only there. Validate it with
+`export_date` is the ISO (`YYYY-MM-DD`) date on which the SQLite database
+was written. Validate it with
 `date(value) IS NOT NULL` and report it as unavailable when the key is absent
 or invalid. Do not use the latest transaction date or the database file
 timestamp as a substitute.
-`source_as_of` (schema 41+) is the source QDF's modification time: use it to say
+`source_as_of` is the source QDF's modification time: use it to say
 how fresh the data is, and report it as unavailable when absent.
 
-`schema_version` identifies the export (73; before 46, an export with saved
-reports was one higher than one without). Schema 43+
-tables are `STRICT`; a `malformed database schema` error means the reader's
-SQLite is older than 3.37. From schema 46 the saved-report tables always exist
-(empty without reports). Native account handles appear only when the QDF
+`schema_version` identifies the export; this reference describes 73. Tables
+are `STRICT`; a `malformed database schema` error means the reader's SQLite is
+older than 3.37. The saved-report tables always exist (empty without
+reports). Native account handles appear only when the QDF
 extraction contains them. Do not infer that a missing optional
 table means an empty Quicken feature. Report it as unavailable in this export.
 
@@ -142,23 +123,23 @@ exports of the same file.
 
 ## Account details
 
-From schema 55, `accounts.account_type` remains `Investing` for investment
+`accounts.account_type` is `Investing` for investment
 accounts. Use `account_subtype` for Brokerage, 401(k), IRA, DRIP or 529.
 To reproduce Quicken's IRA test, also require `is_single_mutual_fund = 0`.
 Keep `ira_type = 'Unspecified'` distinct from Traditional, Roth and NULL.
 `is_tax_deferred` records Quicken's setting independently of the designation.
-Older sidecars supply only the subtype. NULL flags mean unknown.
+NULL flags mean unknown.
 
 Use positive `credit_limit_cents` values for credit utilization. Match balance
 units before dividing and report missing or zero limits separately. The limit
 is a snapshot, so historical utilization needs independent limit history.
 
-Schema 66+ `accounts.fi_bid` is Quicken's financial-institution ID (the
+`accounts.fi_bid` is Quicken's financial-institution ID (the
 "Quicken BID" in the institution's contact info), not an OFX `FID`. Use it to
 group accounts by institution; the export has no institution names, and a
 disconnected account may keep an old BID. NULL means none recorded.
 
-Schema 66+ `accounts.is_positions_only` = 1 marks an investment account in
+`accounts.is_positions_only` = 1 marks an investment account in
 Quicken's positions-only (simple) tracking mode (NULL for other account types).
 These accounts still have downloaded transactions, but Quicken derives their
 holdings from the positions the institution reports, so share and cost figures
@@ -167,10 +148,7 @@ holdings or cost basis for them.
 
 ## Banking balance provenance
 
-Use the interval predicate for every as-of query. Before schema 50 each
-banking account also has a `NULL`-dated opening row (balance 0 until its
-first date); the `balance_date IS NULL` branch below keeps it for those
-extracts. From schema 50 there is no such row, so a date before an account's
+Use the interval predicate for every as-of query. A date before an account's
 first transaction matches nothing: the account had no activity yet. Bind `:account_name` and ISO `:as_of_date`, validate the date, and
 apply both boundaries. For positions, select the latest effective row per
 security. If no effective row exists, report that the extract has no balance
@@ -188,7 +166,7 @@ WHERE a.name = :account_name
   AND a.is_closed = 0
   AND a.is_separate = 0
   AND date(:as_of_date) IS NOT NULL
-  AND (b.balance_date IS NULL OR b.balance_date <= date(:as_of_date))
+  AND b.balance_date <= date(:as_of_date)
   AND (b.next_balance_date IS NULL OR date(:as_of_date) < b.next_balance_date);
 ```
 
@@ -201,10 +179,9 @@ register-backed balance when they represent the same ledger entries.
 
 ### Other non-investment accounts
 
-`banking_account_balance_periods` covers `Banking`, `Cash` and, from schema 69,
-`Credit Card` accounts (`Bank` instead of `Banking` before schema 50). Card
-balances are negative when money is owed.
-For loan, asset, house and vehicle accounts (and cards before schema 69), sum `transactions`
+`banking_account_balance_periods` covers `Banking`, `Cash` and `Credit Card`
+accounts. Card balances are negative when money is owed.
+For loan, asset, house and vehicle accounts, sum `transactions`
 up to the date. Opening balances are ordinary rows, so they are included.
 Split parents carry the full amount, so do not add their split lines.
 
@@ -214,9 +191,6 @@ Split parents carry the full amount, so do not add their split lines.
 - Some accounts have no opening-balance row (e.g. assets entered by later
   revaluation, loans set up mid-life). Their computed balance is right today
   but can be wrong for early dates; say so when reporting history.
-- `*_cents` columns are schema 41+ (`transaction_downloads.amount_cents` and
-  `scheduled_transactions.stored_amount_cents` are 43+). On older extracts use
-  `CAST(ROUND(amount_numeric * 100) AS INTEGER)` instead.
 
 ```sql
 -- Balance of one account as of a date
@@ -237,7 +211,7 @@ SELECT SUM(cents) / 100.0 AS net_worth FROM (
   UNION ALL
   SELECT SUM(p.total_value_cents)
   FROM investment_account_balance_periods AS p
-  WHERE (p.balance_date IS NULL OR p.balance_date <= date(:as_of_date))
+  WHERE p.balance_date <= date(:as_of_date)
     AND (p.next_balance_date IS NULL OR date(:as_of_date) < p.next_balance_date)
 );
 ```
@@ -247,15 +221,15 @@ SELECT SUM(cents) / 100.0 AS net_worth FROM (
 `tags` is the catalog (`name`, `qdb_handle`, `is_hidden`, `description`).
 `is_hidden` is a non-null integer (0 or 1); `description` is NULL when absent.
 `transactions.tag` and
-`transaction_splits.tag` are tag names resolved through the catalog. On schema
-50+, join `tag_id` → `tags.id`; on older extracts, join by name. Likewise
+`transaction_splits.tag` are tag names resolved through the catalog; join
+`tag_id` → `tags.id`. Likewise
 `transfer_account_id` (→ `accounts.id`) sits beside every `transfer_account`
 and `transactions.security_id` (→ `securities.id`) beside `security`. For tag
 totals, apply SKILL.md rule 6 (split rows; exclude the `--Split--` parent).
 
 ## Notes, flags and attachments
 
-Schema 56+. `transaction_notes` has one row per transaction with a Quicken
+`transaction_notes` has one row per transaction with a Quicken
 note or flag (`transaction_id` primary key → `transactions.id`; `note`,
 `is_flagged`, `flag_color` `Red`/`Yellow`/`Green`/`Blue`/`White`, `NULL` when
 unflagged). Only Green is confirmed from a saved file; say so when a colour
@@ -277,7 +251,7 @@ ORDER BY t.transaction_date DESC;
 
 ## Security lot sales
 
-Schema 68+ (`lot_assignments` in schema 59–67). `security_lot_sales` holds only the sell-to-lot matches the user
+`security_lot_sales` holds only the sell-to-lot matches the user
 chose (specific ID): `acquisition_transaction_id` and `closing_transaction_id`
 (→ `transactions.id`), `close_date`, `shares_in_lot_terms` (before later
 splits) and `shares_in_close_terms` (the sell's terms; per sell they sum to
@@ -286,16 +260,15 @@ when `securities.uses_average_cost` = 1 (probable meaning), at report time.
 Open lots, remaining shares and cost basis are not in the export; if asked,
 say so, and label anything derived from these rows as your own computation.
 
-Schema 64+ `securities` also has `is_watched`, `is_hidden`, `download_quotes`,
+`securities` also has `is_watched`, `is_hidden`, `download_quotes`,
 `asset_class_code`/`asset_class` (US labels; the code is authoritative), and
 `security_type` (label from the code qaccess returns; NULL when unresolved, zero, or
 unknown; `security_type_code` is the code and `security_type_index` the raw byte). These
 are NULL for extracts without the 0x0f2 record.
 
-`securities.cusip_id` (schema 66+; `cusip_id_fallback` in schema 64-65) is the
-security's current ID from the Security List CUSIP field. It may hold a CUSIP, a
-ticker or another ID, so check its shape before treating it as a CUSIP. Schema
-64-65 exports also have `security_cusip_ids` and `cusip_cache_count`; ignore them.
+`securities.cusip_id` is the security's current ID from the Security List
+CUSIP field. It may hold a CUSIP, a ticker or another ID, so check its shape
+before treating it as a CUSIP.
 
 ```sql
 SELECT c.transaction_date, a.transaction_date AS acquired,
@@ -308,31 +281,27 @@ ORDER BY c.transaction_date, acquired;
 
 ## Category hierarchy and transfer pairing
 
-Check the columns before using them; older extracts lack them.
-
-- Category metadata (schema 58+): `categories.description`, `group_name` and
-  `group_id` (`group_qdb_handle` before schema 65) describe the native category
-  catalog. From schema 65, `group_id` → `category_groups.id` (`sort_index`,
-  `name`). Before 65, `group_name` came from the tag catalog and is wrong; do
-  not use it. `tax_line_item_ref`
-  is a numeric tax reference; `tax_line_item_label` (schema 60+) is the displayed
+- Category metadata: `categories.description`, `group_name` and `group_id`
+  describe the native category catalog; `group_id` → `category_groups.id`
+  (`sort_index`, `name`). `tax_line_item_ref`
+  is a numeric tax reference; `tax_line_item_label` is the displayed
   line-item label from Quicken's tax schedule. Both can be `NULL` when
   unavailable; the label is `NULL` unless the export had the schedule. Check
-  `metadata.tax_schedule_sha256` (schema 60+) to see whether one was used.
-- `categories.is_hidden` (schema 61+) is 1 when Quicken hides the category in
+  `metadata.tax_schedule_sha256` to see whether one was used.
+- `categories.is_hidden` is 1 when Quicken hides the category in
   the Category List and 0 otherwise. It is non-null, and hidden categories
   remain in the export.
-- `category_id` (schema 33+) on `transactions`, `transaction_splits`,
+- `category_id` on `transactions`, `transaction_splits`,
   `scheduled_transactions`, and `scheduled_transaction_splits` →
   `categories.id`. It is `NULL` for transfers, `--Split--` parents, and
   uncategorized rows.
-- `categories.parent_id` and `depth` (schema 33+) encode `Parent:Child`.
+- `categories.parent_id` and `depth` encode `Parent:Child`.
   Every ancestor exists as its own row, even if Quicken stored no handle for it.
-- `transactions.transfer_transaction_id` (schema 35+) → the other transfer leg.
+- `transactions.transfer_transaction_id` → the other transfer leg.
   A split-parent leg stays `NULL` because one split can transfer to several
   accounts. `transfer_qdb_register_ref` is raw Quicken data reused on
   non-transfer rows; do not join on it.
-- `transaction_splits.transfer_transaction_id` (schema 37+) → the leg for a
+- `transaction_splits.transfer_transaction_id` → the leg for a
   transfer line inside a split. It is set only for a unique account-and-opposite-amount
   pair in both directions; `NULL` otherwise, so do not read `NULL` as "no leg".
   Use it to find the leg for one line: `SELECT * FROM transaction_splits WHERE
@@ -350,7 +319,7 @@ WITH RECURSIVE lineage(id, top_id) AS (
 ),
 lines AS (
   SELECT t.transaction_date, COALESCE(s.category_id, t.category_id) AS category_id,
-         COALESCE(s.amount_cents, t.amount_cents) AS cents  -- schema 41+
+         COALESCE(s.amount_cents, t.amount_cents) AS cents
   FROM transactions t
   LEFT JOIN transaction_splits s ON s.transaction_id = t.id
 )
@@ -422,8 +391,7 @@ Investment amounts and transfer names:
   amount. It is not the cash effect for `SoldX`, `Removed`, `Added`, or `BoughtX`.
 - `transactions.transfer_account` names the other account on investment rows,
   from the linked leg or the transfer handle. It is never the row's own account.
-- `investment_transactions.transfer_account_qdb_handle` (`transfer_account`
-  before schema 50) is a QDB account handle. Join
+- `investment_transactions.transfer_account_qdb_handle` is a QDB account handle. Join
   `accounts.qdb_handle`, not `accounts.id`.
 
 For FI/register reconciliation, join only through the recorded register link:
@@ -462,12 +430,11 @@ investment materialization, not ordinary signed share deltas.
 
 ## Budgets
 
-`year` and `month` are the calendar month of each amount (schema 49+).
+`year` and `month` are the calendar month of each amount.
 A budget can start in any month: `budget_date` is the first day of each budget
 year and `fiscal_year` is Quicken's label for it, the calendar year for a
 January start, else the year it ends (an April 2026 start is `2027`, covering
-2026-04 through 2027-03). Before schema 49, `month` was the storage slot, so
-for a budget not starting in January slot 1 is the `budget_date` month.
+2026-04 through 2027-03).
 
 First discover budget candidates covering the requested year range:
 
@@ -495,9 +462,7 @@ A parent category with children has three rows per month, distinguished by
 - `flags & 0x0020` set: rollup row. Its `budget_amount` is
   computed, as Quicken displays it: the parent's own rows plus the rows of
   each descendant category that is in the budget, along with every category
-  between it and the parent. Older exports store Quicken's cached value, which
-  Quicken ignores and which can be stale (about 1.19 billion in a real
-  export); recompute it from the other rows instead.
+  between it and the parent.
 - `flags & 0x8000` set: the parent's own amount (Quicken's "Everything else"
   line under that parent).
 - A third row that has carried zero.
@@ -554,22 +519,16 @@ ORDER BY p.name, p.qdb_handle, i.line_number;
 ```
 
 Alternatively, read only the rollup rows for top-level parents;
-each equals its own rows plus its in-budget descendants' rows. `target_qdb_handle` (`category_qdb_handle` in schema 50–70, `category_qid`
-before 50) can be a category, account, paycheck or budget-group handle;
-`budgets.target_kind` (schema 53+) says which. From schema 71,
-`budget_lines.account_id` and `account_name` resolve transfer, loan and
-savings-goal targets (an orphaned account has a name but no id); use them
-instead of joining by hand. On older extracts, join loan targets (kind 17,
-non-group rows) to `accounts.record_qid` (schema 59+), never
-`accounts.qdb_handle`.
+each equals its own rows plus its in-budget descendants' rows. `target_qdb_handle` can be a category, account, paycheck or budget-group
+handle; `budgets.target_kind` says which. `budget_lines.account_id` and
+`account_name` resolve transfer, loan and savings-goal targets (an orphaned
+account has a name but no id); use them instead of joining by hand.
 Use `budget_lines.category_status` to classify each line
 instead of guessing: `category`, `group` (a `:ZZZZZ` sentinel, `category_name`
 is its parent), `account` (a transfer, loan, or savings-goal account),
 `orphaned_account` (a transfer or savings goal whose handle is only in
 `account_orphans`, an account Quicken no longer lists, likely deleted, with
-no `accounts` row; before schema 67 the status was `catalog_account` and the
-table `catalog_only_accounts`; in schema 67–69 the table was
-`orphaned_accounts`),
+no `accounts` row),
 `paycheck` (`paycheck_name` is set), `budget_group` (a group row, flag
 `0x0001`; its handle is a group ID, not a target), or `unresolved` (the handle
 is missing from the table its kind names, or the kind is unknown).
@@ -579,7 +538,7 @@ per-target sums unless you have checked them.
 `unresolved` rows keep their `budget_amount`; include or exclude them
 explicitly and say which you did.
 
-Budget groups (schema 65+): `budgets.group_name` (also in `budget_lines`)
+Budget groups: `budgets.group_name` (also in `budget_lines`)
 names each line's group for that budget year: a category group from
 `category_groups`, or Quicken's fixed `Paychecks`, `Loan Payments` or
 `Savings Goals`. It is `NULL` when `group_id` is 0 (no group) or the category
@@ -589,7 +548,7 @@ current group.
 
 ## Loans
 
-On schema 65+, `loans` has one row per loan account (`account_id`), with
+`loans` has one row per loan account (`account_id`), with
 `lender`, `original_balance_cents`, `original_years` (inferred),
 `payments_per_year`, `opening_date`, `payment_kind` and `pay_from_account_id`.
 `loan_rate_changes` (`loan_id`, `effective_date`, `rate_percent`,
@@ -619,8 +578,7 @@ ORDER BY report_name, qdb_qid, component_index;
 
 Then inspect `report_components`, `report_filter_groups`, and
 `report_filter_values` for the requested report. Filter groups have
-`semantic_kind` `account`, `category` or `tag` (schema 48+; earlier exports
-also hold `unknown` groups and raw `*_words` tables). Filter
+`semantic_kind` `account`, `category` or `tag`. Filter
 values use native `entity_ref` handles; resolve accounts through
 `accounts.qdb_handle` and categories through `categories.qdb_handle`.
 When reproducing report totals, exclude resolved accounts where
