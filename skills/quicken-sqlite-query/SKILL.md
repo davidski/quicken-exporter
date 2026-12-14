@@ -30,7 +30,7 @@ description: Query user-selected SQLite databases containing Quicken extracts fo
    - Report fields the extract does not have.
 4. **Use the right ledger.** Use `transactions` as the register-first surface
    for ordinary analysis and `transactions.payee` for displayed payees. Use
-   `fi_transactions` only for download-specific data or explicit reconciliation
+   `transaction_downloads` only for download-specific data or explicit reconciliation
    through `register_transaction_id`; use `investment_transactions` for native
    shares, prices, types, and transfer metadata, and `transactions.amount` for the
    cash effect of investment rows. Never union or deduplicate these families by
@@ -109,7 +109,7 @@ before using them and report deliberate differences:
   `transaction_splits`, `categories`, `tags`, `metadata`
 - Notes and attachments (schema 56+): `transaction_notes`,
   `transaction_attachments`
-- FI and investment: `fi_transactions`, `investment_transactions`,
+- FI and investment: `transaction_downloads`, `investment_transactions`,
   `securities`, `security_prices`, `security_lot_sales` (schema 68+; `lot_assignments` in 59–67)
 - Scheduled: `scheduled_transactions`, `scheduled_transaction_splits`
   (upcoming bills/deposits; not posted ledger rows)
@@ -117,16 +117,16 @@ before using them and report deliberate differences:
   `investment_account_balance_periods`,
   `investment_position_balance_periods`
 - Plans and reports: `budgets`, `reports`, `report_components`,
-  `report_filter_groups`, `report_filter_values`, `report_readable`
-- Paycheck definitions: `paychecks`, `paycheck_items`
-- Optional convenience views: `banking_account_balance_intervals`,
-  `investment_account_balance_intervals`,
-  `investment_position_balance_intervals`, `budget_analytics`,
+  `report_filter_groups`, `report_filter_values`, `report_settings`
+- Paycheck definitions: `paychecks`, `paycheck_splits`
+- Optional convenience views: `banking_account_balances`,
+  `investment_account_balances`,
+  `investment_position_balances`, `budget_lines`,
   `unpaired_transfers` (transfer rows with no linked other leg; may hold a
   residue of historical or zero-amount rows, so compare against a prior extract
   rather than expecting zero)
 
-Exports write `schema_version` 72; the saved-report tables always exist and are
+Exports write `schema_version` 73; the saved-report tables always exist and are
 empty when the source has none. Rows have no guaranteed order (before schema 50,
 `transactions` happened to come back newest-first), so always use `ORDER BY`. Schema 43+ tables are `STRICT` and need SQLite
 3.37 or later. Native exports fill `transactions.tag` and

@@ -6,7 +6,7 @@ What the export database contains. The source of truth is `SCHEMA` in
 The home inventory export is a separate database; see
 [qhi-sqlite-schema.md](qhi-sqlite-schema.md).
 
-Current `schema_version`: **72**. Every export has the same tables; the
+Current `schema_version`: **73**. Every export has the same tables; the
 saved-report tables are empty when the source has no saved reports. Schema
 changes in each release are listed in the [changelog](../CHANGELOG.md).
 
@@ -45,7 +45,7 @@ cannot open a database with `STRICT` tables and report a malformed schema.
 ```mermaid
 erDiagram
     accounts ||--o{ transactions : account_id
-    accounts ||--o{ fi_transactions : account_id
+    accounts ||--o{ transaction_downloads : account_id
     accounts ||--o{ investment_transactions : account_id
     accounts ||--o{ banking_account_balance_periods : account_id
     accounts ||--o{ investment_account_balance_periods : account_id
@@ -73,7 +73,7 @@ erDiagram
     tags |o--o{ transaction_splits : tag_id
     accounts |o--o{ transactions : transfer_account_id
     securities |o--o{ transactions : security_id
-    transactions |o--o{ fi_transactions : register_transaction_id
+    transactions |o--o{ transaction_downloads : register_transaction_id
     transactions |o--o{ investment_transactions : transaction_id
     securities ||--o{ security_prices : security_id
     securities |o--o{ investment_transactions : security_id
@@ -134,7 +134,7 @@ types other than `Unspecified`, `Traditional` and `Roth`.
 Accounts that budgets or reports still refer to but that Quicken no longer
 lists, usually because they were deleted. They have no `accounts` row:
 `qdb_handle`, `name` and `account_type`. Budget lines that target one
-get `budget_analytics.category_status = 'orphaned_account'`.
+get `budget_lines.category_status = 'orphaned_account'`.
 
 ### `categories`
 
@@ -266,7 +266,7 @@ exports remain. An attachment that can't be read is counted in the export's
 warning and has `NULL` size, hash and path. Cloud-only attachments are
 untested.
 
-### `fi_transactions`
+### `transaction_downloads`
 
 Transactions as downloaded from the bank, matched to the register where
 possible.
@@ -381,7 +381,7 @@ Holdings history per security: `account_id`, `security_id`, `shares`, `price`
 and `market_value` per period. Primary key
 `(account_id, security_id, balance_date)`.
 
-### `paychecks`, `paycheck_items`
+### `paychecks`, `paycheck_splits`
 
 Saved paycheck definitions and their lines. Decoded from Quicken 27.1 only.
 
@@ -392,7 +392,7 @@ Saved paycheck definitions and their lines. Decoded from Quicken 27.1 only.
 | `name` | Paycheck name. |
 | `gross_amount` | Sum of lines with `line_type = 1`, or the stored gross when there are no lines. |
 
-| `paycheck_items` column | Meaning |
+| `paycheck_splits` column | Meaning |
 |---|---|
 | `paycheck_qdb_handle`, `line_number` | Paycheck and line position. Primary key. |
 | `target_kind` | `account`, `category`, or `unresolved`. |
@@ -516,14 +516,14 @@ Monthly budget amounts. Primary key `(budget_qid, year, month, item_index)`.
 - **Keep old exports if you need budget history.** Quicken can
   [drop historical budget items](https://github.com/davidski/quicken-qdf-format/blob/main/docs/budgets.md#historical-budget-maintenance)
   without a budget edit. An item with no target stays, as `unresolved` in
-  `budget_analytics`.
+  `budget_lines`.
 
 ### `budget_category_remainders`
 
 Quicken's hidden `Parent:ZZZZZ` categories. Budgets use one to hold the rest
 of a parent category, the part not under any of its subcategories. Columns:
 `qdb_handle`, `name` (such as `Food:ZZZZZ`) and `parent_name` (such as
-`Food`). They are never in `categories`, and `budget_analytics` assigns their
+`Food`). They are never in `categories`, and `budget_lines` assigns their
 lines to the parent.
 
 ### Saved reports
@@ -541,14 +541,14 @@ Quicken's saved reports, mainly for reproducing them.
 
 | View | Contents |
 |---|---|
-| `banking_account_balance_intervals` | Banking, cash and credit card balance periods with `account_name`, `account_type` and `balance`. |
-| `investment_account_balance_intervals` | Investment account periods with account name and type. |
-| `investment_position_balance_intervals` | Position periods with account name and type, `security_name` and `symbol`. |
-| `budget_analytics` | `budgets` with each target resolved; see below. |
-| `report_readable` | Reports flattened with their components and selected filters. |
+| `banking_account_balances` | Banking, cash and credit card balance periods with `account_name`, `account_type` and `balance`. |
+| `investment_account_balances` | Investment account periods with account name and type. |
+| `investment_position_balances` | Position periods with account name and type, `security_name` and `symbol`. |
+| `budget_lines` | `budgets` with each target resolved; see below. |
+| `report_settings` | Reports flattened with their components and selected filters. |
 | `unpaired_transfers` | Transfers with no linked other leg, excluding opening balances, with `account_name`. Some old or zero-amount rows always remain; compare with an earlier export rather than expecting none. |
 
-`budget_analytics` resolves each line only in the table its `target_kind`
+`budget_lines` resolves each line only in the table its `target_kind`
 names. It adds `category_id` and `category_name` (the parent's, for a
 `:ZZZZZ` line), `account_id` and `account_name` (for transfer, loan and
 savings-goal lines; an orphaned account has a name but no id), `paycheck_name`, `is_parent_remainder` (1 for a `:ZZZZZ`
@@ -585,7 +585,7 @@ Every account's balance on a date:
 
 ```sql
 SELECT account_name, balance
-FROM banking_account_balance_intervals
+FROM banking_account_balances
 WHERE balance_date <= '2026-09-30'
   AND (next_balance_date IS NULL OR next_balance_date > '2026-09-30');
 ```

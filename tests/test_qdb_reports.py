@@ -143,7 +143,7 @@ def test_write_qdb_reports_to_existing_sqlite(tmp_path):
         assert connection.execute(
             """SELECT report_name, report_type_name, selected_account_count,
                       selected_accounts, selected_category_count, selected_categories
-               FROM report_readable"""
+               FROM report_settings"""
         ).fetchone() == (
             "CARVINGREPORT",
             "Cash Flow (graph)",
@@ -160,7 +160,7 @@ def test_write_qdb_reports_to_existing_sqlite(tmp_path):
                       account_filter_mode,
                       category_filter_mode_code, category_filter_mode,
                       category_filter_value_count, category_filter_values
-               FROM report_readable"""
+               FROM report_settings"""
         ).fetchone() == (
             2,
             "Cash flow basis",
@@ -183,7 +183,7 @@ def test_write_qdb_reports_to_existing_sqlite(tmp_path):
             """SELECT subtotal, sort_by, transfer_mode_code, transfer_mode,
                           subcategory_mode_code, subcategory_mode,
                           status_not_cleared, status_newly_cleared, status_reconciled
-                   FROM report_readable"""
+                   FROM report_settings"""
         ).fetchone() == (None, None, 0, None, 0, None, None, None, None)
         # Only decoded filter groups are stored.
         assert connection.execute(

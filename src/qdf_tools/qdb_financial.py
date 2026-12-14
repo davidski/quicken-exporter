@@ -2502,7 +2502,7 @@ def export_qdb_financial_to_sqlite(
         modified = dt.datetime.fromtimestamp(Path(qdf_path).stat().st_mtime)
         source_as_of = modified.astimezone().isoformat(timespec="seconds")
     register_transactions = parse_qdb_register_transactions(directory)
-    fi_transactions = parse_qdb_fi_transactions(directory)
+    transaction_downloads = parse_qdb_transaction_downloads(directory)
     if start_date or end_date:
         register_transactions = [
             transaction
@@ -2511,18 +2511,18 @@ def export_qdb_financial_to_sqlite(
             and (start_date is None or transaction.date >= start_date)
             and (end_date is None or transaction.date <= end_date)
         ]
-        fi_transactions = [
+        transaction_downloads = [
             transaction
-            for transaction in fi_transactions
+            for transaction in transaction_downloads
             if transaction.date is not None
             and (start_date is None or transaction.date >= start_date)
             and (end_date is None or transaction.date <= end_date)
         ]
     # Internal accounts are deleted at the end anyway; drop their downloads now so
-    # the fi_transactions constraints never see rows that would not be exported.
-    fi_transactions = [
+    # the transaction_downloads constraints never see rows that would not be exported.
+    transaction_downloads = [
         transaction
-        for transaction in fi_transactions
+        for transaction in transaction_downloads
         if transaction.account not in QDB_INTERNAL_ACCOUNT_NAMES
     ]
     transactions = register_transactions
@@ -2532,7 +2532,7 @@ def export_qdb_financial_to_sqlite(
         source_name=directory.name,
         source_as_of=source_as_of,
     )
-    write_qdb_fi_transactions_to_sqlite(directory, destination, fi_transactions)
+    write_qdb_transaction_downloads_to_sqlite(directory, destination, transaction_downloads)
     write_qdb_category_catalog_to_sqlite(directory, destination)
     write_qdb_tag_catalog_to_sqlite(directory, destination)
     from .qdb_budgets import write_qdb_budgets_to_sqlite
@@ -2804,7 +2804,7 @@ def write_qdb_scheduled_transactions_to_sqlite(source: str | Path, destination: 
     return len(ids)
 
 
-def parse_qdb_fi_transactions(source: str | Path) -> list[QifTransaction]:
+def parse_qdb_transaction_downloads(source: str | Path) -> list[QifTransaction]:
     """Parse canonical FI/download transactions without register overlays."""
     directory = Path(source)
     transactions = parse_qdb_type13c(directory / "qdb-type-13c.bin")
@@ -2825,7 +2825,7 @@ def parse_qdb_fi_transactions(source: str | Path) -> list[QifTransaction]:
     return transactions
 
 
-def write_qdb_fi_transactions_to_sqlite(
+def write_qdb_transaction_downloads_to_sqlite(
     source: str | Path,
     destination: str | Path,
     transactions: list[QifTransaction],
@@ -2911,9 +2911,9 @@ def write_qdb_fi_transactions_to_sqlite(
                     link_method,
                 )
             )
-        connection.execute("DELETE FROM fi_transactions")
+        connection.execute("DELETE FROM transaction_downloads")
         connection.executemany(
-            """INSERT INTO fi_transactions(
+            """INSERT INTO transaction_downloads(
                 register_transaction_id, account_id, transaction_date, amount, payee,
                 fit_id, qdb_internal_id, qdb_register_ref,
                 link_method

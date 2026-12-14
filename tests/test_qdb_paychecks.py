@@ -69,7 +69,7 @@ def test_paychecks_decode_lines_and_gross(tmp_path):
         ]
         assert connection.execute(
             "SELECT line_number, target_qdb_handle, target_kind, category_id, account_id, "
-            "line_type, amount, amount_cents FROM paycheck_items ORDER BY line_number"
+            "line_type, amount, amount_cents FROM paycheck_splits ORDER BY line_number"
         ).fetchall() == [
             (1, 7001, "category", 1, None, 1, "123.45", 12_345),
             (2, 7002, "account", None, 1, 2, "-23.00", -2_300),

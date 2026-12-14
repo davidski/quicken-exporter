@@ -123,7 +123,7 @@ def write_qdb_paychecks_to_sqlite(source: str | Path, destination: str | Path) -
                 "SELECT id, qdb_handle FROM accounts WHERE qdb_handle IS NOT NULL"
             )
         }
-        connection.execute("DELETE FROM paycheck_items")
+        connection.execute("DELETE FROM paycheck_splits")
         connection.execute("DELETE FROM paychecks")
         connection.executemany(
             "INSERT INTO paychecks(qdb_handle, record_qid, name, gross_amount) VALUES (?, ?, ?, ?)",
@@ -138,7 +138,7 @@ def write_qdb_paychecks_to_sqlite(source: str | Path, destination: str | Path) -
             ),
         )
         connection.executemany(
-            "INSERT INTO paycheck_items("
+            "INSERT INTO paycheck_splits("
             "paycheck_qdb_handle, line_number, target_qdb_handle, line_type, flags, amount, "
             "target_kind, category_id, account_id) "
             "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",

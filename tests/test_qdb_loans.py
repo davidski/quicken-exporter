@@ -138,8 +138,7 @@ def test_category_groups_and_budget_group_names(tmp_path):
             "SELECT name, group_id, group_name FROM categories ORDER BY name"
         ).fetchall() == [("Dining", None, None), ("Groceries", 1, "Example Essentials")]
         assert connection.execute(
-            "SELECT item_index, group_name FROM budget_analytics WHERE month = 1 "
-            "ORDER BY item_index"
+            "SELECT item_index, group_name FROM budget_lines WHERE month = 1 ORDER BY item_index"
         ).fetchall() == [
             (0, "Example Essentials"),
             (1, "Example Essentials"),
