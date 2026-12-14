@@ -59,6 +59,13 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Report PSScriptAnalyzer findings
+        continue-on-error: true
+        shell: powershell
+        run: |
+          Install-Module PSScriptAnalyzer -RequiredVersion 1.24.0 -Scope CurrentUser -Force
+          .\scripts\windows\Invoke-PSScriptAnalyzerReport.ps1
+
       - name: Package, then install from a local release
         shell: powershell
         run: |

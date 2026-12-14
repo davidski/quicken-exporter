@@ -20,6 +20,20 @@
       "/^scripts/.+\\.py$/"
     ]
   },
+  "customManagers": [
+    {
+      "customType": "regex",
+      "managerFilePatterns": [
+        "/^(\\.github/workflows/ci\\.yml|scripts/windows/Invoke-PSScriptAnalyzerReport\\.ps1)$/"
+      ],
+      "matchStrings": [
+        "PSScriptAnalyzer -RequiredVersion (?<currentValue>\\d+\\.\\d+\\.\\d+)"
+      ],
+      "depNameTemplate": "PowerShell/PSScriptAnalyzer",
+      "datasourceTemplate": "github-releases",
+      "versioningTemplate": "semver"
+    }
+  ],
   "packageRules": [
     {
       "description": "Automerge after CI: GitHub Actions (non-major)",

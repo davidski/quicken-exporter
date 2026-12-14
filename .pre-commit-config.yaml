@@ -22,3 +22,11 @@ repos:
   hooks:
     - id: rumdl-check
       exclude: ^CHANGELOG\.md$
+- repo: local
+  hooks:
+    - id: psscriptanalyzer
+      name: PSScriptAnalyzer (report only)
+      entry: uv run --script scripts/windows/report_psscriptanalyzer.py
+      language: system
+      files: \.(ps1|psm1|psd1)$
+      pass_filenames: false
