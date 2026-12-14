@@ -574,7 +574,7 @@ BALANCE_PERIODS_SQL = """
 WITH banking_accounts AS (
     SELECT id AS account_id
     FROM accounts
-    WHERE account_type IN ('Banking', 'Cash')
+    WHERE account_type IN ('Banking', 'Cash', 'Credit Card')
 ),
 daily_changes AS (
     SELECT
@@ -740,7 +740,7 @@ def write_transactions(
         connection.executemany(
             "INSERT INTO metadata(key, value) VALUES (?, ?)",
             [
-                ("schema_version", "68"),
+                ("schema_version", "69"),
                 ("export_date", dt.date.today().isoformat()),
             ]
             + ([("source_name", source_name)] if source_name else [])

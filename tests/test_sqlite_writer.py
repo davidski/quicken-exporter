@@ -64,7 +64,7 @@ def test_records_export_with_splits_accounts_and_schema_metadata(tmp_path):
             "Weekly shop",
         )
         assert db.execute("SELECT value FROM metadata WHERE key = 'schema_version'").fetchone() == (
-            "68",
+            "69",
         )
         export_date = db.execute("SELECT value FROM metadata WHERE key = 'export_date'").fetchone()[
             0
@@ -77,6 +77,42 @@ def test_records_export_with_splits_accounts_and_schema_metadata(tmp_path):
             "FROM banking_account_balance_intervals "
             "WHERE balance_date = '2024-12-31'"
         ).fetchone() == ("Checking", -4250)
+
+
+def test_credit_card_accounts_get_balance_periods(tmp_path):
+    destination = tmp_path / "export.sqlite"
+    write_transactions(
+        destination,
+        [
+            QifTransaction(
+                account="Visa",
+                account_type="Credit Card",
+                date=dt.date(2024, 1, 1),
+                amount=Decimal("-50.00"),
+            ),
+            QifTransaction(
+                account="Visa",
+                account_type="Credit Card",
+                date=dt.date(2024, 1, 5),
+                amount=Decimal("20.00"),
+            ),
+            QifTransaction(
+                account="Car loan",
+                account_type="Loan",
+                date=dt.date(2024, 1, 1),
+                amount=Decimal("-900.00"),
+            ),
+        ],
+    )
+
+    with sqlite3.connect(destination) as db:
+        assert db.execute(
+            "SELECT account_name, balance_date, next_balance_date, balance_cents "
+            "FROM banking_account_balance_intervals ORDER BY balance_date"
+        ).fetchall() == [
+            ("Visa", "2024-01-01", "2024-01-05", -5000),
+            ("Visa", "2024-01-05", None, -3000),
+        ]
 
 
 def test_banking_account_balance_intervals_accept_as_of_date_and_account_id(tmp_path):
@@ -499,7 +535,7 @@ def test_export_without_reports_has_empty_report_tables(tmp_path):
         assert db.execute("SELECT COUNT(*) FROM reports").fetchone() == (0,)
         assert db.execute("SELECT COUNT(*) FROM report_readable").fetchone() == (0,)
         assert db.execute("SELECT value FROM metadata WHERE key = 'schema_version'").fetchone() == (
-            "68",
+            "69",
         )
 
 

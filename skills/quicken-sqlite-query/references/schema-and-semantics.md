@@ -97,7 +97,7 @@ timestamp as a substitute.
 `source_as_of` (schema 41+) is the source QDF's modification time: use it to say
 how fresh the data is, and report it as unavailable when absent.
 
-`schema_version` identifies the export (68; before 46, an export with saved
+`schema_version` identifies the export (69; before 46, an export with saved
 reports was one higher than one without). Schema 43+
 tables are `STRICT`; a `malformed database schema` error means the reader's
 SQLite is older than 3.37. From schema 46 the saved-report tables always exist
@@ -184,9 +184,10 @@ register-backed balance when they represent the same ledger entries.
 
 ### Other non-investment accounts
 
-`banking_account_balance_periods` covers only `Banking` and `Cash` (and `Bank`
-before schema 50).
-For credit card, loan, asset, house, and vehicle accounts, sum `transactions`
+`banking_account_balance_periods` covers `Banking`, `Cash` and, from schema 69,
+`Credit Card` accounts (`Bank` instead of `Banking` before schema 50). Card
+balances are negative when money is owed.
+For loan, asset, house and vehicle accounts (and cards before schema 69), sum `transactions`
 up to the date. Opening balances are ordinary rows, so they are included.
 Split parents carry the full amount, so do not add their split lines.
 

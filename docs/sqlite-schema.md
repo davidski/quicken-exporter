@@ -6,7 +6,7 @@ What the export database contains. The source of truth is `SCHEMA` in
 The home inventory export is a separate database; see
 [qhi-sqlite-schema.md](qhi-sqlite-schema.md).
 
-Current `schema_version`: **68**. Every export has the same tables; the
+Current `schema_version`: **69**. Every export has the same tables; the
 saved-report tables are empty when the source has no saved reports. Schema
 changes in each release are listed in the [changelog](../CHANGELOG.md).
 
@@ -360,11 +360,13 @@ exported.
 
 ### `banking_account_balance_periods`
 
-Balance history for `Banking` and `Cash` accounts: `account_id`,
-`balance_date`, `next_balance_date` and `balance_cents`. Primary key
-`(account_id, balance_date)`.
+Balance history for the accounts in Quicken's Banking group: `Banking`, `Cash`
+and `Credit Card`. Columns: `account_id`, `balance_date`, `next_balance_date`
+and `balance_cents`. Primary key `(account_id, balance_date)`. A card balance
+is negative when money is owed.
 
-Other account types have no stored series; compute them from `transactions`.
+Loan, asset, house and vehicle accounts have no stored series; compute them
+from `transactions`.
 Periods include future-dated rows, so cut at the date you want. A date before
 an account's first transaction matches no row.
 
@@ -538,7 +540,7 @@ Quicken's saved reports, mainly for reproducing them.
 
 | View | Contents |
 |---|---|
-| `banking_account_balance_intervals` | Banking balance periods with `account_name`, `account_type` and `balance`. |
+| `banking_account_balance_intervals` | Banking, cash and credit card balance periods with `account_name`, `account_type` and `balance`. |
 | `investment_account_balance_intervals` | Investment account periods with account name and type. |
 | `investment_position_balance_intervals` | Position periods with account name and type, `security_name` and `symbol`. |
 | `budget_analytics` | `budgets` with each target resolved; see below. |
