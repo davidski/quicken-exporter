@@ -767,7 +767,7 @@ CREATE TABLE report_filter_values (
 ) STRICT;
 CREATE INDEX ix_reports_name ON reports(name);
 CREATE INDEX ix_report_filter_values_ref ON report_filter_values(entity_ref);
-CREATE VIEW report_readable AS
+CREATE VIEW report_settings AS
 SELECT
     definition.qdb_index,
     definition.qdb_qid,
@@ -874,7 +874,7 @@ JOIN report_components AS component
 """
 
 REPORT_SCHEMA_DROP = """
-DROP VIEW IF EXISTS report_readable;
+DROP VIEW IF EXISTS report_settings;
 DROP TABLE IF EXISTS report_filter_values;
 DROP TABLE IF EXISTS report_filter_groups;
 DROP TABLE IF EXISTS report_components;

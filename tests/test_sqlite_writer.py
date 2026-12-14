@@ -64,7 +64,7 @@ def test_records_export_with_splits_accounts_and_schema_metadata(tmp_path):
             "Weekly shop",
         )
         assert db.execute("SELECT value FROM metadata WHERE key = 'schema_version'").fetchone() == (
-            "72",
+            "73",
         )
         export_date = db.execute("SELECT value FROM metadata WHERE key = 'export_date'").fetchone()[
             0
@@ -74,7 +74,7 @@ def test_records_export_with_splits_accounts_and_schema_metadata(tmp_path):
         assert "address" not in columns
         assert db.execute(
             "SELECT account_name, balance_cents "
-            "FROM banking_account_balance_intervals "
+            "FROM banking_account_balances "
             "WHERE balance_date = '2024-12-31'"
         ).fetchone() == ("Checking", -4250)
 
@@ -108,14 +108,14 @@ def test_credit_card_accounts_get_balance_periods(tmp_path):
     with sqlite3.connect(destination) as db:
         assert db.execute(
             "SELECT account_name, balance_date, next_balance_date, balance_cents "
-            "FROM banking_account_balance_intervals ORDER BY balance_date"
+            "FROM banking_account_balances ORDER BY balance_date"
         ).fetchall() == [
             ("Visa", "2024-01-01", "2024-01-05", -5000),
             ("Visa", "2024-01-05", None, -3000),
         ]
 
 
-def test_banking_account_balance_intervals_accept_as_of_date_and_account_id(tmp_path):
+def test_banking_account_balances_accept_as_of_date_and_account_id(tmp_path):
     destination = tmp_path / "export.sqlite"
     write_transactions(
         destination,
@@ -149,7 +149,7 @@ def test_banking_account_balance_intervals_accept_as_of_date_and_account_id(tmp_
 
     query = """
         SELECT balance_date, next_balance_date, balance_cents, balance
-        FROM banking_account_balance_intervals
+        FROM banking_account_balances
         WHERE account_id = :account_id
           AND date(:as_of_date) IS NOT NULL
           AND balance_date <= date(:as_of_date)
@@ -470,14 +470,14 @@ def test_money_and_quantities_have_fixed_scale(tmp_path):
             "transaction_splits": {"amount_cents"},
             "scheduled_transactions": {"amount_cents", "stored_amount_cents"},
             "scheduled_transaction_splits": {"amount_cents"},
-            "fi_transactions": {"amount_cents"},
-            "investment_account_balance_intervals": {
+            "transaction_downloads": {"amount_cents"},
+            "investment_account_balances": {
                 "cash_balance_cents",
                 "investment_value_cents",
                 "total_value_cents",
             },
-            "investment_position_balance_intervals": {"market_value_cents", "shares_numeric"},
-            "budget_analytics": {"budget_amount_cents", "secondary_amount_cents"},
+            "investment_position_balances": {"market_value_cents", "shares_numeric"},
+            "budget_lines": {"budget_amount_cents", "secondary_amount_cents"},
         }.items():
             columns = {row[1] for row in db.execute(f"PRAGMA table_xinfo({table})")}
             assert cents_columns <= columns, table
@@ -497,7 +497,7 @@ def test_fi_and_stored_amounts_have_numeric_and_cents_columns(tmp_path):
     with sqlite3.connect(destination) as db:
         db.execute("INSERT INTO accounts(id, name) VALUES (1, 'Checking')")
         db.execute(
-            "INSERT INTO fi_transactions(account_id, transaction_date, amount, qdb_internal_id) "
+            "INSERT INTO transaction_downloads(account_id, transaction_date, amount, qdb_internal_id) "
             "VALUES (1, '2024-01-01', '-42.10', 1)"
         )
         db.execute(
@@ -505,7 +505,7 @@ def test_fi_and_stored_amounts_have_numeric_and_cents_columns(tmp_path):
             "VALUES (1, '0.29', 'fixed', 'remind')"
         )
         assert db.execute(
-            "SELECT amount_numeric, amount_cents FROM fi_transactions"
+            "SELECT amount_numeric, amount_cents FROM transaction_downloads"
         ).fetchone() == (
             -42.1,
             -4210,
@@ -533,9 +533,9 @@ def test_export_without_reports_has_empty_report_tables(tmp_path):
 
     with sqlite3.connect(destination) as db:
         assert db.execute("SELECT COUNT(*) FROM reports").fetchone() == (0,)
-        assert db.execute("SELECT COUNT(*) FROM report_readable").fetchone() == (0,)
+        assert db.execute("SELECT COUNT(*) FROM report_settings").fetchone() == (0,)
         assert db.execute("SELECT value FROM metadata WHERE key = 'schema_version'").fetchone() == (
-            "72",
+            "73",
         )
 
 
@@ -580,7 +580,7 @@ def test_keyed_tables_are_without_rowid(tmp_path):
         "investment_position_balance_periods",
         "security_lot_sales",
         "loan_payment_splits",
-        "paycheck_items",
+        "paycheck_splits",
     }
     assert "id" not in price_columns
 

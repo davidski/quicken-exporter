@@ -28,7 +28,7 @@ Use quoted identifiers and parameterized values for user-supplied text. Avoid se
 Common extract designs include:
 
 - `transactions` with one parent row per transaction and `transaction_splits` containing category/payee/amount detail;
-- the revised native export's register-first `transactions` rows (QDB register records) with parallel FI/download rows in `fi_transactions`;
+- the revised native export's register-first `transactions` rows (QDB register records) with parallel FI/download rows in `transaction_downloads`;
 - canonical posting tables such as `transaction_lines`;
 - `scheduled_transactions` / `scheduled_transaction_splits` for Quicken's scheduled bills, deposits, and transfers (future instances only; never add them to ledger totals). `entry_mode` (schema 47+) says whether Quicken only reminds (`remind`) or enters the transaction itself (`auto_enter`), `lead_days` days before `next_date`; `loan_id` (schema 65+) marks a loan's payment schedule;
 - specialized tables for investments, balances, or reports.
@@ -65,6 +65,23 @@ For budgets, identify the budget, period grain, category/account dimension, and 
 
 `PRAGMA quick_check = ok`, foreign-key checks, and amount reconciliation support structural consistency. They do not prove that the export contains every Quicken table, that semantic labels match the Quicken UI, or that the extract faithfully represents a full QDF. Say "the extract contains" rather than "Quicken contains" unless independently verified.
 
+## Names in older extracts
+
+Check `schema_version` before using a table or view name. These were renamed
+for v0.3.0:
+
+| Current name | Schema | Earlier name |
+|---|---|---|
+| `account_orphans` | 70+ | `orphaned_accounts` (67–69), `catalog_only_accounts` (before 67) |
+| `security_lot_sales` | 68+ | `lot_assignments` |
+| `budgets.target_qdb_handle` | 71+ | `category_qdb_handle` |
+| `budget_category_remainders` | 72+ | `category_group_sentinels` |
+| `transaction_downloads` | 73+ | `fi_transactions` |
+| `budget_lines` | 73+ | `budget_analytics` |
+| `report_settings` | 73+ | `report_readable` |
+| `paycheck_splits` | 73+ | `paycheck_items` |
+| `banking_account_balances`, `investment_account_balances`, `investment_position_balances` | 73+ | `*_balance_intervals` |
+
 ## Export-specific provenance
 
 The supported input is a complete extracted QDF directory (produced on Windows)
@@ -97,7 +114,7 @@ timestamp as a substitute.
 `source_as_of` (schema 41+) is the source QDF's modification time: use it to say
 how fresh the data is, and report it as unavailable when absent.
 
-`schema_version` identifies the export (72; before 46, an export with saved
+`schema_version` identifies the export (73; before 46, an export with saved
 reports was one higher than one without). Schema 43+
 tables are `STRICT`; a `malformed database schema` error means the reader's
 SQLite is older than 3.37. From schema 46 the saved-report tables always exist
@@ -112,8 +129,8 @@ SELECT name, type
 FROM sqlite_master
 WHERE type IN ('table', 'view')
   AND name IN (
-    'investment_transactions', 'reports', 'report_readable',
-    'report_filter_values', 'budgets', 'budget_analytics'
+    'investment_transactions', 'reports', 'report_settings',
+    'report_filter_values', 'budgets', 'budget_lines'
   )
 ORDER BY type, name;
 ```
@@ -179,7 +196,7 @@ WHERE a.name = :account_name
 is derived only for presentation. Inspect `metadata.balance_source`: native
 QDF exports generally use the account-register `0xf7` amount stream when it is
 valid and use a transaction-derived fallback otherwise. The canonical
-financial `0x13c` rows are in `fi_transactions`; they must not be added to a
+financial `0x13c` rows are in `transaction_downloads`; they must not be added to a
 register-backed balance when they represent the same ledger entries.
 
 ### Other non-investment accounts
@@ -197,7 +214,7 @@ Split parents carry the full amount, so do not add their split lines.
 - Some accounts have no opening-balance row (e.g. assets entered by later
   revaluation, loans set up mid-life). Their computed balance is right today
   but can be wrong for early dates; say so when reporting history.
-- `*_cents` columns are schema 41+ (`fi_transactions.amount_cents` and
+- `*_cents` columns are schema 41+ (`transaction_downloads.amount_cents` and
   `scheduled_transactions.stored_amount_cents` are 43+). On older extracts use
   `CAST(ROUND(amount_numeric * 100) AS INTEGER)` instead.
 
@@ -258,7 +275,7 @@ FROM transaction_notes n JOIN transactions t ON t.id = n.transaction_id
 ORDER BY t.transaction_date DESC;
 ```
 
-## Lot assignments
+## Security lot sales
 
 Schema 68+ (`lot_assignments` in schema 59–67). `security_lot_sales` holds only the sell-to-lot matches the user
 chose (specific ID): `acquisition_transaction_id` and `closing_transaction_id`
@@ -366,7 +383,7 @@ There are three deliberately different transaction representations:
 - `transactions` is the register-first primary ledger surface. It contains
   the displayed payee, memo, category, transfer destination, cleared state,
   common amount/date, and split details used for ordinary analysis.
-- `fi_transactions` contains canonical FI/download rows. It preserves the
+- `transaction_downloads` contains canonical FI/download rows. It preserves the
   downloaded payee, posted date and amount, FITID, FI record type, register
   reference, and the nullable `register_transaction_id` plus `link_method`.
   It is used for download-specific reporting and explicit reconciliation, not
@@ -422,7 +439,7 @@ SELECT f.transaction_date AS fi_date,
        t.amount AS register_amount,
        t.payee,
        t.category
-FROM fi_transactions AS f
+FROM transaction_downloads AS f
 LEFT JOIN transactions AS t
   ON t.id = f.register_transaction_id
 ORDER BY f.transaction_date, f.id;
@@ -512,7 +529,7 @@ not list; drop them to match Quicken's totals.
 that budget rows reference (`record_qid` is the record's own QDB ID, a different
 number; don't join on it). `gross_amount`
 is computed from line type 1 amounts, falling back to Quicken's stored gross
-when the definition has no lines. `paycheck_items` preserves every ordered
+when the definition has no lines. `paycheck_splits` preserves every ordered
 line, its raw target handle, `line_type`, flags, and signed amount. Resolve
 `category_id` or `account_id` to the target name (`target_kind` is `category`
 or `account`). `target_kind = 'unresolved'` retains a target not present in
@@ -522,7 +539,7 @@ layout was decoded from one Quicken build; treat values from other builds with
 care.
 
 Budget rows that target a paycheck have `budgets.target_kind = 16` (`0x10`),
-`budget_analytics.category_status = 'paycheck'` and `paycheck_name` set. A
+`budget_lines.category_status = 'paycheck'` and `paycheck_name` set. A
 paycheck handle can equal an account or category handle; `target_kind` decides
 which one a row means, so never join `budgets` to `paychecks`, `accounts` or
 `categories` on the handle alone.
@@ -532,7 +549,7 @@ SELECT p.qdb_handle, p.name, p.gross_amount,
        i.line_number, i.target_kind, i.category_id, i.account_id,
        i.line_type, i.amount
 FROM paychecks AS p
-LEFT JOIN paycheck_items AS i ON i.paycheck_qdb_handle = p.qdb_handle
+LEFT JOIN paycheck_splits AS i ON i.paycheck_qdb_handle = p.qdb_handle
 ORDER BY p.name, p.qdb_handle, i.line_number;
 ```
 
@@ -540,12 +557,12 @@ Alternatively, read only the rollup rows for top-level parents;
 each equals its own rows plus its in-budget descendants' rows. `target_qdb_handle` (`category_qdb_handle` in schema 50–70, `category_qid`
 before 50) can be a category, account, paycheck or budget-group handle;
 `budgets.target_kind` (schema 53+) says which. From schema 71,
-`budget_analytics.account_id` and `account_name` resolve transfer, loan and
+`budget_lines.account_id` and `account_name` resolve transfer, loan and
 savings-goal targets (an orphaned account has a name but no id); use them
 instead of joining by hand. On older extracts, join loan targets (kind 17,
 non-group rows) to `accounts.record_qid` (schema 59+), never
 `accounts.qdb_handle`.
-Use `budget_analytics.category_status` to classify each line
+Use `budget_lines.category_status` to classify each line
 instead of guessing: `category`, `group` (a `:ZZZZZ` sentinel, `category_name`
 is its parent), `account` (a transfer, loan, or savings-goal account),
 `orphaned_account` (a transfer or savings goal whose handle is only in
@@ -562,7 +579,7 @@ per-target sums unless you have checked them.
 `unresolved` rows keep their `budget_amount`; include or exclude them
 explicitly and say which you did.
 
-Budget groups (schema 65+): `budgets.group_name` (also in `budget_analytics`)
+Budget groups (schema 65+): `budgets.group_name` (also in `budget_lines`)
 names each line's group for that budget year: a category group from
 `category_groups`, or Quicken's fixed `Paychecks`, `Loan Payments` or
 `Savings Goals`. It is `NULL` when `group_id` is 0 (no group) or the category
@@ -596,7 +613,7 @@ SELECT qdb_qid,
        component_name,
        selected_accounts,
        selected_categories
-FROM report_readable
+FROM report_settings
 ORDER BY report_name, qdb_qid, component_index;
 ```
 
@@ -610,7 +627,7 @@ When reproducing report totals, exclude resolved accounts where
 `accounts.is_closed = 1` or `accounts.is_separate = 1` unless the user
 explicitly requests those accounts. This is a result filter only; never modify
 the saved report definition.
-`report_readable` is a decoded convenience view, not a complete renderer:
+`report_settings` is a decoded convenience view, not a complete renderer:
 date ranges, columns, grouping, subtotals, and some filter semantics may not
 be fully decoded. Reproduce a report from ledger data only after confirming
 its scope, and state when exact Quicken UI semantics are unavailable.
@@ -622,7 +639,7 @@ The revised native export retains parallel representations:
 - `transactions`: account-register objects with
   displayed payee, memo, category, transfer destination, cleared state, and
   split accessors. This is the primary analysis family.
-- `fi_transactions`: canonical FI/download
+- `transaction_downloads`: canonical FI/download
   objects with downloaded payee, posted date/amount, FITID, and optional
   register links. This is the download/reconciliation family.
 

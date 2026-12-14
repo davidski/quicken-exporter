@@ -441,7 +441,7 @@ def test_export_keeps_catalog_accounts_missing_from_the_native_list(tmp_path):
             [(0, 5, 2), (1, 6, 2), (2, 6, 0)],
         )
         assert db.execute(
-            "SELECT item_index, category_status FROM budget_analytics ORDER BY item_index"
+            "SELECT item_index, category_status FROM budget_lines ORDER BY item_index"
         ).fetchall() == [(0, "account"), (1, "orphaned_account"), (2, "unresolved")]
 
 
@@ -784,7 +784,7 @@ def test_write_qdb_register_balance_periods_uses_register_amounts(tmp_path):
     with sqlite3.connect(destination) as db:
         periods = db.execute(
             """SELECT balance_date, next_balance_date, balance_cents
-               FROM banking_account_balance_intervals"""
+               FROM banking_account_balances"""
         ).fetchall()
         metadata = dict(db.execute("SELECT key, value FROM metadata WHERE key LIKE 'balance_%'"))
 
@@ -1443,4 +1443,4 @@ def test_undated_download_in_an_internal_account_does_not_fail_the_export(tmp_pa
     destination = tmp_path / "financial.sqlite"
     export_qdb_financial_to_sqlite(source, destination)
     with sqlite3.connect(destination) as db:
-        assert db.execute("SELECT COUNT(*) FROM fi_transactions").fetchone() == (0,)
+        assert db.execute("SELECT COUNT(*) FROM transaction_downloads").fetchone() == (0,)

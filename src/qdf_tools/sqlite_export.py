@@ -80,7 +80,7 @@ CREATE TABLE paychecks (
         CAST(ROUND(CAST(gross_amount AS REAL) * 100) AS INTEGER)
     ) VIRTUAL
 ) STRICT;
-CREATE TABLE paycheck_items (
+CREATE TABLE paycheck_splits (
     paycheck_qdb_handle INTEGER NOT NULL REFERENCES paychecks(qdb_handle) ON DELETE CASCADE,
     line_number INTEGER NOT NULL,
     target_qdb_handle INTEGER NOT NULL,
@@ -292,7 +292,7 @@ CREATE TABLE transaction_attachments (
     sha256 TEXT CHECK (length(sha256) = 64 AND sha256 NOT GLOB '*[^0-9a-f]*'),
     exported_path TEXT
 ) STRICT;
-CREATE TABLE fi_transactions (
+CREATE TABLE transaction_downloads (
     id INTEGER PRIMARY KEY,
     register_transaction_id INTEGER REFERENCES transactions(id) ON DELETE SET NULL,
     account_id INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
@@ -407,9 +407,9 @@ CREATE INDEX ix_transactions_transfer ON transactions(transfer_transaction_id);
 CREATE INDEX ix_transaction_attachments_transaction
     ON transaction_attachments(transaction_id);
 CREATE INDEX ix_security_lot_sales_closing ON security_lot_sales(closing_transaction_id);
-CREATE INDEX ix_fi_transactions_fit_id ON fi_transactions(fit_id);
-CREATE INDEX ix_fi_transactions_account_date ON fi_transactions(account_id, transaction_date);
-CREATE INDEX ix_fi_transactions_register ON fi_transactions(register_transaction_id);
+CREATE INDEX ix_transaction_downloads_fit_id ON transaction_downloads(fit_id);
+CREATE INDEX ix_transaction_downloads_account_date ON transaction_downloads(account_id, transaction_date);
+CREATE INDEX ix_transaction_downloads_register ON transaction_downloads(register_transaction_id);
 CREATE INDEX ix_splits_transfer ON transaction_splits(transfer_transaction_id);
 CREATE INDEX ix_transactions_category_id ON transactions(category_id);
 CREATE INDEX ix_transaction_splits_category_id ON transaction_splits(category_id);
@@ -432,7 +432,7 @@ WHERE transactions.transfer_account IS NOT NULL
     AND transactions.transfer_transaction_id IS NULL
     -- An opening-balance row names its own account; it is not a transfer.
     AND transactions.transfer_account IS NOT accounts.name;
-CREATE VIEW banking_account_balance_intervals AS
+CREATE VIEW banking_account_balances AS
 SELECT
     balance_periods.account_id,
     accounts.name AS account_name,
@@ -443,7 +443,7 @@ SELECT
     balance_periods.balance_cents / 100.0 AS balance
 FROM banking_account_balance_periods AS balance_periods
 JOIN accounts ON accounts.id = balance_periods.account_id;
-CREATE VIEW investment_account_balance_intervals AS
+CREATE VIEW investment_account_balances AS
 SELECT
     balance_periods.account_id,
     accounts.name AS account_name,
@@ -463,7 +463,7 @@ SELECT
     balance_periods.total_value_cents
 FROM investment_account_balance_periods AS balance_periods
 JOIN accounts ON accounts.id = balance_periods.account_id;
-CREATE VIEW investment_position_balance_intervals AS
+CREATE VIEW investment_position_balances AS
 SELECT
     position_periods.account_id,
     accounts.name AS account_name,
@@ -483,7 +483,7 @@ SELECT
 FROM investment_position_balance_periods AS position_periods
 JOIN accounts ON accounts.id = position_periods.account_id
 JOIN securities ON securities.id = position_periods.security_id;
-CREATE VIEW budget_analytics AS
+CREATE VIEW budget_lines AS
 SELECT
     budgets.budget_qid,
     budgets.budget_name,
@@ -743,7 +743,7 @@ def write_transactions(
         connection.executemany(
             "INSERT INTO metadata(key, value) VALUES (?, ?)",
             [
-                ("schema_version", "72"),
+                ("schema_version", "73"),
                 ("export_date", dt.date.today().isoformat()),
             ]
             + ([("source_name", source_name)] if source_name else [])

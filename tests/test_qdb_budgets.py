@@ -111,14 +111,14 @@ def test_write_qdb_budgets_materializes_all_budgets_and_preserves_category_join(
         assert connection.execute(
             "SELECT budget_name, year, category_name, budget_amount, "
             "budget_amount_numeric, secondary_amount, secondary_amount_numeric "
-            "FROM budget_analytics WHERE month = 1 ORDER BY budget_qid"
+            "FROM budget_lines WHERE month = 1 ORDER BY budget_qid"
         ).fetchall() == [
             ("CARVE", 2026, "Groceries", "12.34", 12.34, "0.56", 0.56),
             ("SECONDARY", 2025, "Utilities", "-9.87", -9.87, "0.00", 0.0),
         ]
         assert connection.execute(
             "SELECT category_name, rollover_enabled, has_manual_rollover_amount "
-            "FROM budget_analytics WHERE month = 1 ORDER BY budget_qid"
+            "FROM budget_lines WHERE month = 1 ORDER BY budget_qid"
         ).fetchall() == [("Groceries", 1, 1), ("Utilities", 0, 0)]
         table_columns = [row[1] for row in connection.execute("PRAGMA table_info(budgets)")]
         assert "category_name" not in table_columns
@@ -129,7 +129,7 @@ def test_write_qdb_budgets_materializes_all_budgets_and_preserves_category_join(
         ).fetchone() == (0,)
         generated_columns = {row[1] for row in connection.execute("PRAGMA table_xinfo(budgets)")}
         assert {"budget_amount_numeric", "secondary_amount_numeric"} <= generated_columns
-        view_columns = [row[1] for row in connection.execute("PRAGMA table_info(budget_analytics)")]
+        view_columns = [row[1] for row in connection.execute("PRAGMA table_info(budget_lines)")]
         assert connection.execute(
             "SELECT COUNT(*) FROM sqlite_master "
             "WHERE type = 'view' AND name = 'budget_amounts_analytics'"
@@ -243,7 +243,7 @@ def test_category_catalog_exports_hidden_and_visible_flags(tmp_path):
         ).fetchall() == [(9001, 1), (9002, 0)]
 
 
-def test_budget_only_nested_category_gets_parent_and_resolves_in_budget_analytics(tmp_path):
+def test_budget_only_nested_category_gets_parent_and_resolves_in_budget_lines(tmp_path):
     # Synthetic: the child is referenced only by a budget row, and its parent is
     # not in the native catalog at all.  The parent must still be materialized.
     write_catalog(tmp_path, (11, 1, "Food:Groceries"), (12, 1, "Food:ZZZZZ"), (13, 3, "Checking"))
@@ -264,7 +264,7 @@ def test_budget_only_nested_category_gets_parent_and_resolves_in_budget_analytic
             "SELECT name, depth, parent_id IS NOT NULL FROM categories ORDER BY depth"
         ).fetchall() == [("Food", 0, 0), ("Food:Groceries", 1, 1)]
         assert connection.execute(
-            "SELECT category_name FROM budget_analytics WHERE target_qdb_handle = 11"
+            "SELECT category_name FROM budget_lines WHERE target_qdb_handle = 11"
         ).fetchone() == ("Food:Groceries",)
 
 
@@ -306,7 +306,7 @@ def test_group_sentinel_budget_lines_resolve_to_parent_category(tmp_path):
         ).fetchall() == [(33, "Food:ZZZZZ", "Food"), (35, "Home:Garden:ZZZZZ", "Home:Garden")]
         assert connection.execute(
             "SELECT item_index, target_qdb_handle, category_name, category_id, "
-            "is_parent_remainder, budget_amount FROM budget_analytics ORDER BY item_index"
+            "is_parent_remainder, budget_amount FROM budget_lines ORDER BY item_index"
         ).fetchall() == [
             (0, 33, "Food", category_ids["Food"], 1, "250.00"),
             (1, 32, "Food:Groceries", category_ids["Food:Groceries"], 0, "40.00"),
@@ -315,7 +315,7 @@ def test_group_sentinel_budget_lines_resolve_to_parent_category(tmp_path):
         ]
 
 
-def test_budget_analytics_category_status_keeps_every_budget_row(tmp_path):
+def test_budget_lines_category_status_keeps_every_budget_row(tmp_path):
     # Synthetic: one budget line per resolution path, plus a handle that
     # resolves to nothing.  Every line must survive with its amount.
     write_catalog(tmp_path, (21, 1, "Food"), (22, 1, "Food:Groceries"), (23, 1, "Food:ZZZZZ"))
@@ -352,7 +352,7 @@ def test_budget_analytics_category_status_keeps_every_budget_row(tmp_path):
         bank_id = connection.execute("SELECT id FROM accounts").fetchone()[0]
         assert connection.execute(
             "SELECT item_index, target_qdb_handle, category_status, category_name, category_id, "
-            "account_name, account_id, budget_amount FROM budget_analytics ORDER BY item_index"
+            "account_name, account_id, budget_amount FROM budget_lines ORDER BY item_index"
         ).fetchall() == [
             (
                 0,
@@ -420,7 +420,7 @@ def test_budget_target_kind_picks_the_one_table_a_handle_resolves_in(tmp_path):
     with sqlite3.connect(destination) as connection:
         assert connection.execute(
             "SELECT item_index, target_qdb_handle, target_kind, group_id, category_status, "
-            "category_name, paycheck_name, budget_amount FROM budget_analytics "
+            "category_name, paycheck_name, budget_amount FROM budget_lines "
             "WHERE month = 1 ORDER BY item_index"
         ).fetchall() == [
             (0, 1, 0x01, 0, "account", None, None, "1.00"),
@@ -434,18 +434,18 @@ def test_budget_target_kind_picks_the_one_table_a_handle_resolves_in(tmp_path):
         ]
 
 
-def test_budget_analytics_category_status_reaches_existing_exports(tmp_path):
+def test_budget_lines_category_status_reaches_existing_exports(tmp_path):
     destination = tmp_path / "existing.sqlite"
     write_transactions(destination, [])
     with sqlite3.connect(destination) as connection:
         # Simulate a file written before category_status existed.
-        connection.execute("DROP VIEW budget_analytics")
-        connection.execute("CREATE VIEW budget_analytics AS SELECT 1 AS budget_qid")
+        connection.execute("DROP VIEW budget_lines")
+        connection.execute("CREATE VIEW budget_lines AS SELECT 1 AS budget_qid")
 
     write_transactions(destination, [])
     with sqlite3.connect(destination) as connection:
-        columns = [row[1] for row in connection.execute("PRAGMA table_info(budget_analytics)")]
-        count = connection.execute("SELECT COUNT(*) FROM budget_analytics").fetchone()[0]
+        columns = [row[1] for row in connection.execute("PRAGMA table_info(budget_lines)")]
+        count = connection.execute("SELECT COUNT(*) FROM budget_lines").fetchone()[0]
     assert columns[-1] == "category_status"
     # budgets is dropped and rebuilt on every export, so the view is empty here
     # but must still be queryable.
@@ -489,7 +489,7 @@ def test_april_start_budget_maps_slots_to_calendar_months(tmp_path):
             "ORDER BY year, month"
         ).fetchall()
         assert connection.execute(
-            "SELECT DISTINCT fiscal_year FROM budget_analytics ORDER BY 1"
+            "SELECT DISTINCT fiscal_year FROM budget_lines ORDER BY 1"
         ).fetchall() == [(2031,), (2032,)]
     assert rows[:3] == [
         ("2030-04-01", 2031, 2030, 4, "1.00"),
@@ -571,7 +571,7 @@ def test_loan_budget_uses_account_record_id_even_when_it_matches_another_handle(
     export_qdb_financial_to_sqlite(tmp_path, destination)
     with sqlite3.connect(destination) as db:
         assert db.execute(
-            "SELECT a.name, b.category_status, count(*) FROM budget_analytics b "
+            "SELECT a.name, b.category_status, count(*) FROM budget_lines b "
             "JOIN accounts a ON a.record_qid = b.target_qdb_handle GROUP BY 1, 2"
         ).fetchall() == [("Home loan", "account", 12)]
         assert _budget_entity(db, 9001, 0x11, 0) == ("account", "Home loan")
@@ -580,7 +580,7 @@ def test_loan_budget_uses_account_record_id_even_when_it_matches_another_handle(
     destination = tmp_path / "no-account-records.sqlite"
     export_qdb_financial_to_sqlite(tmp_path, destination)
     with sqlite3.connect(destination) as db:
-        assert db.execute("SELECT DISTINCT category_status FROM budget_analytics").fetchall() == [
+        assert db.execute("SELECT DISTINCT category_status FROM budget_lines").fetchall() == [
             ("unresolved",)
         ]
         assert _budget_entity(db, 9001, 0x11, 0) == ("unknown", "#9001")
