@@ -360,6 +360,8 @@ internal static class ExtractQdbAccountMap
 
     [UnmanagedFunctionPointer(CallingConvention.StdCall)] private delegate int StaticCount();
     [UnmanagedFunctionPointer(CallingConvention.ThisCall)] private delegate void SchedCtor(IntPtr self, uint index, int flag);
+    // C++ bool: only AL is defined, so read one byte rather than a 4-byte BOOL.
+    [UnmanagedFunctionPointer(CallingConvention.ThisCall)] [return: MarshalAs(UnmanagedType.I1)] private delegate bool CppBool(IntPtr self);
     // QDB_DATE_TYPE getters return through a hidden result pointer (callee ret 4).
     [UnmanagedFunctionPointer(CallingConvention.ThisCall)] private delegate IntPtr DateValue(IntPtr self, IntPtr result);
 
@@ -389,6 +391,10 @@ internal static class ExtractQdbAccountMap
         var leadTime = Load<GetClearStatus>(module, "?GetLeadTime@SchedTransaction@@QAEHXZ");
         // 0 = remind, 1 = automatically enter.
         var remindType = Load<GetClearStatus>(module, "?GetRemindType@SchedTransaction@@QAE?AW4SCHED_TXN_REMIND_TYPE_ENUM@@XZ");
+        // The loan-payment flag (0x105 +5 bit 0x0800). Python completes
+        // IsLoanPayment's check: the category must be a loan (0xcb) account.
+        var isLoanPayment = Load<CppBool>(module, "?GetIsLoanPmt@SchedTransaction@@QAE_NXZ");
+        var loanPayments = 0;
         var numSplits = Load<NumSplits>(module, "?GetNumSplits@Transaction@@QAEHXZ");
         var getSplit = Load<GetSplit>(module, "?GetSplit@Transaction@@QAEXHPAUQDB_SPLIT_Q03v1_TYPE@@@Z");
         var self = Marshal.AllocHGlobal(0x10000);
@@ -411,7 +417,7 @@ internal static class ExtractQdbAccountMap
             using (var writer = new StreamWriter(Path.Combine(directory, "qdb-scheduled-transactions.tsv"), false, new UTF8Encoding(false)))
             using (var splitWriter = new StreamWriter(Path.Combine(directory, "qdb-scheduled-transaction-splits.tsv"), false, new UTF8Encoding(false)))
             {
-                writer.WriteLine("qid\taccount\ttransfer_account\tcategory\tnext_date\tend_date\tremaining_payments\tamount_cents\tstored_amount_cents\tamount_type\tpayee\tmemo\tfrequency\tmethod\tlead_days\tremind_type");
+                writer.WriteLine("qid\taccount\ttransfer_account\tcategory\tnext_date\tend_date\tremaining_payments\tamount_cents\tstored_amount_cents\tamount_type\tpayee\tmemo\tfrequency\tmethod\tlead_days\tremind_type\tis_loan_payment");
                 splitWriter.WriteLine("qid\tline\tcategory\ttransfer\tamount_cents");
                 for (uint index = 0; index < count; index++)
                 {
@@ -420,11 +426,14 @@ internal static class ExtractQdbAccountMap
                     try
                     {
                         var id = qid(self);
+                        var loanPayment = isLoanPayment(self);
+                        if (loanPayment) loanPayments++;
                         writer.WriteLine(string.Join("\t", new object[] {
                             id, account(self), xferAccount(self, false), category(self),
                             readDate(nextDate), readDate(endDate), remaining(self),
                             amount(self), storedAmount(self), amountType(self),
-                            text(payee), text(memo), text(frequency), text(method), leadTime(self), remindType(self) }));
+                            text(payee), text(memo), text(frequency), text(method), leadTime(self), remindType(self),
+                            loanPayment ? 1 : 0 }));
                         var splits = numSplits(self);
                         for (var line = 0; line < splits; line++)
                         {
@@ -439,7 +448,7 @@ internal static class ExtractQdbAccountMap
                     finally { dtor(self); }
                 }
             }
-            Console.WriteLine("scheduled transactions=" + count);
+            Console.WriteLine("scheduled transactions=" + count + " loan payments=" + loanPayments);
         }
         finally
         {

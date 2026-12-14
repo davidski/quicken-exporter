@@ -44,11 +44,17 @@ CREATE TABLE categories (
     parent_id INTEGER REFERENCES categories(id) ON DELETE SET NULL,
     depth INTEGER NOT NULL DEFAULT 0,
     description TEXT,
-    group_qdb_handle INTEGER,
+    -- 0x80 +0x32A; joins category_groups.id. No FK: a deleted group may linger.
+    group_id INTEGER,
     group_name TEXT,
     tax_line_item_ref INTEGER,
     tax_line_item_label TEXT,
     is_hidden INTEGER NOT NULL DEFAULT 0 CHECK (is_hidden IN (0, 1))
+) STRICT;
+CREATE TABLE category_groups (
+    id INTEGER PRIMARY KEY,
+    sort_index INTEGER NOT NULL,
+    name TEXT NOT NULL
 ) STRICT;
 CREATE TABLE category_group_sentinels (
     qdb_handle INTEGER PRIMARY KEY,
@@ -108,6 +114,7 @@ CREATE TABLE budgets (
     flags INTEGER NOT NULL,
     target_kind INTEGER NOT NULL,
     group_id INTEGER NOT NULL,
+    group_name TEXT,
     budget_amount TEXT NOT NULL,
     secondary_amount TEXT NOT NULL,
     budget_amount_numeric REAL GENERATED ALWAYS AS (CAST(budget_amount AS REAL)) VIRTUAL,
@@ -325,6 +332,7 @@ CREATE TABLE scheduled_transactions (
     method TEXT CHECK (method IN ('Payment', 'Deposit', 'Transfer', 'Paycheck Deposit')),
     entry_mode TEXT NOT NULL CHECK (entry_mode IN ('remind', 'auto_enter')),
     lead_days INTEGER,
+    loan_id INTEGER REFERENCES loans(id) ON DELETE SET NULL,
     amount_numeric REAL GENERATED ALWAYS AS (CAST(amount AS REAL)) VIRTUAL,
     stored_amount_numeric REAL GENERATED ALWAYS AS (CAST(stored_amount AS REAL)) VIRTUAL,
     amount_cents INTEGER GENERATED ALWAYS AS (CAST(ROUND(CAST(amount AS REAL) * 100) AS INTEGER)) VIRTUAL,
@@ -343,6 +351,34 @@ CREATE TABLE scheduled_transaction_splits (
     amount_cents INTEGER GENERATED ALWAYS AS (CAST(ROUND(CAST(amount AS REAL) * 100) AS INTEGER)) VIRTUAL,
     UNIQUE(scheduled_transaction_id, line_number)
 ) STRICT;
+-- Stored loan setup only; balances, current rate and next due date are computed by Quicken.
+CREATE TABLE loans (
+    id INTEGER PRIMARY KEY,
+    record_qid INTEGER NOT NULL UNIQUE,
+    account_id INTEGER REFERENCES accounts(id) ON DELETE CASCADE,
+    lender TEXT,
+    original_balance_cents INTEGER NOT NULL,
+    original_years REAL,
+    payments_per_year INTEGER NOT NULL,
+    opening_date TEXT CHECK (date(opening_date) IS opening_date),
+    payment_kind TEXT NOT NULL CHECK (payment_kind IN ('scheduled', 'memorized')),
+    pay_from_account_id INTEGER REFERENCES accounts(id) ON DELETE SET NULL
+) STRICT;
+CREATE TABLE loan_rate_changes (
+    record_qid INTEGER PRIMARY KEY,
+    loan_id INTEGER NOT NULL REFERENCES loans(id) ON DELETE CASCADE,
+    effective_date TEXT CHECK (date(effective_date) IS effective_date),
+    rate_percent REAL NOT NULL,
+    payment_cents INTEGER NOT NULL
+) STRICT;
+CREATE TABLE loan_payment_splits (
+    loan_id INTEGER NOT NULL REFERENCES loans(id) ON DELETE CASCADE,
+    line_number INTEGER NOT NULL,
+    category_id INTEGER REFERENCES categories(id) ON DELETE SET NULL,
+    account_id INTEGER REFERENCES accounts(id) ON DELETE SET NULL,
+    amount_cents INTEGER NOT NULL,
+    PRIMARY KEY (loan_id, line_number)
+) STRICT, WITHOUT ROWID;
 CREATE TABLE banking_account_balance_periods (
     account_id INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
     balance_date TEXT NOT NULL CHECK (date(balance_date) IS balance_date),
@@ -447,6 +483,7 @@ SELECT
     budgets.category_qdb_handle,
     budgets.target_kind,
     budgets.group_id,
+    budgets.group_name,
     -- A ':ZZZZZ' group sentinel resolves to its parent category; other targets stay NULL.
     COALESCE(parents.id, categories.id) AS category_id,
     COALESCE(sentinels.parent_name, categories.name) AS category_name,
@@ -692,7 +729,7 @@ def write_transactions(
         connection.executemany(
             "INSERT INTO metadata(key, value) VALUES (?, ?)",
             [
-                ("schema_version", "63"),
+                ("schema_version", "65"),
                 ("export_date", dt.date.today().isoformat()),
             ]
             + ([("source_name", source_name)] if source_name else [])

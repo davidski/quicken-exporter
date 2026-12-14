@@ -36,7 +36,10 @@ The export uses these when present.
 | `qdb-type-086.bin` | 0x86 | Legacy transaction records. They carry the register reference and FITID, which bridges 0xf7 and 0x13c. |
 | `qdb-type-08e.bin` | 0x8e | Pending transactions, used for payee and category overrides. |
 | `qdb-type-0b7.bin` | 0xb7 | Pending payees: the user-facing payee at 0x63 and the downloaded payee at 0x67. |
-| `qdb-type-07f.bin` | 0x7f | Tag and category-group text catalog, 135-byte records. |
+| `qdb-type-07f.bin` | 0x7f | Tag catalog, 135-byte records. |
+| `qdb-type-146.bin` | 0x146 | Category groups, 84-byte records: `uint32` group ID, `uint32` sort index, 41-byte cp1252 name at offset 8. The helper calls qaccess `SuperCategory::RegisterItem` before opening the QDF; without it this type reads as empty. |
+| `qdb-type-0cb.bin` | 0xcb | Loans, 2560-byte records, one per loan account. |
+| `qdb-type-0cc.bin` | 0xcc | Loan rate changes, 28-byte records, joined to the loan by its record ID at offset 4. |
 | `qdb-type-0a3.bin` | 0xa3 | Account record IDs and catalog handles for loan budget targets. |
 | `qdb-type-0f2.bin` | 0xf2 | Security names, 390-byte records: `uint32` security ref at offset 0, full name as a cp1252 C string at offset 4. Restores names that `qdb-securities.tsv` cut at 32 bytes. Byte 0xB4 bit 5 is the average-cost flag. |
 | `qdb-type-144.bin` | 0x144 | Budget headers. Written by `Extract-QdbVariableType.exe`. |
@@ -78,7 +81,7 @@ Written by the helpers from qaccess APIs.
 | `qdb-register-splits.tsv` | no | Split lines from qaccess's native Transaction object. |
 | `qdb-register-clear-status.tsv` | no | Cleared status for each register reference. |
 | `qdb-canonical-check-numbers.tsv` | no | Check numbers read directly from canonical transaction objects. |
-| `qdb-scheduled-transactions.tsv` | no | Scheduled transactions from qaccess's SchedTransaction object: next/end date, amounts, payee, frequency. |
+| `qdb-scheduled-transactions.tsv` | no | Scheduled transactions from qaccess's SchedTransaction object: next/end date, amounts, payee, frequency. Newer files append `is_loan_payment` (Quicken's loan-payment flag); older files without it give no loan links. |
 | `qdb-scheduled-transaction-splits.tsv` | no | Split lines of each scheduled transaction (raw category/transfer handles). |
 | `qdb-investment-transactions.tsv` | no | Native investment transactions: shares, prices, and cash and transfer legs. |
 | `qdb-securities.tsv` | no | Security reference, name, and symbol. `SIGetSecurityNameAndSymbol` returns at most 32 bytes of name, so the helper writes the 0xf2 name when the native one is a prefix of it. Python applies the same rule when reading older extracts. |

@@ -30,7 +30,7 @@ Common extract designs include:
 - `transactions` with one parent row per transaction and `transaction_splits` containing category/payee/amount detail;
 - the revised native export's register-first `transactions` rows (QDB register records) with parallel FI/download rows in `fi_transactions`;
 - canonical posting tables such as `transaction_lines`;
-- `scheduled_transactions` / `scheduled_transaction_splits` for Quicken's scheduled bills, deposits, and transfers (future instances only; never add them to ledger totals). `entry_mode` (schema 47+) says whether Quicken only reminds (`remind`) or enters the transaction itself (`auto_enter`), `lead_days` days before `next_date`;
+- `scheduled_transactions` / `scheduled_transaction_splits` for Quicken's scheduled bills, deposits, and transfers (future instances only; never add them to ledger totals). `entry_mode` (schema 47+) says whether Quicken only reminds (`remind`) or enters the transaction itself (`auto_enter`), `lead_days` days before `next_date`; `loan_id` (schema 65+) marks a loan's payment schedule;
 - specialized tables for investments, balances, or reports.
 
 Determine which design is present before aggregating. If splits exist, do not sum a `--Split--` parent together with its split rows. Confirm whether amounts are stored as decimal values, integer minor units such as cents, or signed values whose direction must be inferred from account type and transaction type.
@@ -97,7 +97,7 @@ timestamp as a substitute.
 `source_as_of` (schema 41+) is the source QDF's modification time: use it to say
 how fresh the data is, and report it as unavailable when absent.
 
-`schema_version` identifies the export (63; before 46, an export with saved
+`schema_version` identifies the export (65; before 46, an export with saved
 reports was one higher than one without). Schema 43+
 tables are `STRICT`; a `malformed database schema` error means the reader's
 SQLite is older than 3.37. From schema 46 the saved-report tables always exist
@@ -270,7 +270,10 @@ ORDER BY c.transaction_date, acquired;
 Check the columns before using them; older extracts lack them.
 
 - Category metadata (schema 58+): `categories.description`, `group_name` and
-  `group_qdb_handle` describe the native category catalog. `tax_line_item_ref`
+  `group_id` (`group_qdb_handle` before schema 65) describe the native category
+  catalog. From schema 65, `group_id` → `category_groups.id` (`sort_index`,
+  `name`). Before 65, `group_name` came from the tag catalog and is wrong; do
+  not use it. `tax_line_item_ref`
   is a numeric tax reference; `tax_line_item_label` (schema 60+) is the displayed
   line-item label from Quicken's tax schedule. Both can be `NULL` when
   unavailable; the label is `NULL` unless the export had the schedule. Check
@@ -529,6 +532,29 @@ group row's amounts mean is not decoded; leave `budget_group` rows out of
 per-target sums unless you have checked them.
 `unresolved` rows keep their `budget_amount`; include or exclude them
 explicitly and say which you did.
+
+Budget groups (schema 65+): `budgets.group_name` (also in `budget_analytics`)
+names each line's group for that budget year: a category group from
+`category_groups`, or Quicken's fixed `Paychecks`, `Loan Payments` or
+`Savings Goals`. It is `NULL` when `group_id` is 0 (no group) or the category
+group was deleted. Group by `group_name` for a budget-by-group view, not by
+`categories.group_id`: a line's budget group can differ from its category's
+current group.
+
+## Loans
+
+On schema 65+, `loans` has one row per loan account (`account_id`), with
+`lender`, `original_balance_cents`, `original_years` (inferred),
+`payments_per_year`, `opening_date`, `payment_kind` and `pay_from_account_id`.
+`loan_rate_changes` (`loan_id`, `effective_date`, `rate_percent`,
+`payment_cents`) is the rate and payment history; the current rate is the
+latest row dated on or before the as-of date. `loan_payment_splits` is the
+saved payment template (line 0 principal → loan account, line 1 interest
+category, line 2 extra principal, then other amounts); it is not the next
+payment's split. `scheduled_transactions.loan_id` marks the loan's payment
+schedule; its `next_date` is the next due date. Balances are not stored: use
+the loan account's register balance, and label any amortization you compute
+as your own.
 
 ## Saved reports
 

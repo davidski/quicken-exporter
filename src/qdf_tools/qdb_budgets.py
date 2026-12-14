@@ -13,6 +13,8 @@ from pathlib import Path
 
 BUDGET_HEADER_SIZE = 256
 BUDGET_ITEM_SIZE = 256
+# Group rows of these kinds have no name record; Quicken shows fixed UI text.
+SPECIAL_GROUP_NAMES = {0x10: "Paychecks", 0x11: "Loan Payments", 0x12: "Savings Goals"}
 
 
 def _dollars(cents: int) -> str:
@@ -57,6 +59,7 @@ def _with_computed_rollups(rows: list[tuple], names: dict[int, str]) -> list[tup
                 if _is_category_line(row, names) and row[9] & 0x0020
                 else row[12:14],
             ),
+            *row[14:],
         )
         for row in rows
     ]
@@ -195,6 +198,14 @@ def write_qdb_budgets_to_sqlite(
     header_by_qid = {header.qid: header for header in headers}
     amount_rows = []
     for year in years:
+        # Each item's +0xE1 is a group ID; the year's group row (flag 0x0001)
+        # with that ID says by its +0xE0 kind where the name comes from.
+        group_kinds = {}
+        for item_index in range(year.item_count):
+            start = BUDGET_ITEM_SIZE * (item_index + 1)
+            if struct.unpack_from("<I", year.record, start + 4)[0] & 0x0001:
+                kind, group = struct.unpack_from("<BI", year.record, start + 0xE0)
+                group_kinds[group] = kind
         for item_index in range(year.item_count):
             start = BUDGET_ITEM_SIZE * (item_index + 1)
             item = year.record[start : start + BUDGET_ITEM_SIZE]
@@ -203,6 +214,7 @@ def write_qdb_budgets_to_sqlite(
             secondary_amounts = struct.unpack_from("<12q", item, 128)
             # +0xE0 names the table the handle belongs to; +0xE1 is the budget group.
             target_kind, group_id = struct.unpack_from("<BI", item, 0xE0)
+            group_kind = group_kinds.get(group_id)
             amount_rows.extend(
                 (
                     year.budget_qid,
@@ -219,6 +231,7 @@ def write_qdb_budgets_to_sqlite(
                     group_id,
                     budget_amount,
                     secondary_amount,
+                    group_kind,
                 )
                 for (calendar_year, month), budget_amount, secondary_amount in zip(
                     year.calendar_months, budget_amounts, secondary_amounts, strict=True
@@ -234,14 +247,23 @@ def write_qdb_budgets_to_sqlite(
                 "SELECT qdb_handle, name FROM categories WHERE qdb_handle IS NOT NULL"
             )
         )
+        # Kind 0 names a category group; a missing one (deleted) stays NULL.
+        group_names = dict(connection.execute("SELECT id, name FROM category_groups"))
+        amount_rows = [
+            (
+                *row[:14],
+                group_names.get(row[11]) if row[14] == 0 else SPECIAL_GROUP_NAMES.get(row[14]),
+            )
+            for row in amount_rows
+        ]
         amount_rows = _with_computed_rollups(amount_rows, names)
         connection.execute("DELETE FROM budgets")
         connection.executemany(
             "INSERT INTO budgets("
             "budget_qid, budget_name, budget_date, fiscal_year, year, month, item_count, "
             "item_index, category_qdb_handle, flags, target_kind, group_id, "
-            "budget_amount, secondary_amount) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "budget_amount, secondary_amount, group_name) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             amount_rows,
         )
         connection.executemany(

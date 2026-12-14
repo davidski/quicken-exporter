@@ -144,6 +144,7 @@ def test_write_qdb_budgets_materializes_all_budgets_and_preserves_category_join(
             "category_qdb_handle",
             "target_kind",
             "group_id",
+            "group_name",
             "category_id",
             "category_name",
             "is_parent_remainder",

@@ -28,6 +28,10 @@ Export Quicken QDF data to SQLite on Windows, including:
 - Budgets using either calendar years or fiscal years (a custom start month).
 - Transaction notes, flags and attachments.
 - Saved paycheck definitions.
+- Category groups, and the group each budget line belongs to.
+- Loan details: lender, original balance and term, rate and payment history,
+  the saved payment split, and the linked payment schedule. Current balances
+  are not computed.
 - Export the sell-to-lot matches Quicken stores (specific ID) and each
   security's average-cost flag. Open lots and cost basis are not computed.
 
