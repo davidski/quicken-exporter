@@ -170,21 +170,25 @@ def parse_qdb_type13c(source: str | Path) -> list[QifTransaction]:
     return transactions
 
 
-def parse_qdb_tag_catalog(source: str | Path) -> dict[int, str]:
-    """Read native tag names from the fixed-size type-0x7f catalog."""
+def parse_qdb_tag_catalog(source: str | Path) -> dict[int, tuple[str, int, str | None]]:
+    """Read native tag metadata from the fixed-size type-0x7f catalog."""
     records = _read_fixed_records(Path(source), TAG_RECORD_SIZE)
-    result: dict[int, str] = {}
+    result: dict[int, tuple[str, int, str | None]] = {}
     for record in records:
         handle = struct.unpack_from("<I", record, 0)[0]
         name = _cstring(record, 4, 68)
         if handle and name:
-            result[handle] = name
+            result[handle] = (name, int(bool(record[0x83] & 0x01)), _cstring(record, 0x41, 0x83))
     return result
 
 
 def _qdb_tag_names(directory: Path) -> dict[int, str]:
     path = directory / "qdb-type-07f.bin"
-    return parse_qdb_tag_catalog(path) if path.is_file() else {}
+    return (
+        {handle: name for handle, (name, _, _) in parse_qdb_tag_catalog(path).items()}
+        if path.is_file()
+        else {}
+    )
 
 
 def _read_fixed_records(source: Path, expected_size: int) -> list[bytes]:
@@ -794,9 +798,14 @@ def write_qdb_tag_catalog_to_sqlite(source: str | Path, destination: str | Path)
     tags = parse_qdb_tag_catalog(path)
     with sqlite3.connect(destination) as connection:
         connection.executemany(
-            "INSERT INTO tags(name, qdb_handle) VALUES (?, ?) "
-            "ON CONFLICT(name) DO UPDATE SET qdb_handle = COALESCE(tags.qdb_handle, excluded.qdb_handle)",
-            ((name, handle) for handle, name in tags.items()),
+            "INSERT INTO tags(name, qdb_handle, is_hidden, description) VALUES (?, ?, ?, ?) "
+            "ON CONFLICT(name) DO UPDATE SET "
+            "qdb_handle = COALESCE(tags.qdb_handle, excluded.qdb_handle), "
+            "is_hidden = excluded.is_hidden, description = excluded.description",
+            (
+                (name, handle, is_hidden, description)
+                for handle, (name, is_hidden, description) in tags.items()
+            ),
         )
     return len(tags)
 

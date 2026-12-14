@@ -6,7 +6,7 @@ What the export database contains. The source of truth is `SCHEMA` in
 The home inventory export is a separate database; see
 [qhi-sqlite-schema.md](qhi-sqlite-schema.md).
 
-Current `schema_version`: **61**. Every export has the same tables; the saved-report tables are empty when
+Current `schema_version`: **62**. Every export has the same tables; the saved-report tables are empty when
 the source has no saved reports.
 Version 51 added decoded paycheck definitions and line items, plus paycheck
 resolution in `budget_analytics`.
@@ -26,6 +26,7 @@ Version 58 adds native category descriptions, group handles and names, and tax-l
 Version 59 adds `lot_assignments` and `securities.uses_average_cost`.
 Version 60 adds `categories.tax_line_item_label` and `metadata.tax_schedule_sha256`.
 Version 61 adds `categories.is_hidden`, the Category List hidden status from the native category record.
+Version 62 adds `tags.is_hidden` and `tags.description` from the native tag record.
 Version 37 added `transaction_splits.transfer_transaction_id`.
 Version 38 added `budget_analytics.category_status`.
 Version 41 fixed the decimal scale of money, shares and prices; added the
@@ -231,7 +232,11 @@ that target one get `budget_analytics.category_status = 'catalog_account'`.
 
 ### `categories`, `tags`
 
-Name lists. `id`, unique `name`, `qdb_handle` (unique in `categories`). Category names use Quicken's
+Name lists. `id`, unique `name`, `qdb_handle` (unique in `categories`). Tags also have
+`is_hidden` (non-null integer 0 or 1; 1 means hidden in the Tag List) and
+optional `description` (NULL when absent or empty). Source formats without
+native tag metadata use the default hidden value 0 and NULL description.
+Category names use Quicken's
 `Parent:Child` form. `categories` also has `parent_id` (→ `categories.id`,
 `NULL` at the top level) and `depth` (0 at the top level). A parent that
 appears only inside a child's name is added as its own row, with no
