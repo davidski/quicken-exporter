@@ -2733,7 +2733,6 @@ def write_qdb_fi_transactions_to_sqlite(
                     _money(transaction.amount),
                     transaction.payee,
                     transaction.fit_id or transaction.number,
-                    transaction.cleared,
                     internal_id,
                     register_ref,
                     link_method,
@@ -2743,9 +2742,9 @@ def write_qdb_fi_transactions_to_sqlite(
         connection.executemany(
             """INSERT INTO fi_transactions(
                 register_transaction_id, account_id, transaction_date, amount, payee,
-                fit_id, cleared, qdb_internal_id, qdb_register_ref,
+                fit_id, qdb_internal_id, qdb_register_ref,
                 link_method
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
             rows,
         )
         connection.executemany(

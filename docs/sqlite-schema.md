@@ -6,7 +6,7 @@ What the export database contains. The source of truth is `SCHEMA` in
 The home inventory export is a separate database; see
 [qhi-sqlite-schema.md](qhi-sqlite-schema.md).
 
-Current `schema_version`: **62**. Every export has the same tables; the saved-report tables are empty when
+Current `schema_version`: **63**. Every export has the same tables; the saved-report tables are empty when
 the source has no saved reports.
 Version 51 added decoded paycheck definitions and line items, plus paycheck
 resolution in `budget_analytics`.
@@ -27,6 +27,8 @@ Version 59 adds `lot_assignments` and `securities.uses_average_cost`.
 Version 60 adds `categories.tax_line_item_label` and `metadata.tax_schedule_sha256`.
 Version 61 adds `categories.is_hidden`, the Category List hidden status from the native category record.
 Version 62 adds `tags.is_hidden` and `tags.description` from the native tag record.
+Version 63 removes the always-NULL `fi_transactions.cleared` column; cleared
+status belongs to the linked register transaction.
 Version 37 added `transaction_splits.transfer_transaction_id`.
 Version 38 added `budget_analytics.category_status`.
 Version 41 fixed the decimal scale of money, shares and prices; added the
@@ -389,7 +391,7 @@ where possible.
 |---|---|
 | `register_transaction_id` | → `transactions.id` that this download was matched to, or `NULL`. |
 | `account_id` | → `accounts.id`. Never `NULL`. |
-| `transaction_date`, `amount` / `amount_numeric`, `payee`, `fit_id`, `cleared` | As downloaded. `transaction_date` and `amount` are never `NULL`. |
+| `transaction_date`, `amount` / `amount_numeric`, `payee`, `fit_id` | As downloaded. `transaction_date` and `amount` are never `NULL`. |
 | `qdb_internal_id` (unique), `qdb_register_ref` | Source identifiers. |
 | `link_method` | How the match was made: `FITID/0x086`, `0x096` (register link), or `NULL` (unmatched). |
 
