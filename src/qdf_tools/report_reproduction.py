@@ -982,7 +982,7 @@ def _render_budget(connection: sqlite3.Connection, component: QdbReportDefinitio
     start, end = _type4_date_bounds(connection, component)
     query = """
         SELECT b.budget_qid, b.year, b.month, b.budget_name, b.item_index,
-               b.category_qdb_handle, b.flags, b.target_kind, b.budget_amount,
+               b.target_qdb_handle, b.flags, b.target_kind, b.budget_amount,
                b.secondary_amount
         FROM budgets AS b
         WHERE date(b.year || '-' || printf('%02d', b.month) || '-01')

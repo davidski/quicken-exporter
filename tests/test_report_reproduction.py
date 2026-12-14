@@ -87,7 +87,7 @@ def _database(tmp_path):
             CREATE TABLE categories(id INTEGER PRIMARY KEY, name TEXT NOT NULL, qdb_handle INTEGER);
             CREATE TABLE budgets(
                 budget_qid INTEGER, budget_name TEXT, budget_date TEXT, year INTEGER,
-                month INTEGER, item_count INTEGER, item_index INTEGER, category_qdb_handle INTEGER,
+                month INTEGER, item_count INTEGER, item_index INTEGER, target_qdb_handle INTEGER,
                 flags INTEGER, target_kind INTEGER, budget_amount TEXT, secondary_amount TEXT
             );
             CREATE TABLE transactions(

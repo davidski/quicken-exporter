@@ -100,9 +100,9 @@ def test_write_qdb_budgets_materializes_all_budgets_and_preserves_category_join(
         ).fetchone() == (2,)
         assert connection.execute("SELECT COUNT(*) FROM budgets").fetchone() == (24,)
         assert connection.execute(
-            "SELECT budget_name, year, category_qdb_handle, month, "
+            "SELECT budget_name, year, target_qdb_handle, month, "
             "budget_amount, secondary_amount "
-            "FROM budgets JOIN categories ON categories.qdb_handle = budgets.category_qdb_handle "
+            "FROM budgets JOIN categories ON categories.qdb_handle = budgets.target_qdb_handle "
             "WHERE month = 1 ORDER BY budget_qid"
         ).fetchall() == [
             ("CARVE", 2026, 7101, 1, "12.34", "0.56"),
@@ -141,7 +141,7 @@ def test_write_qdb_budgets_materializes_all_budgets_and_preserves_category_join(
             "year",
             "month",
             "item_index",
-            "category_qdb_handle",
+            "target_qdb_handle",
             "target_kind",
             "group_id",
             "group_name",
@@ -149,6 +149,8 @@ def test_write_qdb_budgets_materializes_all_budgets_and_preserves_category_join(
             "category_name",
             "is_parent_remainder",
             "paycheck_name",
+            "account_id",
+            "account_name",
             "budget_amount",
             "secondary_amount",
             "budget_amount_numeric",
@@ -202,7 +204,7 @@ def test_rollup_lines_store_the_sum_of_their_lines_not_the_stored_amount(tmp_pat
 
     with sqlite3.connect(destination) as connection:
         assert connection.execute(
-            "SELECT category_qdb_handle, budget_amount, secondary_amount FROM budgets "
+            "SELECT target_qdb_handle, budget_amount, secondary_amount FROM budgets "
             "WHERE month = 1 AND flags & 0x0020 ORDER BY item_index"
         ).fetchall() == [(10, "-18.00", "0.50"), (11, "-15.00", "0.50"), (13, "-9.00", "0.00")]
 
@@ -254,7 +256,7 @@ def test_budget_only_nested_category_gets_parent_and_resolves_in_budget_analytic
     with sqlite3.connect(destination) as connection:
         connection.execute(
             "INSERT INTO budgets(budget_qid, budget_name, budget_date, fiscal_year, year, month, "
-            "item_count, item_index, category_qdb_handle, flags, target_kind, group_id, "
+            "item_count, item_index, target_qdb_handle, flags, target_kind, group_id, "
             "budget_amount, secondary_amount) "
             "VALUES (1, 'Plan', '2026-01-01', 2026, 2026, 1, 1, 0, 11, 0, 0, 0, '100', '0')"
         )
@@ -262,7 +264,7 @@ def test_budget_only_nested_category_gets_parent_and_resolves_in_budget_analytic
             "SELECT name, depth, parent_id IS NOT NULL FROM categories ORDER BY depth"
         ).fetchall() == [("Food", 0, 0), ("Food:Groceries", 1, 1)]
         assert connection.execute(
-            "SELECT category_name FROM budget_analytics WHERE category_qdb_handle = 11"
+            "SELECT category_name FROM budget_analytics WHERE target_qdb_handle = 11"
         ).fetchone() == ("Food:Groceries",)
 
 
@@ -287,7 +289,7 @@ def test_group_sentinel_budget_lines_resolve_to_parent_category(tmp_path):
     with sqlite3.connect(destination) as connection:
         connection.executemany(
             "INSERT INTO budgets(budget_qid, budget_name, budget_date, fiscal_year, year, month, "
-            "item_count, item_index, category_qdb_handle, flags, target_kind, group_id, "
+            "item_count, item_index, target_qdb_handle, flags, target_kind, group_id, "
             "budget_amount, secondary_amount) "
             "VALUES (1, 'Plan', '2026-01-01', 2026, 2026, 1, 4, ?, ?, 0, 0, 0, ?, '0')",
             [(0, 33, "250.00"), (1, 32, "40.00"), (2, 36, "10.00"), (3, 35, "75.00")],
@@ -303,7 +305,7 @@ def test_group_sentinel_budget_lines_resolve_to_parent_category(tmp_path):
             "SELECT qdb_handle, name, parent_name FROM category_group_sentinels ORDER BY qdb_handle"
         ).fetchall() == [(33, "Food:ZZZZZ", "Food"), (35, "Home:Garden:ZZZZZ", "Home:Garden")]
         assert connection.execute(
-            "SELECT item_index, category_qdb_handle, category_name, category_id, "
+            "SELECT item_index, target_qdb_handle, category_name, category_id, "
             "is_parent_remainder, budget_amount FROM budget_analytics ORDER BY item_index"
         ).fetchall() == [
             (0, 33, "Food", category_ids["Food"], 1, "250.00"),
@@ -321,13 +323,19 @@ def test_budget_analytics_category_status_keeps_every_budget_row(tmp_path):
     destination = tmp_path / "status.sqlite"
     write_transactions(destination, [], accounts=[("Synthetic Bank", "Bank")])
     with sqlite3.connect(destination) as connection:
-        connection.execute("UPDATE accounts SET qdb_handle = 24 WHERE name = 'Synthetic Bank'")
+        connection.execute(
+            "UPDATE accounts SET qdb_handle = 24, record_qid = 500 WHERE name = 'Synthetic Bank'"
+        )
+        connection.execute(
+            "INSERT INTO account_orphans(qdb_handle, name, account_type) "
+            "VALUES (25, 'ACCT_25', 'Banking')"
+        )
     write_qdb_category_catalog_to_sqlite(tmp_path, destination)
 
     with sqlite3.connect(destination) as connection:
         connection.executemany(
             "INSERT INTO budgets(budget_qid, budget_name, budget_date, fiscal_year, year, month, "
-            "item_count, item_index, category_qdb_handle, flags, target_kind, group_id, "
+            "item_count, item_index, target_qdb_handle, flags, target_kind, group_id, "
             "budget_amount, secondary_amount) "
             "VALUES (1, 'Plan', '2026-01-01', 2026, 2026, 1, 5, ?, ?, 0, ?, 0, ?, '0')",
             [
@@ -336,18 +344,32 @@ def test_budget_analytics_category_status_keeps_every_budget_row(tmp_path):
                 (2, 24, 1, "10.00"),
                 (3, 99, 0, "42.50"),
                 (4, 21, 0, "5.00"),
+                (5, 500, 0x11, "6.00"),
+                (6, 25, 2, "7.00"),
             ],
         )
         category_ids = dict(connection.execute("SELECT name, id FROM categories"))
+        bank_id = connection.execute("SELECT id FROM accounts").fetchone()[0]
         assert connection.execute(
-            "SELECT item_index, category_qdb_handle, category_status, category_name, category_id, "
-            "budget_amount FROM budget_analytics ORDER BY item_index"
+            "SELECT item_index, target_qdb_handle, category_status, category_name, category_id, "
+            "account_name, account_id, budget_amount FROM budget_analytics ORDER BY item_index"
         ).fetchall() == [
-            (0, 22, "category", "Food:Groceries", category_ids["Food:Groceries"], "40.00"),
-            (1, 23, "group", "Food", category_ids["Food"], "250.00"),
-            (2, 24, "account", None, None, "10.00"),
-            (3, 99, "unresolved", None, None, "42.50"),
-            (4, 21, "category", "Food", category_ids["Food"], "5.00"),
+            (
+                0,
+                22,
+                "category",
+                "Food:Groceries",
+                category_ids["Food:Groceries"],
+                None,
+                None,
+                "40.00",
+            ),
+            (1, 23, "group", "Food", category_ids["Food"], None, None, "250.00"),
+            (2, 24, "account", None, None, "Synthetic Bank", bank_id, "10.00"),
+            (3, 99, "unresolved", None, None, None, None, "42.50"),
+            (4, 21, "category", "Food", category_ids["Food"], None, None, "5.00"),
+            (5, 500, "account", None, None, "Synthetic Bank", bank_id, "6.00"),
+            (6, 25, "orphaned_account", None, None, "ACCT_25", None, "7.00"),
         ]
 
 
@@ -397,7 +419,7 @@ def test_budget_target_kind_picks_the_one_table_a_handle_resolves_in(tmp_path):
 
     with sqlite3.connect(destination) as connection:
         assert connection.execute(
-            "SELECT item_index, category_qdb_handle, target_kind, group_id, category_status, "
+            "SELECT item_index, target_qdb_handle, target_kind, group_id, category_status, "
             "category_name, paycheck_name, budget_amount FROM budget_analytics "
             "WHERE month = 1 ORDER BY item_index"
         ).fetchall() == [
@@ -550,7 +572,7 @@ def test_loan_budget_uses_account_record_id_even_when_it_matches_another_handle(
     with sqlite3.connect(destination) as db:
         assert db.execute(
             "SELECT a.name, b.category_status, count(*) FROM budget_analytics b "
-            "JOIN accounts a ON a.record_qid = b.category_qdb_handle GROUP BY 1, 2"
+            "JOIN accounts a ON a.record_qid = b.target_qdb_handle GROUP BY 1, 2"
         ).fetchall() == [("Home loan", "account", 12)]
         assert _budget_entity(db, 9001, 0x11, 0) == ("account", "Home loan")
         assert _budget_entity(db, 9001, 1, 0) == ("account", "Checking")
