@@ -54,8 +54,10 @@ def _fixed(directory: Path, name: str, size: int) -> list[bytes]:
     return _read_fixed_records(path, size) if path.is_file() else []
 
 
-def write_qdb_lot_assignments_to_sqlite(source: str | Path, connection: sqlite3.Connection) -> None:
-    """Fill ``lot_assignments`` and ``securities.uses_average_cost``.
+def write_qdb_security_lot_sales_to_sqlite(
+    source: str | Path, connection: sqlite3.Connection
+) -> None:
+    """Fill ``security_lot_sales`` and ``securities.uses_average_cost``.
 
     Rows link through ``transactions.qdb_register_ref``; a record is skipped
     when either transaction was not exported, and fails only if it would be.
@@ -117,7 +119,7 @@ def write_qdb_lot_assignments_to_sqlite(source: str | Path, connection: sqlite3.
                 )
             )
     connection.executemany(
-        """INSERT INTO lot_assignments(
+        """INSERT INTO security_lot_sales(
             acquisition_transaction_id, seq, entry_index, closing_transaction_id,
             close_date, shares_in_lot_terms, shares_in_close_terms
         ) VALUES (?, ?, ?, ?, ?, ?, ?)""",

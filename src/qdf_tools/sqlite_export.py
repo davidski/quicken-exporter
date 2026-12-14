@@ -265,7 +265,7 @@ CREATE TABLE transaction_notes (
 ) STRICT;
 -- Stored specific-ID lot matches only; Quicken matches every other close FIFO
 -- or at average cost when a report runs. Open lots and basis are not stored.
-CREATE TABLE lot_assignments (
+CREATE TABLE security_lot_sales (
     acquisition_transaction_id INTEGER NOT NULL REFERENCES transactions(id) ON DELETE CASCADE,
     seq INTEGER NOT NULL,
     entry_index INTEGER NOT NULL CHECK (entry_index BETWEEN 0 AND 9),
@@ -406,7 +406,7 @@ CREATE UNIQUE INDEX ix_transactions_register_ref ON transactions(qdb_register_re
 CREATE INDEX ix_transactions_transfer ON transactions(transfer_transaction_id);
 CREATE INDEX ix_transaction_attachments_transaction
     ON transaction_attachments(transaction_id);
-CREATE INDEX ix_lot_assignments_closing ON lot_assignments(closing_transaction_id);
+CREATE INDEX ix_security_lot_sales_closing ON security_lot_sales(closing_transaction_id);
 CREATE INDEX ix_fi_transactions_fit_id ON fi_transactions(fit_id);
 CREATE INDEX ix_fi_transactions_account_date ON fi_transactions(account_id, transaction_date);
 CREATE INDEX ix_fi_transactions_register ON fi_transactions(register_transaction_id);
@@ -740,7 +740,7 @@ def write_transactions(
         connection.executemany(
             "INSERT INTO metadata(key, value) VALUES (?, ?)",
             [
-                ("schema_version", "67"),
+                ("schema_version", "68"),
                 ("export_date", dt.date.today().isoformat()),
             ]
             + ([("source_name", source_name)] if source_name else [])

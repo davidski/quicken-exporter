@@ -2643,9 +2643,9 @@ def export_qdb_financial_to_sqlite(
         write_qdb_transaction_annotations_to_sqlite(
             directory, connection, destination, attachments_directory
         )
-        from .qdb_lots import write_qdb_lot_assignments_to_sqlite
+        from .qdb_lots import write_qdb_security_lot_sales_to_sqlite
 
-        write_qdb_lot_assignments_to_sqlite(directory, connection)
+        write_qdb_security_lot_sales_to_sqlite(directory, connection)
         count = connection.execute("SELECT COUNT(*) FROM transactions").fetchone()[0]
         connection.execute(
             "UPDATE metadata SET value = ? WHERE key = 'transaction_count'", (str(count),)

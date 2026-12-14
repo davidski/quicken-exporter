@@ -55,14 +55,14 @@ def _lots(tmp_path, *, share=_share(69)):
     return source
 
 
-def test_lot_assignments_and_average_cost(tmp_path):
+def test_security_lot_sales_and_average_cost(tmp_path):
     output = tmp_path / "quicken.sqlite"
     _export(_lots(tmp_path), output)
 
     with sqlite3.connect(output) as db:
         assert db.execute(
             "SELECT a.qdb_register_ref, l.seq, l.entry_index, c.qdb_register_ref, l.close_date, "
-            "l.shares_in_lot_terms, l.shares_in_close_terms FROM lot_assignments l "
+            "l.shares_in_lot_terms, l.shares_in_close_terms FROM security_lot_sales l "
             "JOIN transactions a ON a.id = l.acquisition_transaction_id "
             "JOIN transactions c ON c.id = l.closing_transaction_id ORDER BY 2, 3"
         ).fetchall() == [
