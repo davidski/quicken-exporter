@@ -76,7 +76,6 @@ Written by the helpers from qaccess APIs.
 | `qdb-account-status.tsv` | no | Per account handle: type, subtype, closed, separate, hidden in bar, and hidden in list. Newer files append `ira_type` (numeric designation for IRA subtypes), `is_tax_deferred`, `is_single_mutual_fund` and `credit_limit_cents` (cards only). Inapplicable values are empty. The original seven-column header is still accepted. |
 | `qdb-register-memo.tsv` | no | Memo and check number for each register reference. |
 | `qdb-register-splits.tsv` | no | Split lines from qaccess's native Transaction object. |
-| `qdb-register-clear-status.tsv` | no | Cleared status for each register reference. |
 | `qdb-canonical-check-numbers.tsv` | no | Check numbers read directly from canonical transaction objects. |
 | `qdb-scheduled-transactions.tsv` | no | Scheduled transactions from qaccess's SchedTransaction object: next/end date, amounts, payee, frequency. |
 | `qdb-scheduled-transaction-splits.tsv` | no | Split lines of each scheduled transaction (raw category/transfer handles). |

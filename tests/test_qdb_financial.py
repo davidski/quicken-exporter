@@ -62,8 +62,9 @@ def test_qdb_register_clear_status_is_decoded(tmp_path):
     write_catalog(tmp_path, (42, 3, "Checking"))
 
     records = []
-    for register_ref, day in ((1001, 15), (1002, 27), (1003, 30)):
+    for register_ref, day, status in ((1001, 15, 2), (1002, 27, 0), (1003, 30, 1)):
         record = bytearray(211)
+        record[0x5F] = (status << 2) | 0x01  # neighbouring flag bit must not leak in
         struct.pack_into("<I", record, 0, register_ref)
         struct.pack_into("<H", record, 4, 42)
         record[6:9] = bytes((day, 8, 126))
@@ -78,14 +79,6 @@ def test_qdb_register_clear_status_is_decoded(tmp_path):
         "800002\t2\t0\t42\t0\t0\t00\t14\t5002\n",
         encoding="utf-8",
     )
-    (tmp_path / "qdb-register-clear-status.tsv").write_text(
-        "register_ref\taccount\tkey\tclear_status\n"
-        "1001\t42\t1\t2\n"
-        "1002\t42\t2\t0\n"
-        "1003\t42\t3\t1\n",
-        encoding="utf-8",
-    )
-
     transactions = parse_qdb_register_transactions(tmp_path)
 
     assert [transaction.cleared for transaction in transactions] == ["R", None, "c"]

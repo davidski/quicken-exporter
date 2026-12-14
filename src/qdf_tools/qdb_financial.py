@@ -35,7 +35,6 @@ SECURITY_NAME_RECORD_SIZE = 390
 PRICE_HISTORY_NAME = "qdb-price-history.tsv"
 INVESTMENT_TRANSACTIONS_NAME = "qdb-investment-transactions.tsv"
 ACCOUNT_STATUS_NAME = "qdb-account-status.tsv"
-REGISTER_CLEAR_STATUS_NAME = "qdb-register-clear-status.tsv"
 NATIVE_INVESTMENT_SIDECAR_FIELDS = [
     "register_ref",
     "account",
@@ -605,7 +604,6 @@ def _qdb_native_split_overrides(
         used_register_refs.update(ref for ref in refs if ref in by_register)
 
     native_memos: dict[int, str] = {}
-    clear_status_by_register = _read_qdb_register_clear_status(directory)
     native_check_numbers = _read_qdb_register_check_numbers(directory)
     memo_path = directory / "qdb-register-memo.tsv"
     if memo_path.is_file():
@@ -651,6 +649,8 @@ def _qdb_native_split_overrides(
             # on every non-trade row.
             commission_cents = struct.unpack_from("<q", record, 0xAB)[0]
             account_type = (account_catalog.get(account_handle) or (None, None))[1]
+            # Flags u32 at 0x5F: bits 2-3 are the clear status (0 none, 1 c, 2 R).
+            clear_status = (record[0x5F] >> 2) & 3
             # The DLL check-number text only reaches the memo TSV for rows with
             # a memo, and never includes numeric checks.  The register body
             # holds text codes inline at 0x2C (12 chars + NUL) and numeric
@@ -675,7 +675,7 @@ def _qdb_native_split_overrides(
                     amount=Decimal(amount_cents) / Decimal(100),
                     payee=payee,
                     memo=native_memos.get(register_ref),
-                    cleared=_decode_qdb_clear_status(clear_status_by_register.get(register_ref)),
+                    cleared=_decode_qdb_clear_status(clear_status),
                     number=check_number,
                     fit_id=fit_id,
                     category="--Split--" if register_ref in by_register else category,
@@ -691,7 +691,7 @@ def _qdb_native_split_overrides(
                         "qdb_transfer_register_ref": transfer_ref,
                         "fit_id": fit_id,
                         "check_number": check_number,
-                        "qdb_clear_status": clear_status_by_register.get(register_ref),
+                        "qdb_clear_status": clear_status,
                         "qdb_split_count": len(by_register.get(register_ref, [])),
                         "raw_hex": record.hex(),
                     },
@@ -1541,24 +1541,6 @@ def _read_qdb_register_check_numbers(source: Path) -> dict[int, str]:
                 continue
             try:
                 result[int(row["register_ref"])] = value
-            except (KeyError, TypeError, ValueError):
-                continue
-    return result
-
-
-def _read_qdb_register_clear_status(source: Path) -> dict[int, int]:
-    """Read native clear-status enum values by register reference."""
-    path = source / REGISTER_CLEAR_STATUS_NAME
-    if not path.is_file():
-        return {}
-    result: dict[int, int] = {}
-    with path.open(encoding="utf-8-sig", newline="") as source_file:
-        reader = csv.DictReader(source_file, delimiter="\t")
-        if "clear_status" not in (reader.fieldnames or []):
-            return result
-        for row in reader:
-            try:
-                result[int(row["register_ref"])] = int(row["clear_status"])
             except (KeyError, TypeError, ValueError):
                 continue
     return result
