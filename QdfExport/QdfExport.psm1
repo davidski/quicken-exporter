@@ -191,7 +191,7 @@ function Register-QdfScheduledExport {
     & $scriptPath @PSBoundParameters
 }
 
-function Reproduce-QdfReport {
+function Export-QdfReport {
     <#
     .SYNOPSIS
     Reproduces a saved report from an existing SQLite export.
@@ -225,7 +225,7 @@ function Reproduce-QdfReport {
         [string]$UvPath = 'uv'
     )
 
-    $scriptPath = Join-Path $PSScriptRoot 'scripts\windows\Reproduce-QdfReport.ps1'
+    $scriptPath = Join-Path $PSScriptRoot 'scripts\windows\Export-QdfReport.ps1'
     & $scriptPath @PSBoundParameters
     if ($LASTEXITCODE -ne 0) {
         throw "QDF report reproduction returned exit code $LASTEXITCODE"
@@ -239,7 +239,7 @@ function Get-QdfReport {
 
     .DESCRIPTION
     Returns one object per saved report, with Name and Type. Pass a Name to
-    Reproduce-QdfReport -Report.
+    Export-QdfReport -Report.
 
     .PARAMETER Database
     Path to the financial SQLite export.
@@ -267,4 +267,4 @@ function Get-QdfReport {
     }
 }
 
-Export-ModuleMember -Function Export-QdfFinancial, Get-QdfReport, Reproduce-QdfReport, Register-QdfScheduledExport
+Export-ModuleMember -Function Export-QdfFinancial, Get-QdfReport, Export-QdfReport, Register-QdfScheduledExport

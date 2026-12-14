@@ -5,7 +5,7 @@
     Author = 'David Severski'
     Description = 'Read-only Quicken QDF export to SQLite and saved-report reproduction tools'
     PowerShellVersion = '5.1'
-    FunctionsToExport = @('Export-QdfFinancial', 'Get-QdfReport', 'Reproduce-QdfReport', 'Register-QdfScheduledExport')
+    FunctionsToExport = @('Export-QdfFinancial', 'Get-QdfReport', 'Export-QdfReport', 'Register-QdfScheduledExport')
     CmdletsToExport = @()
     VariablesToExport = @()
     AliasesToExport = @()

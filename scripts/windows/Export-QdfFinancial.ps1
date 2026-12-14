@@ -299,22 +299,22 @@ try {
         if ($ExportAttachments) { $financialArguments += '--attachments' }
         $mapArguments = @($snapshotQdf, (Join-Path $extractDirectory 'qdb-account-map.bin'))
         $reportArguments = @($snapshotQdf, $extractDirectory)
-        $financialStatus = Invoke-QdfNativeStage 'Extracting financial records' $helperExe $financialArguments 'qdb.dll could not open the QDF. Check the data-file password and matching Quicken DLL build.' -DatafilePassword $DatafilePassword -AllowPasswordRequired
+        $financialStatus = Invoke-QdfNativeStage -Name 'Extracting financial records' -Executable $helperExe -Arguments $financialArguments -FailureMessage 'qdb.dll could not open the QDF. Check the data-file password and matching Quicken DLL build.' -DatafilePassword $DatafilePassword -AllowPasswordRequired
         if ($financialStatus -eq 4) {
             if (-not $PromptForPassword) {
                 throw "QDF requires a data-file password. Supply -DatafilePassword (Read-Host 'QDF password' -AsSecureString) or use -PromptForPassword."
             }
             $DatafilePassword = Read-Host -Prompt 'QDF data-file password' -AsSecureString
-            Invoke-QdfNativeStage 'Extracting financial records' $helperExe $financialArguments 'qdb.dll rejected the data-file password or could not open the QDF.' -DatafilePassword $DatafilePassword | Out-Null
+            Invoke-QdfNativeStage -Name 'Extracting financial records' -Executable $helperExe -Arguments $financialArguments -FailureMessage 'qdb.dll rejected the data-file password or could not open the QDF.' -DatafilePassword $DatafilePassword | Out-Null
         }
-        Invoke-QdfNativeStage 'Building account and register indexes' $mapHelperExe $mapArguments 'qdb.dll account-index extraction failed. Check the data-file password and matching Quicken DLL build.' -DatafilePassword $DatafilePassword | Out-Null
-        Invoke-QdfNativeStage 'Extracting saved reports' $reportHelperExe $reportArguments 'qdb.dll saved-report extraction failed. Check the data-file password and matching Quicken DLL build.' -DatafilePassword $DatafilePassword | Out-Null
-        Invoke-QdfNativeStage 'Extracting budget metadata' $variableHelperExe @(
+        Invoke-QdfNativeStage -Name 'Building account and register indexes' -Executable $mapHelperExe -Arguments $mapArguments -FailureMessage 'qdb.dll account-index extraction failed. Check the data-file password and matching Quicken DLL build.' -DatafilePassword $DatafilePassword | Out-Null
+        Invoke-QdfNativeStage -Name 'Extracting saved reports' -Executable $reportHelperExe -Arguments $reportArguments -FailureMessage 'qdb.dll saved-report extraction failed. Check the data-file password and matching Quicken DLL build.' -DatafilePassword $DatafilePassword | Out-Null
+        Invoke-QdfNativeStage -Name 'Extracting budget metadata' -Executable $variableHelperExe -Arguments @(
             $snapshotQdf, 144, (Join-Path $extractDirectory 'qdb-type-144.bin')
-        ) 'qdb.dll budget-header extraction failed. Check the data-file password and matching Quicken DLL build.' -DatafilePassword $DatafilePassword | Out-Null
-        Invoke-QdfNativeStage 'Extracting budget years' $variableHelperExe @(
+        ) -FailureMessage 'qdb.dll budget-header extraction failed. Check the data-file password and matching Quicken DLL build.' -DatafilePassword $DatafilePassword | Out-Null
+        Invoke-QdfNativeStage -Name 'Extracting budget years' -Executable $variableHelperExe -Arguments @(
             $snapshotQdf, '14b', (Join-Path $extractDirectory 'qdb-type-14b-full.bin')
-        ) 'qdb.dll budget-year extraction failed. Check the data-file password and matching Quicken DLL build.' -DatafilePassword $DatafilePassword | Out-Null
+        ) -FailureMessage 'qdb.dll budget-year extraction failed. Check the data-file password and matching Quicken DLL build.' -DatafilePassword $DatafilePassword | Out-Null
     }
     finally { Pop-Location }
 
