@@ -6,7 +6,7 @@ What the export database contains. The source of truth is `SCHEMA` in
 The home inventory export is a separate database; see
 [qhi-sqlite-schema.md](qhi-sqlite-schema.md).
 
-Current `schema_version`: **65**. Every export has the same tables; the saved-report tables are empty when
+Current `schema_version`: **66**. Every export has the same tables; the saved-report tables are empty when
 the source has no saved reports.
 Version 51 added decoded paycheck definitions and line items, plus paycheck
 resolution in `budget_analytics`.
@@ -40,6 +40,9 @@ Version 65 adds `category_groups`, `budgets.group_name`, `loans`,
 It renames `categories.group_qdb_handle` to `group_id`. `categories.group_name`
 now comes from the category-group record; earlier versions took it from the
 tag catalog, which only shares the numbering, so it was wrong.
+Version 66 adds `accounts.fi_bid` and `accounts.is_positions_only`. It removes
+`security_cusip_ids` and `securities.cusip_cache_count`, and renames
+`securities.cusip_id_fallback` to `cusip_id`.
 Version 37 added `transaction_splits.transfer_transaction_id`.
 Version 38 added `budget_analytics.category_status`.
 Version 41 fixed the decimal scale of money, shares and prices; added the
@@ -233,6 +236,8 @@ One row per Quicken account, including closed and hidden ones.
 | `is_tax_deferred` | Quicken's account setting. Independent of IRA designation. |
 | `is_single_mutual_fund` | Independent of subtype. Quicken's IRA test requires `account_subtype = 'IRA'` and `is_single_mutual_fund = 0`. |
 | `credit_limit_cents` | Credit card limit in integer cents. Zero is preserved and may mean unset. `NULL` for other accounts or missing data. |
+| `fi_bid` | Quicken's financial-institution ID: the "Quicken BID" shown in the institution's contact info. It is not an OFX `FID`. From the account's 0x0a7 record (u32 at +0x8a), else its 0x0ae record (u32 at +6). `NULL` when zero or absent. A disconnected account may keep the BID of its last connection. |
+| `is_positions_only` | 1 when the investment account uses Quicken's positions-only (simple) tracking: holdings come from the positions the institution reports. 0x0a3 +0x73 bit 0x80. `NULL` for non-investment accounts and when the account record is missing. |
 | `is_closed` | Account is closed. |
 | `is_separate` | Marked "separate" (excluded from reports/budgets). |
 | `is_hidden`, `is_hidden_in_bar`, `is_hidden_in_list` | Quicken visibility flags. Hidden usually means retired, not junk. |
@@ -419,8 +424,7 @@ where possible.
 
 `id`, `qdb_security_ref` (unique), `name`, `symbol`, `uses_average_cost`,
 `security_type_index`, `security_type_code`, `security_type`, `asset_class_code`, `asset_class`,
-`cusip_id_fallback`, `cusip_cache_count`, `is_watched`, `is_hidden`, `download_quotes`.
-Related table: `security_cusip_ids`, below.
+`cusip_id`, `is_watched`, `is_hidden`, `download_quotes`.
 
 `name` is the full security name. The qaccess name API stops at 32 bytes, so
 when the extracted name is a prefix of the name in `qdb-type-0f2.bin`, the
@@ -474,48 +478,11 @@ for the security (older extracts).
   country profile, may have different labels, so `asset_class` can be NULL or
   wrong for those. The profile country is not exported.
 
-- `cusip_id_fallback`: the text the string-pool reference at 0xD4 resolves to through
-  `qdb-string-map.tsv`. This is the fallback value, not the CUSIP that the Security List
-  shows. Quicken uses it only when no `security_cusip_ids` row for the BID has a nonzero
-  ref. It matched 16 of 17 nonblank and 8 of 8 blank screenshot cells, from the older
-  export. One nonblank, untruncated value is unexplained, so treat it as unverified.
-
-- `cusip_cache_count`: the raw u16 entry count at +4 of the security's 0x0f3 record. NULL
-  when the extract has no 0x0f3 record for the security (no per-BID overrides recorded,
-  or an older extract). It is not the number of rows. Compare it with the rows in
-  `security_cusip_ids` as described below.
-
-### `security_cusip_ids`
-
-Per-BID CUSIP cache from the 0x0f3 record (parent 0x0f2, 278 bytes). `security_id` →
-`securities.id`, `bid` (the raw BID key), `entry_index` (slot 0–9), `cusip_string_ref`
-(raw u32 string-pool reference), `cusip_id` (its text, NULL when the ref is 0, 0xFFFFFFFF,
-or absent from `qdb-string-map.tsv`). Primary key `(security_id, bid)`, WITHOUT ROWID.
-
-How it is read: qaccess's `_GetSecurityCusipForBID@8` finds the first entry whose BID
-matches. A nonzero ref is the cached CUSIP. A zero ref falls through to the 0xf2
-fallback. Entry `i` has its ref at `0x26 + 24·i` and its BID at `0x2a + 24·i`, and
-the record's count is at `+4`. The layout was checked against the existing extract:
-764 entries from 91 securities, and 740 of those refs equal the security's own 0xD4
-ref. The other 24 differ, which is what a per-BID override looks like. The BID's meaning
-is not known. Do not assume it matches an account or the Security List's selection.
-
-Limits:
-
-- Duplicate BIDs: only the first slot for a BID is stored. That matches the native
-  first-match lookup, so the stored row is the one Quicken would return. Later
-  duplicates are dropped. A duplicate can make `cusip_cache_count` larger than the row
-  count for a security, even with no over-capacity count.
-- Over capacity: the record is 278 bytes and holds ten entry slots (0–9). A count above 10
-  means the raw count exceeds the ten slots visible in the fixed record. The entries
-  past slot 9 are not in the file, and their format is unresolved. In this extract 42
-  securities have a count above 10 (up to 18). This is inferred from the record size; it
-  has not been checked against Quicken.
-- To tell the two causes apart, compare `cusip_cache_count` with `security_cusip_ids`
-  rows: a count above 10 means over-capacity; a count of 10 or less with fewer rows means
-  duplicate BIDs.
-- Securities with no 0x0f3 record have no rows here. A zero or unmapped ref keeps its
-  row, with `cusip_id` NULL.
+- `cusip_id`: the security's current ID, the text the string-pool reference at 0xD4
+  resolves to through `qdb-string-map.tsv`. This is the Security List's CUSIP field,
+  which may hold a CUSIP, a ticker or another ID. NULL when blank or unmapped. Quicken
+  may have sent an institution a different ID that this field held earlier; those
+  per-institution values are not exported.
 
 ### `security_prices`
 

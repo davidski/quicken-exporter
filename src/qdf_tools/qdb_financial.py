@@ -32,22 +32,6 @@ SECURITIES_NAME = "qdb-securities.tsv"
 # 32 bytes. The 0xf2 companion keeps the full name per security.
 SECURITY_NAME_RECORD_NAME = "qdb-type-0f2.bin"
 SECURITY_NAME_RECORD_SIZE = 390
-# Per-security 0x0f3 cache (parent 0x0f2, 278-byte records). qaccess's
-# _GetSecurityCusipForBID@8 scans a u16 entry count at +4 and, for entry i,
-# reads a u32 CUSIP string-pool ref at 0x26 + 24*i and a u32 BID key at 0x2a + 24*i.
-# The first entry whose key matches wins; a zero ref there sends Quicken to the
-# 0xf2 fallback instead. Only entries that lie fully inside the 278-byte record
-# are decoded. cusip_cache_count keeps the raw count, so a value above 10 marks
-# over-capacity records.
-SECURITY_CUSIP_CACHE_NAME = "qdb-type-0f3.bin"
-SECURITY_CUSIP_CACHE_RECORD_SIZE = 278
-SECURITY_CUSIP_CACHE_COUNT_OFFSET = 4
-SECURITY_CUSIP_CACHE_FIRST_OFFSET = 0x26
-SECURITY_CUSIP_CACHE_STRIDE = 24
-SECURITY_CUSIP_CACHE_SLOTS = (
-    (SECURITY_CUSIP_CACHE_RECORD_SIZE - SECURITY_CUSIP_CACHE_FIRST_OFFSET - 8)
-    // SECURITY_CUSIP_CACHE_STRIDE
-) + 1
 SECURITY_TYPES_NAME = "qdb-security-types.tsv"
 # Display labels for the codes _SEC_GetTypeID returns (qaccess), from the en-US
 # string table of qwmain.dll: code -> string resource ID -> text. Codes outside
@@ -854,63 +838,20 @@ def _decode_security_type(
     return code, SECURITY_TYPE_LABELS.get(code)
 
 
-def _security_cusip_cache(
-    directory: Path, strings: dict[int, str]
-) -> dict[int, tuple[int, list[dict[str, object]]]]:
-    """Decode the 0x0f3 CUSIP cache: security ref -> (raw entry count, entries).
-
-    Each entry is ``{"entry_index", "bid", "cusip_string_ref", "cusip_id"}``. A
-    zero or unmapped ref keeps the row with ``cusip_id`` NULL. When a BID appears
-    more than once, the first occurrence is kept, matching the native first-match
-    lookup. Empty slots (security ref 0) are skipped. An absent file gives {}.
-    """
-    path = directory / SECURITY_CUSIP_CACHE_NAME
-    if not path.is_file():
-        return {}
-    result: dict[int, tuple[int, list[dict[str, object]]]] = {}
-    for record in _read_fixed_records(path, SECURITY_CUSIP_CACHE_RECORD_SIZE):
-        security_ref = struct.unpack_from("<I", record, 0)[0]
-        if not security_ref:
-            continue
-        count = struct.unpack_from("<H", record, SECURITY_CUSIP_CACHE_COUNT_OFFSET)[0]
-        entries: list[dict[str, object]] = []
-        seen_bids: set[int] = set()
-        for slot in range(min(count, SECURITY_CUSIP_CACHE_SLOTS)):
-            offset = SECURITY_CUSIP_CACHE_FIRST_OFFSET + SECURITY_CUSIP_CACHE_STRIDE * slot
-            string_ref = struct.unpack_from("<I", record, offset)[0]
-            bid = struct.unpack_from("<I", record, offset + 4)[0]
-            if bid in seen_bids:
-                continue
-            seen_bids.add(bid)
-            entries.append(
-                {
-                    "entry_index": slot,
-                    "bid": bid,
-                    "cusip_string_ref": string_ref,
-                    "cusip_id": (
-                        strings.get(string_ref) if string_ref not in (0, 0xFFFFFFFF) else None
-                    ),
-                }
-            )
-        result[security_ref] = (count, entries)
-    return result
-
-
 def _security_record_columns(directory: Path, strings: dict[int, str]) -> list[dict[str, object]]:
     """Decode per-security flags and classification from the 0xf2 record.
 
     Offsets: ``0xB2`` bit ``0x40`` Watch; ``0xB3`` investment-type index (raw,
     1-based into the QDB file header's investment table, not resolved here);
     ``0xB4`` bit ``0x10`` Hide and bit ``0x80`` Download Quotes; ``0xC0`` u16
-    asset-class code; ``0xD4`` u32 string-pool reference: the fallback CUSIP ID,
-    used when no 0x0f3 cache entry matches the BID.
+    asset-class code; ``0xD4`` u32 string-pool reference: the security's current
+    ID from the Security List CUSIP field (a CUSIP, ticker or other ID).
     """
     path = directory / SECURITY_NAME_RECORD_NAME
     if not path.is_file():
         return []
     rows = []
     types = _security_type_sidecar(directory)
-    cusip_cache = _security_cusip_cache(directory, strings)
     for record in _read_fixed_records(path, SECURITY_NAME_RECORD_SIZE):
         security_ref = struct.unpack_from("<I", record, 0)[0]
         if not security_ref:
@@ -927,12 +868,7 @@ def _security_record_columns(directory: Path, strings: dict[int, str]) -> list[d
                 "security_type": type_label,
                 "asset_class_code": asset_class,
                 "asset_class": SECURITY_ASSET_CLASSES.get(asset_class),
-                "cusip_id_fallback": strings.get(cusip_ref)
-                if cusip_ref not in (0, 0xFFFFFFFF)
-                else None,
-                "cusip_cache_count": cusip_cache[security_ref][0]
-                if security_ref in cusip_cache
-                else None,
+                "cusip_id": strings.get(cusip_ref) if cusip_ref not in (0, 0xFFFFFFFF) else None,
                 "is_watched": int(bool(record[0xB2] & 0x40)),
                 "is_hidden": int(bool(record[0xB4] & 0x10)),
                 "download_quotes": int(bool(record[0xB4] & 0x80)),
@@ -1602,33 +1538,11 @@ def write_qdb_security_prices_to_sqlite(
             """UPDATE securities SET security_type_index = :security_type_index,
                    security_type_code = :security_type_code, security_type = :security_type,
                    asset_class_code = :asset_class_code, asset_class = :asset_class,
-                   cusip_id_fallback = :cusip_id_fallback, cusip_cache_count = :cusip_cache_count,
+                   cusip_id = :cusip_id,
                    is_watched = :is_watched, is_hidden = :is_hidden,
                    download_quotes = :download_quotes
                WHERE qdb_security_ref = :qdb_security_ref""",
             _security_record_columns(directory, parse_qdb_string_map(directory / STRING_MAP_NAME)),
-        )
-        cache_rows = []
-        for security_ref, (_count, entries) in _security_cusip_cache(
-            directory, parse_qdb_string_map(directory / STRING_MAP_NAME)
-        ).items():
-            if security_ref not in refs:
-                continue  # cache record for a security the 0xf2 list does not name
-            cache_rows.extend(
-                (
-                    refs[security_ref],
-                    entry["bid"],
-                    entry["entry_index"],
-                    entry["cusip_string_ref"],
-                    entry["cusip_id"],
-                )
-                for entry in entries
-            )
-        connection.executemany(
-            """INSERT INTO security_cusip_ids(
-                   security_id, bid, entry_index, cusip_string_ref, cusip_id
-               ) VALUES (?, ?, ?, ?, ?)""",
-            cache_rows,
         )
 
         with prices_path.open(encoding="utf-8-sig", newline="") as source_file:
@@ -2673,6 +2587,22 @@ def export_qdb_financial_to_sqlite(
         )
         account_records = directory / "qdb-type-0a3.bin"
         if account_records.is_file():
+            # Financial-institution BID, keyed by the 0x0a3 record ID: u32 at
+            # 0x0a7 +0x8a, else u32 at 0x0ae +6. Read 0x0ae first so a nonzero
+            # 0x0a7 value wins.
+            fi_bids: dict[int, int] = {}
+            for name, size, offset in (
+                ("qdb-type-0ae.bin", 191, 6),
+                ("qdb-type-0a7.bin", 266, 0x8A),
+            ):
+                if (directory / name).is_file():
+                    for record in _read_fixed_records(directory / name, size):
+                        qid, bid = (
+                            struct.unpack_from("<I", record)[0],
+                            struct.unpack_from("<I", record, offset)[0],
+                        )
+                        if qid and bid:
+                            fi_bids[qid] = bid
             # The catalog handle is only two bytes wide in the account record.
             seen = set()
             for record in _read_fixed_records(account_records, 278):
@@ -2682,8 +2612,11 @@ def export_qdb_financial_to_sqlite(
                 if handle in seen:
                     raise ValueError(f"duplicate account record for handle {handle}")
                 seen.add(handle)
+                # 0x0a3 +0x73 bit 0x80: positions-only (simple) investment tracking.
                 connection.execute(
-                    "UPDATE accounts SET record_qid = ? WHERE qdb_handle = ?", (qid, handle)
+                    "UPDATE accounts SET record_qid = ?, fi_bid = ?, is_positions_only = "
+                    "CASE WHEN account_type = 'Investing' THEN ? END WHERE qdb_handle = ?",
+                    (qid, fi_bids.get(qid), int(bool(record[0x73] & 0x80)), handle),
                 )
         # Catalog account records the native account list skips never reach
         # accounts; keep them so budget lines that target them resolve.

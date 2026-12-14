@@ -48,6 +48,9 @@ description: Query user-selected SQLite databases containing Quicken extracts fo
    - From schema 55, use `account_subtype`, `ira_type` and `is_tax_deferred`
      instead of guessing from account names. Credit card limits are in
      `credit_limit_cents`. See the schema reference for missing values.
+   - Schema 66+ `is_positions_only = 1` investment accounts take holdings from
+     reported positions; share and cost figures computed from their
+     transactions may not match Quicken. `fi_bid` groups accounts by institution.
    - Flags: treat `is_*` and `is_backfill_cash` as booleans, and `NULL` as
      unknown. Decode budget `flags` as a bitmask.
    - Splits: aggregate split rows and exclude the `--Split--` parent. For
@@ -123,7 +126,7 @@ before using them and report deliberate differences:
   residue of historical or zero-amount rows, so compare against a prior extract
   rather than expecting zero)
 
-Exports write `schema_version` 65; the saved-report tables always exist and are
+Exports write `schema_version` 66; the saved-report tables always exist and are
 empty when the source has none. Rows have no guaranteed order (before schema 50,
 `transactions` happened to come back newest-first), so always use `ORDER BY`. Schema 43+ tables are `STRICT` and need SQLite
 3.37 or later. Native exports fill `transactions.tag` and

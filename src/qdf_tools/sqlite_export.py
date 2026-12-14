@@ -34,7 +34,9 @@ CREATE TABLE accounts (
     is_tax_deferred INTEGER CHECK (is_tax_deferred IN (0, 1)),
     is_single_mutual_fund INTEGER CHECK (is_single_mutual_fund IN (0, 1)),
     credit_limit_cents INTEGER,
-    record_qid INTEGER UNIQUE
+    record_qid INTEGER UNIQUE,
+    fi_bid INTEGER,
+    is_positions_only INTEGER CHECK (is_positions_only IN (0, 1))
 ) STRICT;
 CREATE TABLE categories (
     id INTEGER PRIMARY KEY,
@@ -134,20 +136,11 @@ CREATE TABLE securities (
     security_type TEXT,
     asset_class_code INTEGER,
     asset_class TEXT,
-    cusip_id_fallback TEXT,
-    cusip_cache_count INTEGER,
+    cusip_id TEXT,
     is_watched INTEGER CHECK (is_watched IN (0, 1)),
     is_hidden INTEGER CHECK (is_hidden IN (0, 1)),
     download_quotes INTEGER CHECK (download_quotes IN (0, 1))
 ) STRICT;
-CREATE TABLE security_cusip_ids (
-    security_id INTEGER NOT NULL REFERENCES securities(id) ON DELETE CASCADE,
-    bid INTEGER NOT NULL,
-    entry_index INTEGER NOT NULL,
-    cusip_string_ref INTEGER,
-    cusip_id TEXT,
-    PRIMARY KEY (security_id, bid)
-) STRICT, WITHOUT ROWID;
 CREATE TABLE security_prices (
     security_id INTEGER NOT NULL REFERENCES securities(id) ON DELETE CASCADE,
     price_date TEXT NOT NULL CHECK (date(price_date) IS price_date),
@@ -747,7 +740,7 @@ def write_transactions(
         connection.executemany(
             "INSERT INTO metadata(key, value) VALUES (?, ?)",
             [
-                ("schema_version", "65"),
+                ("schema_version", "66"),
                 ("export_date", dt.date.today().isoformat()),
             ]
             + ([("source_name", source_name)] if source_name else [])
