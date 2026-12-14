@@ -105,7 +105,7 @@ description: Query user-selected SQLite databases containing Quicken extracts fo
 The extract normally contains these table families; inspect the actual schema
 before using them and report deliberate differences:
 
-- Core: `accounts`, `orphaned_accounts`, `transactions`,
+- Core: `accounts`, `account_orphans`, `transactions`,
   `transaction_splits`, `categories`, `tags`, `metadata`
 - Notes and attachments (schema 56+): `transaction_notes`,
   `transaction_attachments`
@@ -126,7 +126,7 @@ before using them and report deliberate differences:
   residue of historical or zero-amount rows, so compare against a prior extract
   rather than expecting zero)
 
-Exports write `schema_version` 69; the saved-report tables always exist and are
+Exports write `schema_version` 70; the saved-report tables always exist and are
 empty when the source has none. Rows have no guaranteed order (before schema 50,
 `transactions` happened to come back newest-first), so always use `ORDER BY`. Schema 43+ tables are `STRICT` and need SQLite
 3.37 or later. Native exports fill `transactions.tag` and

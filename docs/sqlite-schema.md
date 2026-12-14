@@ -6,7 +6,7 @@ What the export database contains. The source of truth is `SCHEMA` in
 The home inventory export is a separate database; see
 [qhi-sqlite-schema.md](qhi-sqlite-schema.md).
 
-Current `schema_version`: **69**. Every export has the same tables; the
+Current `schema_version`: **70**. Every export has the same tables; the
 saved-report tables are empty when the source has no saved reports. Schema
 changes in each release are listed in the [changelog](../CHANGELOG.md).
 
@@ -129,7 +129,7 @@ One row per Quicken account, including closed and hidden ones.
 Not checked in real files: the `Savings`, `DRIP` and `529` subtypes, and IRA
 types other than `Unspecified`, `Traditional` and `Roth`.
 
-### `orphaned_accounts`
+### `account_orphans`
 
 Accounts that budgets or reports still refer to but that Quicken no longer
 lists, usually because they were deleted. They have no `accounts` row:
@@ -559,7 +559,7 @@ is kept. `category_status` says what the line resolved to:
 | `group` | A `:ZZZZZ` group remainder, assigned to its parent. |
 | `budget_group` | A group row. |
 | `account` | A transfer, loan or savings-goal account. |
-| `orphaned_account` | An account found only in `orphaned_accounts`. |
+| `orphaned_account` | An account found only in `account_orphans`. |
 | `paycheck` | A paycheck. |
 | `unresolved` | An unknown kind, or a handle missing from its table. |
 
