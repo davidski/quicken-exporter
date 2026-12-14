@@ -65,7 +65,7 @@ CREATE TABLE category_group_sentinels (
 ) STRICT;
 -- Type-0x80 account records that Quicken's native account list omits, such as
 -- a deleted account a budget still references.
-CREATE TABLE catalog_only_accounts (
+CREATE TABLE orphaned_accounts (
     qdb_handle INTEGER PRIMARY KEY,
     name TEXT NOT NULL,
     account_type TEXT
@@ -519,7 +519,7 @@ SELECT
         WHEN sentinels.qdb_handle IS NOT NULL THEN 'group'
         WHEN categories.id IS NOT NULL THEN 'category'
         WHEN accounts.id IS NOT NULL OR loans.id IS NOT NULL THEN 'account'
-        WHEN catalog_only_accounts.qdb_handle IS NOT NULL THEN 'catalog_account'
+        WHEN orphaned_accounts.qdb_handle IS NOT NULL THEN 'orphaned_account'
         WHEN paychecks.qdb_handle IS NOT NULL THEN 'paycheck'
         ELSE 'unresolved'
     END AS category_status
@@ -537,8 +537,8 @@ LEFT JOIN accounts
 LEFT JOIN accounts AS loans
     ON loans.record_qid = budgets.category_qdb_handle
     AND budgets.target_kind = 0x11 AND (budgets.flags & 0x0001) = 0
-LEFT JOIN catalog_only_accounts
-    ON catalog_only_accounts.qdb_handle = budgets.category_qdb_handle
+LEFT JOIN orphaned_accounts
+    ON orphaned_accounts.qdb_handle = budgets.category_qdb_handle
     AND budgets.target_kind IN (0x01, 0x02, 0x12) AND (budgets.flags & 0x0001) = 0
 LEFT JOIN paychecks
     ON paychecks.qdb_handle = budgets.category_qdb_handle
@@ -740,7 +740,7 @@ def write_transactions(
         connection.executemany(
             "INSERT INTO metadata(key, value) VALUES (?, ?)",
             [
-                ("schema_version", "66"),
+                ("schema_version", "67"),
                 ("export_date", dt.date.today().isoformat()),
             ]
             + ([("source_name", source_name)] if source_name else [])

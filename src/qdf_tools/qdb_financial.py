@@ -2628,7 +2628,7 @@ def export_qdb_financial_to_sqlite(
             )
         }
         connection.executemany(
-            "INSERT INTO catalog_only_accounts(qdb_handle, name, account_type) VALUES (?, ?, ?)",
+            "INSERT INTO orphaned_accounts(qdb_handle, name, account_type) VALUES (?, ?, ?)",
             (
                 (handle, name, account_type)
                 for handle, (name, account_type) in parse_qdb_accounts(
