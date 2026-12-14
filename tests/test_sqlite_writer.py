@@ -64,7 +64,7 @@ def test_records_export_with_splits_accounts_and_schema_metadata(tmp_path):
             "Weekly shop",
         )
         assert db.execute("SELECT value FROM metadata WHERE key = 'schema_version'").fetchone() == (
-            "62",
+            "63",
         )
         export_date = db.execute("SELECT value FROM metadata WHERE key = 'export_date'").fetchone()[
             0
@@ -499,7 +499,7 @@ def test_export_without_reports_has_empty_report_tables(tmp_path):
         assert db.execute("SELECT COUNT(*) FROM reports").fetchone() == (0,)
         assert db.execute("SELECT COUNT(*) FROM report_readable").fetchone() == (0,)
         assert db.execute("SELECT value FROM metadata WHERE key = 'schema_version'").fetchone() == (
-            "62",
+            "63",
         )
 
 
