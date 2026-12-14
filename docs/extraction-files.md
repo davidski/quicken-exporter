@@ -40,9 +40,10 @@ The export uses these when present.
 | `qdb-type-146.bin` | 0x146 | Category groups, 84-byte records: `uint32` group ID, `uint32` sort index, 41-byte cp1252 name at offset 8. The helper calls qaccess `SuperCategory::RegisterItem` before opening the QDF; without it this type reads as empty. |
 | `qdb-type-0cb.bin` | 0xcb | Loans, 2560-byte records, one per loan account. |
 | `qdb-type-0cc.bin` | 0xcc | Loan rate changes, 28-byte records, joined to the loan by its record ID at offset 4. |
-| `qdb-type-0a3.bin` | 0xa3 | Account record IDs and catalog handles for loan budget targets. |
+| `qdb-type-0a3.bin` | 0xa3 | Account records, 278 bytes: record ID at offset 0, catalog handle at 4 (loan budget targets); `+0x73` bit `0x80` is the positions-only flag. |
+| `qdb-type-0a7.bin` | 0xa7 | Per-account records, 266 bytes, keyed by the 0xa3 record ID at offset 0: `uint32` financial-institution BID at `+0x8a`. |
+| `qdb-type-0ae.bin` | 0xae | Per-account records, 191 bytes, keyed by the 0xa3 record ID at offset 0: `uint32` BID at `+6`, used when the 0xa7 value is zero. |
 | `qdb-type-0f2.bin` | 0xf2 | Security records, 390 bytes: `uint32` security ref at offset 0, full name as a cp1252 C string at offset 4 (restores names that `qdb-securities.tsv` cut at 32 bytes). Other decoded offsets: symbol at 0x91 (not read; the TSV supplies it), type index at 0xB3 (raw), Watch at 0xB2 bit 0x40, Hide at 0xB4 bit 0x10, Download Quotes at 0xB4 bit 0x80, average cost at 0xB4 bit 0x20, asset-class u16 at 0xC0, CUSIP string-pool ref at 0xD4. |
-| `qdb-type-0f3.bin` | 0xf3 | Per-security CUSIP cache, 278-byte records, parent `0xf2`: `uint32` security ref at offset 0, `u16` entry count at 4, then 24-byte entries from offset 0x26 (`uint32` string-pool ref, then `uint32` BID). Decoded into `security_cusip_ids` (slots 0–9 only). |
 | `qdb-security-types.tsv` | 0xf2 + qaccess | One row per 0xf2 record: `qdb_security_ref`, raw type index (0xB3), and the type code from `_SEC_GetTypeID@8` (blank when unresolved). Written by `Extract-QdbFinancial.exe` after `FHGetHeader`. |
 | `qdb-type-144.bin` | 0x144 | Budget headers. Written by `Extract-QdbVariableType.exe`. |
 | `qdb-type-14b-full.bin` | 0x14b | Budget years, in a variable-length layout (key and size per record). Written by `Extract-QdbVariableType.exe`. |

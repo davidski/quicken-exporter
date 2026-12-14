@@ -97,7 +97,7 @@ timestamp as a substitute.
 `source_as_of` (schema 41+) is the source QDF's modification time: use it to say
 how fresh the data is, and report it as unavailable when absent.
 
-`schema_version` identifies the export (65; before 46, an export with saved
+`schema_version` identifies the export (66; before 46, an export with saved
 reports was one higher than one without). Schema 43+
 tables are `STRICT`; a `malformed database schema` error means the reader's
 SQLite is older than 3.37. From schema 46 the saved-report tables always exist
@@ -135,6 +135,18 @@ Older sidecars supply only the subtype. NULL flags mean unknown.
 Use positive `credit_limit_cents` values for credit utilization. Match balance
 units before dividing and report missing or zero limits separately. The limit
 is a snapshot, so historical utilization needs independent limit history.
+
+Schema 66+ `accounts.fi_bid` is Quicken's financial-institution ID (the
+"Quicken BID" in the institution's contact info), not an OFX `FID`. Use it to
+group accounts by institution; the export has no institution names, and a
+disconnected account may keep an old BID. NULL means none recorded.
+
+Schema 66+ `accounts.is_positions_only` = 1 marks an investment account in
+Quicken's positions-only (simple) tracking mode (NULL for other account types).
+These accounts still have downloaded transactions, but Quicken derives their
+holdings from the positions the institution reports, so share and cost figures
+computed from transactions may not match Quicken. Say so when reporting
+holdings or cost basis for them.
 
 ## Banking balance provenance
 
@@ -262,14 +274,10 @@ Schema 64+ `securities` also has `is_watched`, `is_hidden`, `download_quotes`,
 unknown; `security_type_code` is the code and `security_type_index` the raw byte). These
 are NULL for extracts without the 0x0f2 record.
 
-The CUSIP is in two places. `cusip_id_fallback` is the 0x0f2 value, used only when no
-cache row matches. `security_cusip_ids` (schema 64+) holds the per-BID cache, keyed by
-`(security_id, bid)`, and the BID's meaning is not known. Do not treat either as the
-CUSIP the Security List shows. Only the first row for each BID is kept (the native
-first-match lookup). `cusip_cache_count` is the raw entry count, not a row count. A value
-above 10 means the count is over the ten slots visible in the fixed record; the entries
-past that are not in the export. When the count is 10 or less but there are fewer rows,
-the cache repeated a BID. See `docs/sqlite-schema.md`.
+`securities.cusip_id` (schema 66+; `cusip_id_fallback` in schema 64-65) is the
+security's current ID from the Security List CUSIP field. It may hold a CUSIP, a
+ticker or another ID, so check its shape before treating it as a CUSIP. Schema
+64-65 exports also have `security_cusip_ids` and `cusip_cache_count`; ignore them.
 
 ```sql
 SELECT c.transaction_date, a.transaction_date AS acquired,
