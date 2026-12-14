@@ -34,6 +34,8 @@ Export Quicken QDF data to SQLite on Windows, including:
 You can run saved reports you've defined in Quicken against the exported DB and
 save them as TSV, CSV, or XLSX.
 
+The project also includes a small browser dashboard for exploring spending, budgets, and investment balances.
+
 ### Not supported
 
 - Follow-up alert dates (Quicken stores them outside the QDF).
@@ -122,6 +124,14 @@ Without it, the export logs a warning with the number of attachments left out
 and decrypts nothing. Exported attachment files are never deleted. If you
 delete an attachment in Quicken, remove its file from the export directory
 yourself.
+
+### Explore the export in a browser
+
+Open [`demos/dashboard.html`](demos/dashboard.html) in a browser, choose
+**Choose SQLite export**, and select the SQLite file you created, such as
+`output\quicken.sqlite`. All analysis happens only in your browser. The
+database is never uploaded or saved by the dashboard. Select the file again
+after making a new export to refresh the dashboard.
 
 ## Additional workflows
 
