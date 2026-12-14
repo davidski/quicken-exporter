@@ -2413,7 +2413,7 @@ def write_qdb_register_balance_periods_to_sqlite(
     with sqlite3.connect(destination) as connection:
         account_rows = connection.execute(
             "SELECT id, qdb_handle FROM accounts "
-            "WHERE account_type IN ('Banking', 'Cash') "
+            "WHERE account_type IN ('Banking', 'Cash', 'Credit Card') "
             "AND qdb_handle IS NOT NULL"
         ).fetchall()
         account_ids_by_handle = {
