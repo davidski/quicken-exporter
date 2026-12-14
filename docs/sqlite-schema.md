@@ -6,7 +6,7 @@ What the export database contains. The source of truth is `SCHEMA` in
 The home inventory export is a separate database; see
 [qhi-sqlite-schema.md](qhi-sqlite-schema.md).
 
-Current `schema_version`: **65**. Every export has the same tables; the saved-report tables are empty when
+Current `schema_version`: **64**. Every export has the same tables; the saved-report tables are empty when
 the source has no saved reports.
 Version 51 added decoded paycheck definitions and line items, plus paycheck
 resolution in `budget_analytics`.
@@ -29,7 +29,7 @@ Version 61 adds `categories.is_hidden`, the Category List hidden status from the
 Version 62 adds `tags.is_hidden` and `tags.description` from the native tag record.
 Version 63 removes the always-NULL `fi_transactions.cleared` column; cleared
 status belongs to the linked register transaction.
-Version 65 adds `category_groups`, `budgets.group_name`, `loans`,
+Version 64 adds `category_groups`, `budgets.group_name`, `loans`,
 `loan_rate_changes`, `loan_payment_splits` and `scheduled_transactions.loan_id`.
 It renames `categories.group_qdb_handle` to `group_id`. `categories.group_name`
 now comes from the category-group record; earlier versions took it from the
