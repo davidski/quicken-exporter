@@ -32,6 +32,41 @@ SECURITIES_NAME = "qdb-securities.tsv"
 # 32 bytes. The 0xf2 companion keeps the full name per security.
 SECURITY_NAME_RECORD_NAME = "qdb-type-0f2.bin"
 SECURITY_NAME_RECORD_SIZE = 390
+# Per-security 0x0f3 cache (parent 0x0f2, 278-byte records). qaccess's
+# _GetSecurityCusipForBID@8 scans a u16 entry count at +4 and, for entry i,
+# reads a u32 CUSIP string-pool ref at 0x26 + 24*i and a u32 BID key at 0x2a + 24*i.
+# The first entry whose key matches wins; a zero ref there sends Quicken to the
+# 0xf2 fallback instead. Only entries that lie fully inside the 278-byte record
+# are decoded. cusip_cache_count keeps the raw count, so a value above 10 marks
+# over-capacity records.
+SECURITY_CUSIP_CACHE_NAME = "qdb-type-0f3.bin"
+SECURITY_CUSIP_CACHE_RECORD_SIZE = 278
+SECURITY_CUSIP_CACHE_COUNT_OFFSET = 4
+SECURITY_CUSIP_CACHE_FIRST_OFFSET = 0x26
+SECURITY_CUSIP_CACHE_STRIDE = 24
+SECURITY_CUSIP_CACHE_SLOTS = (
+    (SECURITY_CUSIP_CACHE_RECORD_SIZE - SECURITY_CUSIP_CACHE_FIRST_OFFSET - 8)
+    // SECURITY_CUSIP_CACHE_STRIDE
+) + 1
+SECURITY_TYPES_NAME = "qdb-security-types.tsv"
+# Display labels for the codes _SEC_GetTypeID returns (qaccess), from the en-US
+# string table of qwmain.dll: code -> string resource ID -> text. Codes outside
+# this table are kept as raw codes with no label.
+SECURITY_TYPE_LABELS = {
+    1: "Other",  # 0x2f28
+    2: "Bond",  # 0x2f1e
+    3: "CD",  # 0x2f1f
+    4: "Emp. Stock Opt.",  # 0x2f26
+    5: "Market Index",  # 0x2f27
+    6: "Mutual Fund",  # 0x2f20
+    7: "Stock",  # 0x2f21
+    8: "ESPP",  # 0x2f29
+    9: "US Savings Bond",  # 0x2f2a
+    10: "Option",  # 0x2f33
+    11: "Crypto",  # 0x2f34
+    12: "Inv Partnership",  # 0x2f35
+    13: "RSU",  # 0x2f36
+}
 PRICE_HISTORY_NAME = "qdb-price-history.tsv"
 INVESTMENT_TRANSACTIONS_NAME = "qdb-investment-transactions.tsv"
 ACCOUNT_STATUS_NAME = "qdb-account-status.tsv"
@@ -758,6 +793,154 @@ def _full_security_names(directory: Path) -> dict[int, str]:
     return result
 
 
+# Asset-class labels from Quicken's US table. The country profile
+# (UPROF_GetCountry) is not exported, so the raw code is kept beside the label.
+SECURITY_ASSET_CLASSES = {
+    0: "Unclassified",
+    1: "Domestic Bonds",
+    2: "Large Cap Stocks",
+    3: "Small Cap Stocks",
+    4: "Global Bonds",
+    5: "International Stocks",
+    6: "Money Market",
+    7: "Other",
+    8: "Bonds",
+    9: "Stocks",
+    10: "Cash",
+    11: "Mid Cap Stocks",
+    12: "Crypto",
+    13: "Alternative",
+    **{14 + index: f"Custom{index + 1}" for index in range(8)},
+    0xFFFF: "Asset Mixture",
+}
+
+
+def _security_type_sidecar(directory: Path) -> dict[int, tuple[int, int | None]]:
+    """Read qdb-security-types.tsv: security ref -> (raw type index, type code).
+
+    The code is None when the C# side did not resolve it (raw index 0 or above
+    32). The file is absent in older extracts, which leaves every type NULL.
+    """
+    path = directory / SECURITY_TYPES_NAME
+    if not path.is_file():
+        return {}
+    result: dict[int, tuple[int, int | None]] = {}
+    with path.open(encoding="utf-8-sig", newline="") as source_file:
+        reader = csv.DictReader(source_file, delimiter="\t")
+        expected = ["qdb_security_ref", "security_type_index", "security_type_code"]
+        if reader.fieldnames != expected:
+            raise ValueError(f"unexpected {SECURITY_TYPES_NAME} header: {reader.fieldnames}")
+        for row in reader:
+            code_text = row["security_type_code"].strip()
+            result[int(row["qdb_security_ref"])] = (
+                int(row["security_type_index"]),
+                int(code_text) if code_text else None,
+            )
+    return result
+
+
+def _decode_security_type(
+    raw_index: int, sidecar_index: int | None, code: int | None
+) -> tuple[int | None, str | None]:
+    """Return (code, label) for a security. Zero, unresolved, or stale data gives NULLs.
+
+    A sidecar row only counts when its raw index equals the 0xf2 record's
+    byte 0xB3, so a sidecar from a different extract cannot label a record.
+    Code 0 means no type. Codes outside the label table keep the raw code
+    with a NULL label.
+    """
+    if raw_index == 0 or sidecar_index != raw_index or not code:
+        return None, None
+    return code, SECURITY_TYPE_LABELS.get(code)
+
+
+def _security_cusip_cache(
+    directory: Path, strings: dict[int, str]
+) -> dict[int, tuple[int, list[dict[str, object]]]]:
+    """Decode the 0x0f3 CUSIP cache: security ref -> (raw entry count, entries).
+
+    Each entry is ``{"entry_index", "bid", "cusip_string_ref", "cusip_id"}``. A
+    zero or unmapped ref keeps the row with ``cusip_id`` NULL. When a BID appears
+    more than once, the first occurrence is kept, matching the native first-match
+    lookup. Empty slots (security ref 0) are skipped. An absent file gives {}.
+    """
+    path = directory / SECURITY_CUSIP_CACHE_NAME
+    if not path.is_file():
+        return {}
+    result: dict[int, tuple[int, list[dict[str, object]]]] = {}
+    for record in _read_fixed_records(path, SECURITY_CUSIP_CACHE_RECORD_SIZE):
+        security_ref = struct.unpack_from("<I", record, 0)[0]
+        if not security_ref:
+            continue
+        count = struct.unpack_from("<H", record, SECURITY_CUSIP_CACHE_COUNT_OFFSET)[0]
+        entries: list[dict[str, object]] = []
+        seen_bids: set[int] = set()
+        for slot in range(min(count, SECURITY_CUSIP_CACHE_SLOTS)):
+            offset = SECURITY_CUSIP_CACHE_FIRST_OFFSET + SECURITY_CUSIP_CACHE_STRIDE * slot
+            string_ref = struct.unpack_from("<I", record, offset)[0]
+            bid = struct.unpack_from("<I", record, offset + 4)[0]
+            if bid in seen_bids:
+                continue
+            seen_bids.add(bid)
+            entries.append(
+                {
+                    "entry_index": slot,
+                    "bid": bid,
+                    "cusip_string_ref": string_ref,
+                    "cusip_id": (
+                        strings.get(string_ref) if string_ref not in (0, 0xFFFFFFFF) else None
+                    ),
+                }
+            )
+        result[security_ref] = (count, entries)
+    return result
+
+
+def _security_record_columns(directory: Path, strings: dict[int, str]) -> list[dict[str, object]]:
+    """Decode per-security flags and classification from the 0xf2 record.
+
+    Offsets: ``0xB2`` bit ``0x40`` Watch; ``0xB3`` investment-type index (raw,
+    1-based into the QDB file header's investment table, not resolved here);
+    ``0xB4`` bit ``0x10`` Hide and bit ``0x80`` Download Quotes; ``0xC0`` u16
+    asset-class code; ``0xD4`` u32 string-pool reference: the fallback CUSIP ID,
+    used when no 0x0f3 cache entry matches the BID.
+    """
+    path = directory / SECURITY_NAME_RECORD_NAME
+    if not path.is_file():
+        return []
+    rows = []
+    types = _security_type_sidecar(directory)
+    cusip_cache = _security_cusip_cache(directory, strings)
+    for record in _read_fixed_records(path, SECURITY_NAME_RECORD_SIZE):
+        security_ref = struct.unpack_from("<I", record, 0)[0]
+        if not security_ref:
+            continue
+        asset_class = struct.unpack_from("<H", record, 0xC0)[0]
+        cusip_ref = struct.unpack_from("<I", record, 0xD4)[0]
+        sidecar_index, sidecar_code = types.get(security_ref, (None, None))
+        type_code, type_label = _decode_security_type(record[0xB3], sidecar_index, sidecar_code)
+        rows.append(
+            {
+                "qdb_security_ref": security_ref,
+                "security_type_index": record[0xB3],
+                "security_type_code": type_code,
+                "security_type": type_label,
+                "asset_class_code": asset_class,
+                "asset_class": SECURITY_ASSET_CLASSES.get(asset_class),
+                "cusip_id_fallback": strings.get(cusip_ref)
+                if cusip_ref not in (0, 0xFFFFFFFF)
+                else None,
+                "cusip_cache_count": cusip_cache[security_ref][0]
+                if security_ref in cusip_cache
+                else None,
+                "is_watched": int(bool(record[0xB2] & 0x40)),
+                "is_hidden": int(bool(record[0xB4] & 0x10)),
+                "download_quotes": int(bool(record[0xB4] & 0x80)),
+            }
+        )
+    return rows
+
+
 def _security_name(name: str, full_names: dict[int, str], security_ref: int) -> str:
     """Prefer the full native name when the TSV name is a truncated prefix of it."""
     name = name.strip()
@@ -1389,6 +1572,39 @@ def write_qdb_security_prices_to_sqlite(
                 )
                 refs[security_ref] = cursor.lastrowid
                 security_count += 1
+        # Older sidecars have no 0xf2 record, so these columns stay NULL.
+        connection.executemany(
+            """UPDATE securities SET security_type_index = :security_type_index,
+                   security_type_code = :security_type_code, security_type = :security_type,
+                   asset_class_code = :asset_class_code, asset_class = :asset_class,
+                   cusip_id_fallback = :cusip_id_fallback, cusip_cache_count = :cusip_cache_count,
+                   is_watched = :is_watched, is_hidden = :is_hidden,
+                   download_quotes = :download_quotes
+               WHERE qdb_security_ref = :qdb_security_ref""",
+            _security_record_columns(directory, parse_qdb_string_map(directory / STRING_MAP_NAME)),
+        )
+        cache_rows = []
+        for security_ref, (_count, entries) in _security_cusip_cache(
+            directory, parse_qdb_string_map(directory / STRING_MAP_NAME)
+        ).items():
+            if security_ref not in refs:
+                continue  # cache record for a security the 0xf2 list does not name
+            cache_rows.extend(
+                (
+                    refs[security_ref],
+                    entry["bid"],
+                    entry["entry_index"],
+                    entry["cusip_string_ref"],
+                    entry["cusip_id"],
+                )
+                for entry in entries
+            )
+        connection.executemany(
+            """INSERT INTO security_cusip_ids(
+                   security_id, bid, entry_index, cusip_string_ref, cusip_id
+               ) VALUES (?, ?, ?, ?, ?)""",
+            cache_rows,
+        )
 
         with prices_path.open(encoding="utf-8-sig", newline="") as source_file:
             reader = csv.DictReader(source_file, delimiter="\t")
