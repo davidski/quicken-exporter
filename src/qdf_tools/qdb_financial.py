@@ -847,6 +847,7 @@ def write_qdb_category_catalog_to_sqlite(source: str | Path, destination: str | 
                 group_handle if group_handle not in (0, 0xFFFF) else None,
                 group_names.get(group_handle) if group_handle not in (0, 0xFFFF) else None,
                 tax_ref if tax_value != 0xFFFF and tax_ref else None,
+                int(bool(record[0x2AB] & 0x80)),
                 handle,
             )
         )
@@ -864,7 +865,7 @@ def write_qdb_category_catalog_to_sqlite(source: str | Path, destination: str | 
         )
         connection.executemany(
             "UPDATE categories SET description = ?, group_qdb_handle = ?, "
-            "group_name = ?, tax_line_item_ref = ? WHERE qdb_handle = ?",
+            "group_name = ?, tax_line_item_ref = ?, is_hidden = ? WHERE qdb_handle = ?",
             category_metadata,
         )
         from .sqlite_export import _materialize_categories

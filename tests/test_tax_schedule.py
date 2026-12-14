@@ -104,7 +104,7 @@ def test_export_fills_labels_and_hash_only_when_a_schedule_is_given(tmp_path, sc
         ]
         metadata = dict(db.execute("SELECT key, value FROM metadata"))
     assert metadata["tax_schedule_sha256"] == schedule.sha256
-    assert metadata["schema_version"] == "60"
+    assert metadata["schema_version"] == "61"
 
     with sqlite3.connect(without_labels) as db:
         assert db.execute(query).fetchall() == [("Food", 101, None), ("Rent", 999, None)]

@@ -6,7 +6,7 @@ What the export database contains. The source of truth is `SCHEMA` in
 The home inventory export is a separate database; see
 [qhi-sqlite-schema.md](qhi-sqlite-schema.md).
 
-Current `schema_version`: **60**. Every export has the same tables; the saved-report tables are empty when
+Current `schema_version`: **61**. Every export has the same tables; the saved-report tables are empty when
 the source has no saved reports.
 Version 51 added decoded paycheck definitions and line items, plus paycheck
 resolution in `budget_analytics`.
@@ -25,6 +25,7 @@ Version 57 adds `accounts.record_qid` and resolves loan budget targets through i
 Version 58 adds native category descriptions, group handles and names, and tax-line reference codes to `categories`.
 Version 59 adds `lot_assignments` and `securities.uses_average_cost`.
 Version 60 adds `categories.tax_line_item_label` and `metadata.tax_schedule_sha256`.
+Version 61 adds `categories.is_hidden`, the Category List hidden status from the native category record.
 Version 37 added `transaction_splits.transfer_transaction_id`.
 Version 38 added `budget_analytics.category_status`.
 Version 41 fixed the decimal scale of money, shares and prices; added the
@@ -235,7 +236,11 @@ Name lists. `id`, unique `name`, `qdb_handle` (unique in `categories`). Category
 `NULL` at the top level) and `depth` (0 at the top level). A parent that
 appears only inside a child's name is added as its own row, with no
 `qdb_handle`. Native QDB exports also provide `description`, `group_qdb_handle`,
-`group_name` and `tax_line_item_ref`. The tax field is a numeric reference code.
+`group_name`, `tax_line_item_ref` and `is_hidden`. `is_hidden` is a non-null
+integer: 1 when the category is hidden in Quicken's Category List, else 0.
+Hidden categories remain in the export. Native categories read this status from
+the QDF category record; categories without a native record use the default 0.
+The tax field is a numeric reference code.
 `tax_line_item_label` is its displayed label, taken from Quicken's `TAX.SCD` file
 when the export runs with `--tax-schedule` (the Windows wrapper passes it when the
 file is in the Quicken directory). It is `NULL` when no schedule was given or the

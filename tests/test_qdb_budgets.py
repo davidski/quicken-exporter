@@ -219,6 +219,27 @@ def test_category_catalog_uses_handles_for_account_exclusion(tmp_path):
         ).fetchall() == [("Checking", 7101)]
 
 
+def test_category_catalog_exports_hidden_and_visible_flags(tmp_path):
+    write_catalog(
+        tmp_path,
+        (9001, 1, "Example Hidden"),
+        (9002, 1, "Example Visible"),
+    )
+    catalog_path = tmp_path / "qdb-type-080.bin"
+    catalog = bytearray(catalog_path.read_bytes())
+    catalog[8 + 0x2AB] |= 0x80
+    catalog_path.write_bytes(catalog)
+
+    destination = tmp_path / "categories.sqlite"
+    write_transactions(destination, [])
+    write_qdb_category_catalog_to_sqlite(tmp_path, destination)
+
+    with sqlite3.connect(destination) as connection:
+        assert connection.execute(
+            "SELECT qdb_handle, is_hidden FROM categories ORDER BY qdb_handle"
+        ).fetchall() == [(9001, 1), (9002, 0)]
+
+
 def test_budget_only_nested_category_gets_parent_and_resolves_in_budget_analytics(tmp_path):
     # Synthetic: the child is referenced only by a budget row, and its parent is
     # not in the native catalog at all.  The parent must still be materialized.
