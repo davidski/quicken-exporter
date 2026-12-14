@@ -28,6 +28,8 @@ Export Quicken QDF data to SQLite on Windows, including:
 - Budgets using either calendar years or fiscal years (a custom start month).
 - Transaction notes, flags and attachments.
 - Saved paycheck definitions.
+- Export the sell-to-lot matches Quicken stores (specific ID) and each
+  security's average-cost flag. Open lots and cost basis are not computed.
 
 You can run saved reports you've defined in Quicken against the exported DB and
 save them as TSV, CSV, or XLSX.

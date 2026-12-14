@@ -44,6 +44,7 @@ internal static class ExtractQdbFinancial
     [UnmanagedFunctionPointer(CallingConvention.StdCall)] private delegate int NumItems(IntPtr db, uint type);
     [UnmanagedFunctionPointer(CallingConvention.StdCall)] private delegate IntPtr GetSpec(uint type);
     [UnmanagedFunctionPointer(CallingConvention.StdCall)] private delegate IntPtr GetItem2(IntPtr db, uint type, uint mode, uint key, uint arg5, uint size, IntPtr buffer, IntPtr output);
+    [UnmanagedFunctionPointer(CallingConvention.StdCall)] private delegate int FindItem(IntPtr db, uint type, uint arg3, uint arg4, IntPtr key, IntPtr buffer);
     [UnmanagedFunctionPointer(CallingConvention.StdCall)] private delegate int GetString(IntPtr db, uint id, IntPtr output);
     [UnmanagedFunctionPointer(CallingConvention.StdCall)] private delegate int CloseDb(IntPtr db);
     [UnmanagedFunctionPointer(CallingConvention.StdCall)] private delegate int OpenPriceHistory(IntPtr context, IntPtr db, IntPtr pathBase);
@@ -173,6 +174,7 @@ internal static class ExtractQdbFinancial
                     0x135, 0x136, 0x137, 0x138, 0x139, 0x13a, 0x13b
                 }) ExtractType(db, num, spec, get, companion, args[1]);
                 ExtractAnnotations(db, num, spec, get, args[1]);
+                ExtractLotContinuations(db, Load<FindItem>(module, "QDBFindItem"), args[1]);
                 if (writeAttachments) DecryptAttachments(db, module, util, attachmentStreams, args[1]);
                 ExtractTransactionStrings(db, args[1]);
                 ExtractSecurityPrices(db, access, args[0], args[1]);
@@ -456,6 +458,54 @@ internal static class ExtractQdbFinancial
             finally { Marshal.FreeHGlobal(output); }
             Console.WriteLine(string.Format("type=0x{0:x} slots={1} items={2} base-size={3}", type, count, written, baseSize));
         }
+    }
+
+    // Lot assignments (0xf9) are keyed (acquisition register ref, seq). The
+    // slot walk in qdb-type-0f9.bin holds only seq 0; an acquisition closed by
+    // more than 10 transactions continues in seq 1, 2, ... Look those up by
+    // key, the way Quicken's own reader does, for every ref the slots hold.
+    private static void ExtractLotContinuations(IntPtr db, FindItem find, string outputDir)
+    {
+        var source = Path.Combine(outputDir, "qdb-type-0f9.bin");
+        if (!File.Exists(source)) return;
+        var data = File.ReadAllBytes(source);
+        if (data.Length < 8) return;
+        var size = BitConverter.ToInt32(data, 0); var count = BitConverter.ToInt32(data, 4);
+        if (size < 8 || count < 0 || 8L + (long)size * count != data.Length) return;
+        var refs = new SortedSet<uint>();
+        for (int i = 0; i < count; i++)
+        {
+            var r = BitConverter.ToUInt32(data, 8 + i * size);
+            if (r != 0) refs.Add(r);
+        }
+        var key = Marshal.AllocHGlobal(8);
+        var buffer = Marshal.AllocHGlobal(size);
+        var rows = new List<byte[]>();
+        try
+        {
+            foreach (var r in refs)
+                for (ushort seq = 1; seq != 0; seq++)
+                {
+                    Marshal.WriteInt32(key, 0, unchecked((int)r));
+                    Marshal.WriteInt16(key, 4, unchecked((short)seq));
+                    Marshal.WriteInt16(key, 6, 0);
+                    Marshal.Copy(new byte[size], 0, buffer, size);
+                    if (find(db, 0xf9, 0, 0, key, buffer) == 0) break;
+                    var row = new byte[size];
+                    Marshal.Copy(buffer, row, 0, size);
+                    if (BitConverter.ToUInt32(row, 0) != r || BitConverter.ToUInt16(row, 4) != seq) break;
+                    rows.Add(row);
+                }
+        }
+        finally { Marshal.FreeHGlobal(buffer); Marshal.FreeHGlobal(key); }
+        using (var stream = File.Create(Path.Combine(outputDir, "qdb-type-0f9-continued.bin")))
+        using (var writer = new BinaryWriter(stream))
+        {
+            writer.Write(size);
+            writer.Write(rows.Count);
+            foreach (var row in rows) writer.Write(row);
+        }
+        Console.WriteLine(string.Format("type=0xf9 refs={0} continuations={1}", refs.Count, rows.Count));
     }
 
     // Reads one item, growing the buffer to the size QDB2GetItem reports.

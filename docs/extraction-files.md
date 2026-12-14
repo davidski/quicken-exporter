@@ -37,20 +37,22 @@ The export uses these when present.
 | `qdb-type-08e.bin` | 0x8e | Pending transactions, used for payee and category overrides. |
 | `qdb-type-0b7.bin` | 0xb7 | Pending payees: the user-facing payee at 0x63 and the downloaded payee at 0x67. |
 | `qdb-type-07f.bin` | 0x7f | Tag and category-group text catalog, 135-byte records. |
-| `qdb-type-0f2.bin` | 0xf2 | Security names, 390-byte records: `uint32` security ref at offset 0, full name as a cp1252 C string at offset 4. Restores names that `qdb-securities.tsv` cut at 32 bytes. |
 | `qdb-type-0a3.bin` | 0xa3 | Account record IDs and catalog handles for loan budget targets. |
+| `qdb-type-0f2.bin` | 0xf2 | Security names, 390-byte records: `uint32` security ref at offset 0, full name as a cp1252 C string at offset 4. Restores names that `qdb-securities.tsv` cut at 32 bytes. Byte 0xB4 bit 5 is the average-cost flag. |
 | `qdb-type-144.bin` | 0x144 | Budget headers. Written by `Extract-QdbVariableType.exe`. |
 | `qdb-type-14b-full.bin` | 0x14b | Budget years, in a variable-length layout (key and size per record). Written by `Extract-QdbVariableType.exe`. |
 | `qdb-type-120.bin` | 0x120 | Saved report records. Written by `Extract-QdbReports.exe`. |
 | `qdb-type-113-full.bin` | 0x113 | Transaction note and flag, variable length (key and size per record). The record's first `uint32` is the register ref. |
 | `qdb-type-14e-full.bin` | 0x14e | Attachment list per transaction: register ref, entry count, then one 128-byte entry per attachment starting with its qid. |
 | `qdb-type-14d-full.bin` | 0x14d | Attachment metadata, keyed by the qid in its first `uint32`. |
+| `qdb-type-0f9.bin` | 0xf9 | Lot assignments, 248-byte records, sequence 0 only (slots follow the 0xf7 order; the record's first `uint32` is the acquisition's register ref). Read only for acquisitions whose 0xf7 row has bit `0x10000` in the `uint32` at +95. |
+| `qdb-type-0f9-continued.bin` | 0xf9 | Same layout: sequence 1 and later records, which continue an acquisition's list past 10 entries, looked up by key. |
 
 ### Optional, not decoded
 
 `Extract-QdbFinancial.exe` also dumps about 70 transaction-family companion
 types, listed in the `foreach` in `Extract-QdbFinancial.cs`. They are kept for
-research and are not parsed. 0xb1–0xb6, 0xf8, 0xf9, 0x113,
+research and are not parsed (except 0xf9, above). 0xb1–0xb6, 0xf8, 0x113,
 0x123, 0x127, 0x128, and 0x135 are scanned for string IDs when building
 `qdb-string-map.tsv`.
 

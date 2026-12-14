@@ -116,7 +116,8 @@ CREATE TABLE securities (
     id INTEGER PRIMARY KEY,
     qdb_security_ref INTEGER NOT NULL UNIQUE,
     name TEXT NOT NULL,
-    symbol TEXT
+    symbol TEXT,
+    uses_average_cost INTEGER NOT NULL DEFAULT 0 CHECK (uses_average_cost IN (0, 1))
 ) STRICT;
 CREATE TABLE security_prices (
     security_id INTEGER NOT NULL REFERENCES securities(id) ON DELETE CASCADE,
@@ -240,6 +241,20 @@ CREATE TABLE transaction_notes (
     CHECK ((is_flagged = 1) = (flag_color IS NOT NULL)),
     CHECK (note IS NOT NULL OR is_flagged = 1)
 ) STRICT;
+-- Stored specific-ID lot matches only; Quicken matches every other close FIFO
+-- or at average cost when a report runs. Open lots and basis are not stored.
+CREATE TABLE lot_assignments (
+    acquisition_transaction_id INTEGER NOT NULL REFERENCES transactions(id) ON DELETE CASCADE,
+    seq INTEGER NOT NULL,
+    entry_index INTEGER NOT NULL CHECK (entry_index BETWEEN 0 AND 9),
+    closing_transaction_id INTEGER NOT NULL REFERENCES transactions(id) ON DELETE CASCADE,
+    close_date TEXT NOT NULL CHECK (date(close_date) IS close_date),
+    shares_in_lot_terms TEXT NOT NULL,
+    shares_in_close_terms TEXT NOT NULL,
+    shares_in_lot_terms_numeric REAL GENERATED ALWAYS AS (CAST(shares_in_lot_terms AS REAL)) VIRTUAL,
+    shares_in_close_terms_numeric REAL GENERATED ALWAYS AS (CAST(shares_in_close_terms AS REAL)) VIRTUAL,
+    PRIMARY KEY (acquisition_transaction_id, seq, entry_index)
+) STRICT, WITHOUT ROWID;
 CREATE TABLE transaction_attachments (
     id INTEGER PRIMARY KEY,
     transaction_id INTEGER NOT NULL REFERENCES transactions(id) ON DELETE CASCADE,
@@ -341,6 +356,7 @@ CREATE UNIQUE INDEX ix_transactions_register_ref ON transactions(qdb_register_re
 CREATE INDEX ix_transactions_transfer ON transactions(transfer_transaction_id);
 CREATE INDEX ix_transaction_attachments_transaction
     ON transaction_attachments(transaction_id);
+CREATE INDEX ix_lot_assignments_closing ON lot_assignments(closing_transaction_id);
 CREATE INDEX ix_fi_transactions_fit_id ON fi_transactions(fit_id);
 CREATE INDEX ix_fi_transactions_account_date ON fi_transactions(account_id, transaction_date);
 CREATE INDEX ix_fi_transactions_register ON fi_transactions(register_transaction_id);
@@ -673,7 +689,7 @@ def write_transactions(
         connection.executemany(
             "INSERT INTO metadata(key, value) VALUES (?, ?)",
             [
-                ("schema_version", "58"),
+                ("schema_version", "59"),
                 ("export_date", dt.date.today().isoformat()),
             ]
             + ([("source_name", source_name)] if source_name else [])

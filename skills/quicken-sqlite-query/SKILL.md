@@ -101,7 +101,7 @@ before using them and report deliberate differences:
 - Notes and attachments (schema 56+): `transaction_notes`,
   `transaction_attachments`
 - FI and investment: `fi_transactions`, `investment_transactions`,
-  `securities`, `security_prices`
+  `securities`, `security_prices`, `lot_assignments` (schema 59+)
 - Scheduled: `scheduled_transactions`, `scheduled_transaction_splits`
   (upcoming bills/deposits; not posted ledger rows)
 - Balances: `banking_account_balance_periods`,
@@ -117,7 +117,7 @@ before using them and report deliberate differences:
   residue of historical or zero-amount rows, so compare against a prior extract
   rather than expecting zero)
 
-Exports write `schema_version` 58; the saved-report tables always exist and are
+Exports write `schema_version` 59; the saved-report tables always exist and are
 empty when the source has none. Rows have no guaranteed order (before schema 50,
 `transactions` happened to come back newest-first), so always use `ORDER BY`. Schema 43+ tables are `STRICT` and need SQLite
 3.37 or later. Native exports fill `transactions.tag` and
