@@ -6,94 +6,9 @@ What the export database contains. The source of truth is `SCHEMA` in
 The home inventory export is a separate database; see
 [qhi-sqlite-schema.md](qhi-sqlite-schema.md).
 
-Current `schema_version`: **66**. Every export has the same tables; the saved-report tables are empty when
-the source has no saved reports.
-Version 51 added decoded paycheck definitions and line items, plus paycheck
-resolution in `budget_analytics`.
-Version 52 accepts the native scheduled transaction method `Paycheck Deposit`.
-Version 53 added `budgets.target_kind` and `budgets.group_id`. `budget_analytics`
-now resolves each budget row only in the table its target kind names, adds the
-`budget_group` status, and drops `ambiguous` (also from
-`paycheck_items.target_kind`). It also made `paychecks.qdb_handle` the paycheck
-ID that budgets reference and added `paychecks.record_qid`.
-Version 54 added `catalog_only_accounts` and the `catalog_account` status in
-`budget_analytics`.
-Version 55 added account subtypes, IRA designations, tax-deferred and single
-mutual fund flags, and credit limits to `accounts`.
-Version 56 added `transaction_notes` and `transaction_attachments`.
-Version 57 adds `accounts.record_qid` and resolves loan budget targets through it.
-Version 58 adds native category descriptions, group handles and names, and tax-line reference codes to `categories`.
-Version 59 adds `lot_assignments` and `securities.uses_average_cost`.
-Version 60 adds `categories.tax_line_item_label` and `metadata.tax_schedule_sha256`.
-Version 61 adds `categories.is_hidden`, the Category List hidden status from the native category record.
-Version 62 adds `tags.is_hidden` and `tags.description` from the native tag record.
-Version 63 removes the always-NULL `fi_transactions.cleared` column; cleared
-status belongs to the linked register transaction.
-Version 64 adds the per-security fields from the native
-0x0f2 record to `securities`: investment-type index, decoded type code and label, asset class,
-`cusip_id_fallback`, `cusip_cache_count`, and the Watch, Hide and Download Quotes flags. It
-also adds the per-BID CUSIP cache table `security_cusip_ids`. These are NULL for an extract
-without the 0x0f2 record (and `cusip_cache_count` without a 0x0f3 record for that security).
-The type code and label need `qdb-security-types.tsv`, and the cache needs `qdb-type-0f3.bin`.
-Version 65 adds `category_groups`, `budgets.group_name`, `loans`,
-`loan_rate_changes`, `loan_payment_splits` and `scheduled_transactions.loan_id`.
-It renames `categories.group_qdb_handle` to `group_id`. `categories.group_name`
-now comes from the category-group record; earlier versions took it from the
-tag catalog, which only shares the numbering, so it was wrong.
-Version 66 adds `accounts.fi_bid` and `accounts.is_positions_only`. It removes
-`security_cusip_ids` and `securities.cusip_cache_count`, and renames
-`securities.cusip_id_fallback` to `cusip_id`.
-Version 37 added `transaction_splits.transfer_transaction_id`.
-Version 38 added `budget_analytics.category_status`.
-Version 41 fixed the decimal scale of money, shares and prices; added the
-`*_cents` columns and the `export_date` and `source_as_of` metadata keys; made
-`qdb_register_ref` unique; and limited `cleared` to `c` and `R`.
-Version 43 made every table `STRICT` and `transactions.account_id` `NOT NULL`,
-and added `*_numeric` and `*_cents` columns for `fi_transactions.amount` and
-`scheduled_transactions.stored_amount`.
-Version 45 removed the constant `source_format`, `security_price_source` and
-`account_*_source` metadata keys, and the constant `qdb_record_type` column
-from `transactions` and `fi_transactions`. Version 46 made the saved-report
-tables part of every export, so there is one schema version instead of a
-base/with-reports pair (earlier exports without reports wrote one less), and
-removed the undecoded `reports.format_word_04/08/0c`, `reports.record_size` and
-the always-empty `report_components.budget`.
-Version 47 added `scheduled_transactions.entry_mode` and renamed
-`reminder_lead_days` to `lead_days`.
-Version 48 removed the raw `report_component_setting_words` and
-`report_filter_header_words` tables and the `unknown` filter groups, labelled
-filter group 9 `tag`, and added `report_components.status_filter_all`.
-Version 49 made `budgets.year` and `month` the calendar month of each amount
-(they were the storage slot, which is only the calendar month for a budget
-starting in January) and added `budgets.fiscal_year` and
-`budget_analytics.fiscal_year`.
-Version 50 (breaking):
-
-- Renamed `investment_transactions.transfer_account` to
-  `transfer_account_qdb_handle`, `budgets.category_qid` (and the
-  `budget_analytics` column) to `category_qdb_handle`,
-  `report_components.report_definition_id` to `report_id`, and the REAL
-  columns of the investment interval views to `*_numeric`
-  (`cash_balance_value`, `investment_value_amount`, `total_value_amount`,
-  `share_balance`, `price_value` and `market_value_amount` before).
-- Removed the `extract_date` metadata key (use `export_date`),
-  `security_prices.id`, and the `NULL`-dated opening row of
-  `banking_account_balance_periods`.
-- Made `security_prices`, `budgets` and the balance-period tables
-  `WITHOUT ROWID`, keyed by their natural primary key, and dropped indexes
-  that repeated a key.
-- Added `security_id`, `tag_id` and `transfer_account_id` beside the name
-  columns; `shares_numeric` on `investment_transactions` and
-  `investment_position_balance_periods`; `transactions.quantity_numeric`; and
-  `*_cents` in the interval views and `budget_analytics`.
-- Made `accounts.qdb_handle` and `categories.qdb_handle` unique;
-  `transaction_date` and `amount` on `transactions` and `fi_transactions`, and
-  `fi_transactions.account_id`, `NOT NULL`; and added `CHECK`s on dates,
-  booleans, `account_type`, `amount_type`, `method`, `semantic_kind` and
-  period order. `account_type` is `NULL` instead of a placeholder such as
-  `Bank` or `Transfer`.
-- Stopped writing `transactions` newest-first and `categories` and `tags` in
-  name order.
+Current `schema_version`: **66**. Every export has the same tables; the
+saved-report tables are empty when the source has no saved reports. Schema
+changes in each release are listed in the [changelog](../CHANGELOG.md).
 
 **Reading the file requires SQLite 3.37 or later** (2021-11). Older libraries
 cannot open a database with `STRICT` tables and report a malformed schema.
