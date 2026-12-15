@@ -18,6 +18,12 @@ PAYCHECK_LINE_SIZE = 0x4D
 PAYCHECK_LINE_AMOUNT_OFFSET = 0x0C
 PAYCHECK_LINE_FLAGS_OFFSET = 0x14
 PAYCHECK_GROSS_LINE_TYPE = 1
+REGISTER_ROW_SIZE = 211
+REGISTER_COMPANION_SIZE = 360
+# 0x0f7 flags u32 at +0x5F: bit 15 marks a paycheck deposit (IsPaycheck).
+REGISTER_PAYCHECK_FLAG = 0x8000
+# 0x0f8 u32 at +336: scheduled-transaction ID; on paycheck rows, the paycheck ID.
+COMPANION_SCHEDULE_ID_OFFSET = 336
 
 
 def _dollars(cents: int) -> str:
@@ -85,6 +91,30 @@ def parse_qdb_paychecks(path: str | Path) -> list[dict[str, object]]:
     return paychecks
 
 
+def _paycheck_register_links(source: Path) -> dict[int, int]:
+    """Register ref -> companion schedule ID, for rows flagged as paychecks."""
+    from .qdb_financial import _read_fixed_records
+
+    rows_path = source / "qdb-type-0f7.bin"
+    companions_path = source / "qdb-type-0f8.bin"
+    if not rows_path.is_file() or not companions_path.is_file():
+        return {}
+    flagged = {
+        struct.unpack_from("<I", row)[0]
+        for row in _read_fixed_records(rows_path, REGISTER_ROW_SIZE)
+        if struct.unpack_from("<I", row, 0x5F)[0] & REGISTER_PAYCHECK_FLAG
+    }
+    links = {}
+    for companion in _read_fixed_records(companions_path, REGISTER_COMPANION_SIZE):
+        register_ref = struct.unpack_from("<I", companion)[0]
+        if register_ref in flagged:
+            links[register_ref] = struct.unpack_from("<I", companion, COMPANION_SCHEDULE_ID_OFFSET)[
+                0
+            ]
+    # A flagged row without a companion record is still a paycheck, with no known ID.
+    return {ref: links.get(ref, 0) for ref in flagged}
+
+
 def write_qdb_paychecks_to_sqlite(source: str | Path, destination: str | Path) -> tuple[int, int]:
     """Materialize type-0xc6 paycheck definitions and resolved line targets."""
     path = Path(source) / PAYCHECK_RECORD
@@ -149,6 +179,18 @@ def write_qdb_paychecks_to_sqlite(source: str | Path, destination: str | Path) -
                     else (*row, "unresolved", None, None)
                 )
                 for row in line_rows
+            ),
+        )
+        # The ID links a row only when it names a paycheck that still exists; on
+        # other rows the same field holds a scheduled-transaction ID.
+        handles = {paycheck["qdb_handle"] for paycheck in paychecks}
+        connection.execute("UPDATE transactions SET is_paycheck = 0, paycheck_qdb_handle = NULL")
+        connection.executemany(
+            "UPDATE transactions SET is_paycheck = 1, paycheck_qdb_handle = ? "
+            "WHERE qdb_register_ref = ?",
+            (
+                (handle if handle in handles else None, register_ref)
+                for register_ref, handle in _paycheck_register_links(Path(source)).items()
             ),
         )
         connection.executemany(
