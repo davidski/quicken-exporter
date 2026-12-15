@@ -74,6 +74,7 @@ REPORT_TYPE_NAMES = {
     2: "Account Balances",
     4: "Transactions",
     7: "Itemized Categories",
+    11: "Capital Gains",
     13: "Cash Flow (graph)",
     14: "Expense Summary (graph)",
     20: "Budget",

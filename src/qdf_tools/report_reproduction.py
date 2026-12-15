@@ -7,7 +7,7 @@ import re
 import sqlite3
 from dataclasses import dataclass, replace
 from datetime import date
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal
 from pathlib import Path
 from typing import Protocol
 
@@ -38,6 +38,7 @@ REPORT_TYPE_RULES = {
         supported_reports=(),
     ),
     7: ReportTypeRule(7, "itemized-category", ()),
+    11: ReportTypeRule(11, "capital-gains", ()),
     13: ReportTypeRule(13, "cash-flow", ()),
     14: ReportTypeRule(14, "expense-summary", ()),
     20: ReportTypeRule(20, "budget-detail", ()),
@@ -1573,11 +1574,358 @@ class TransactionDetailRenderer:
         )
 
 
+CAPITAL_GAINS_ACQUISITIONS = frozenset(
+    {"Bought", "BoughtX", "Added", "ReinvDiv", "ReinvInt", "ReinvLg", "ReinvSh", "Vest"}
+)
+CAPITAL_GAINS_CLOSES = frozenset({"Sold", "SoldX", "Removed"})
+# Cash-side actions that leave lots alone when they carry no shares.
+CAPITAL_GAINS_CASH_ACTIONS = frozenset(
+    {"CGLong", "CGShort", "ContribX", "Div", "IntInc", "IntIncX", "WithdrwX", "XIn", "XOut"}
+)
+CAPITAL_GAINS_COLUMNS = (
+    "Term",
+    "Account",
+    "Security",
+    "Symbol",
+    "Shares",
+    "Bought",
+    "Sold",
+    "Gross Proceeds",
+    "Cost Basis",
+    "Realized Gain/Loss",
+    "Gain/Loss %",
+)
+_CENT = Decimal("0.01")
+_SHARE_EPSILON = Decimal("0.00000001")
+
+
+@dataclass
+class _Lot:
+    """One open acquisition, with its original size and basis for explicit matches."""
+
+    acquired: date
+    shares: Decimal
+    basis: Decimal
+    original_shares: Decimal
+    original_basis: Decimal
+
+
+@dataclass(frozen=True)
+class CapitalGainRow:
+    """One lot-level disposal line of the Capital Gains report."""
+
+    term: str
+    account: str
+    security: str
+    symbol: str
+    shares: Decimal
+    acquired: date
+    sold: date
+    proceeds: Decimal
+    basis: Decimal
+
+    @property
+    def gain(self) -> Decimal:
+        """Realized gain or loss, in dollars."""
+        return self.proceeds - self.basis
+
+
+def _money(value: Decimal) -> Decimal:
+    """Round to the cent, halves away from zero."""
+    return value.quantize(_CENT, rounding=ROUND_HALF_UP)
+
+
+def _long_term(acquired: date, sold: date) -> bool:
+    """Held more than one year: sold after the anniversary of the acquisition.
+
+    A February 29 acquisition's anniversary is February 28, so March 1 of the
+    following year is past it.
+    """
+    if acquired.month == 2 and acquired.day == 29:
+        anniversary = date(acquired.year + 1, 2, 28)
+    else:
+        anniversary = acquired.replace(year=acquired.year + 1)
+    return sold > anniversary
+
+
+def _validate_capital_gains_definition(component: QdbReportDefinition) -> None:
+    """Reject saved settings whose effect on this report is not implemented."""
+    if component.transfer_mode_code != 1:
+        raise UnsupportedReportError(
+            f"{component.name!r}: unsupported Capital Gains transfer setting "
+            f"{component.transfer_mode_code}"
+        )
+    if not component.status_filter_all:
+        raise UnsupportedReportError(
+            f"{component.name!r}: status filters other than all are not implemented"
+        )
+    if component.filter_group(7).values or component.filter_group(9).values:
+        raise UnsupportedReportError(
+            f"{component.name!r}: category and tag filters are not implemented"
+        )
+    if component.category_filter_mode not in (
+        "Include all categories",
+        "Include values with any categories",
+    ):
+        raise UnsupportedReportError(
+            f"{component.name!r}: category filter mode {component.category_filter_mode!r} "
+            "is not implemented"
+        )
+
+
+def _capital_gains_for_security(
+    connection: sqlite3.Connection,
+    account_id: int,
+    account_name: str,
+    security_id: int,
+    start: str,
+    end: str,
+) -> list[CapitalGainRow]:
+    """Replay one account's lots for one security in register order and allocate each close.
+
+    Explicit lot assignments are authoritative. Other closes take lots first in,
+    first out, or the average cost of the open lots when the security uses
+    average cost. Transfer-out Removed rows consume lots but are not reported.
+    Any history the replay cannot model raises instead of being skipped.
+    """
+    security_name, symbol, uses_average_cost, security_type = connection.execute(
+        "SELECT name, symbol, uses_average_cost, security_type FROM securities WHERE id = ?",
+        (security_id,),
+    ).fetchone()
+    if security_type == "ESPP":
+        # ESPP lots also follow the underlying stock's splits, which are not modelled.
+        raise UnsupportedReportError(f"capital gains: ESPP {symbol} lots are not modelled")
+    rows = connection.execute(
+        """
+        SELECT transaction_id, transaction_date, acquired_date, transaction_type, shares,
+               transaction_amount, cost_basis_amount, is_shares_transfer_out
+        FROM investment_transactions
+        WHERE account_id = ? AND security_id = ? AND transaction_date <= ?
+        ORDER BY transaction_date, register_key
+        """,
+        (account_id, security_id, end),
+    ).fetchall()
+    lots: dict[int, _Lot] = {}
+    report: list[CapitalGainRow] = []
+    for ref, day, acquired_day, action, shares, amount, basis, transfer_out in rows:
+        quantity = abs(Decimal(str(shares or 0)))
+        if action in CAPITAL_GAINS_ACQUISITIONS and quantity:
+            if ref is None:
+                raise UnsupportedReportError(f"capital gains: {symbol} {action} on {day} unlinked")
+            if action == "Added":
+                if basis is None:
+                    raise UnsupportedReportError(
+                        f"capital gains: {symbol} Added on {day} has no cost basis"
+                    )
+                lot_basis = abs(Decimal(str(basis)))
+                lot_date = date.fromisoformat(acquired_day or day)
+            else:
+                if amount is None:
+                    raise UnsupportedReportError(
+                        f"capital gains: {symbol} {action} on {day} has no amount"
+                    )
+                lot_basis = abs(Decimal(str(amount)))
+                lot_date = date.fromisoformat(day)
+            lots[ref] = _Lot(lot_date, quantity, lot_basis, quantity, lot_basis)
+            continue
+        if action in CAPITAL_GAINS_CLOSES and quantity:
+            if ref is None:
+                raise UnsupportedReportError(f"capital gains: {symbol} {action} on {day} unlinked")
+            closing_basis = None if basis is None else abs(Decimal(str(basis)))
+            explicit = connection.execute(
+                """
+                SELECT acquisition_transaction_id, shares_in_lot_terms, shares_in_close_terms
+                FROM security_lot_sales WHERE closing_transaction_id = ?
+                ORDER BY seq, entry_index
+                """,
+                (ref,),
+            ).fetchall()
+            open_shares = sum((lot.shares for lot in lots.values()), Decimal(0))
+            open_basis = sum((lot.basis for lot in lots.values()), Decimal(0))
+            average = open_basis / open_shares if open_shares else Decimal(0)
+            if explicit:
+                assignments = [
+                    (lot_id, Decimal(str(lot_terms)), Decimal(str(close_terms)))
+                    for lot_id, lot_terms, close_terms in explicit
+                ]
+            else:
+                assignments = [
+                    (lot_id, None, None)
+                    for lot_id in sorted(lots, key=lambda k: (lots[k].acquired, k))
+                    if lots[lot_id].shares > 0
+                ]
+            remaining = quantity
+            for lot_id, lot_terms, close_terms in assignments:
+                if remaining <= _SHARE_EPSILON:
+                    break
+                lot = lots.get(lot_id)
+                if lot is None:
+                    raise UnsupportedReportError(
+                        f"capital gains: {symbol} {action} on {day} names an unknown lot"
+                    )
+                if explicit:
+                    taken = min(abs(close_terms), remaining)
+                    used = min(taken, lot.shares)
+                    lot_share_basis = lot.basis * used / lot.shares if lot.shares else Decimal(0)
+                    share_basis = lot.original_basis * abs(lot_terms) / lot.original_shares
+                    basis_to_remove = lot_share_basis
+                else:
+                    taken = min(lot.shares, remaining)
+                    used = taken
+                    lot_share_basis = lot.basis * used / lot.shares
+                    share_basis = average * taken if uses_average_cost else lot_share_basis
+                    basis_to_remove = share_basis
+                if not transfer_out:
+                    if action == "Removed" and uses_average_cost:
+                        if closing_basis is None:
+                            raise UnsupportedReportError(
+                                f"capital gains: {symbol} Removed on {day} has no cost basis"
+                            )
+                        basis_cents = _money(closing_basis * taken / quantity)
+                    else:
+                        basis_cents = _money(share_basis)
+                    if action == "Removed":
+                        proceeds = basis_cents
+                    else:
+                        if amount is None:
+                            raise UnsupportedReportError(
+                                f"capital gains: {symbol} {action} on {day} has no amount"
+                            )
+                        proceeds = _money(abs(Decimal(str(amount))) * taken / quantity)
+                    sold = date.fromisoformat(day)
+                    if start <= day <= end:
+                        report.append(
+                            CapitalGainRow(
+                                "Long term" if _long_term(lot.acquired, sold) else "Short term",
+                                account_name,
+                                security_name,
+                                symbol,
+                                taken,
+                                lot.acquired,
+                                sold,
+                                proceeds,
+                                basis_cents,
+                            )
+                        )
+                lot.shares -= used
+                lot.basis -= basis_to_remove
+                remaining -= taken
+            if remaining > _SHARE_EPSILON:
+                raise UnsupportedReportError(
+                    f"capital gains: {symbol} {action} on {day} leaves {remaining} shares "
+                    "without a lot"
+                )
+            continue
+        if action == "StkSplit":
+            # The stored shares is the account-local ratio (3 means 3-for-1). Open lots
+            # scale; purchase shares and basis keep their original values.
+            ratio = Decimal(str(shares or 0))
+            if ratio <= 0:
+                raise UnsupportedReportError(
+                    f"capital gains: {symbol} StkSplit on {day} has no ratio"
+                )
+            for lot in lots.values():
+                lot.shares *= ratio
+            continue
+        if action in CAPITAL_GAINS_ACQUISITIONS or action in CAPITAL_GAINS_CLOSES:
+            continue  # zero-share rows change neither lots nor basis
+        if action in CAPITAL_GAINS_CASH_ACTIONS and not quantity:
+            continue
+        raise UnsupportedReportError(f"capital gains: {symbol} {action} on {day} is not modelled")
+    return report
+
+
+def _capital_gains_table(
+    connection: sqlite3.Connection, component: QdbReportDefinition
+) -> ReportTable:
+    """Build the flat lot-level Capital Gains table for the saved selection and dates."""
+    _validate_capital_gains_definition(component)
+    start, end = _type4_date_bounds(connection, component)
+    account_filter = _report_account_filter(connection, component, strict=True)
+    accounts = {
+        account_id: (name, handle)
+        for account_id, name, handle in connection.execute(
+            "SELECT id, name, qdb_handle FROM accounts"
+        )
+    }
+    disposal_types = sorted(CAPITAL_GAINS_CLOSES | {"ShtSell"})
+    disposals = connection.execute(
+        f"""
+        SELECT account_id, security_id, transaction_type, transaction_date
+        FROM investment_transactions
+        WHERE transaction_type IN ({", ".join("?" * len(disposal_types))})
+          AND transaction_date BETWEEN ? AND ?
+          AND NOT is_shares_transfer_out
+        """,
+        (*disposal_types, start, end),
+    ).fetchall()
+    pairs: set[tuple[int, int]] = set()
+    for account_id, security_id, action, day in disposals:
+        if account_id not in accounts:
+            raise UnsupportedReportError(f"capital gains: {action} on {day} has no account")
+        name, handle = accounts[account_id]
+        if not account_filter.matches(name, handle):
+            continue
+        if action == "ShtSell":
+            raise UnsupportedReportError(f"{name!r}: short sale on {day} is not modelled")
+        if security_id is None:
+            raise UnsupportedReportError(f"{name!r}: {action} on {day} has no security")
+        pairs.add((account_id, security_id))
+    found: list[CapitalGainRow] = []
+    for account_id, security_id in sorted(pairs):
+        found.extend(
+            _capital_gains_for_security(
+                connection, account_id, accounts[account_id][0], security_id, start, end
+            )
+        )
+    found.sort(
+        key=lambda row: (row.term != "Short term", row.account, row.symbol, row.sold, row.acquired)
+    )
+    table_rows = []
+    for row in found:
+        percent = _money(row.gain * 100 / row.basis) if row.basis else None
+        table_rows.append(
+            (
+                row.term,
+                row.account,
+                row.security,
+                row.symbol,
+                format(row.shares.normalize(), "f"),
+                row.acquired,
+                row.sold,
+                row.proceeds,
+                row.basis,
+                row.gain,
+                percent,
+            )
+        )
+    return ReportTable(CAPITAL_GAINS_COLUMNS, tuple(table_rows))
+
+
+class CapitalGainsRenderer:
+    """Render report type 11 as flat lot-level realized gains, short and long term."""
+
+    report_type = 11
+
+    def write(
+        self,
+        connection: sqlite3.Connection,
+        component: QdbReportDefinition,
+        destination: str | Path,
+        output_format: str = "tsv",
+    ) -> int:
+        """Render the lot-level table and return its row count."""
+        return _write_report_table(
+            _capital_gains_table(connection, component), destination, output_format, component.name
+        )
+
+
 REPORT_RENDERERS: dict[int, ReportRenderer] = {
     1: BalanceRenderer(1),
     2: BalanceRenderer(2),
     4: TransactionDetailRenderer(),
     7: ItemizedCategoryRenderer(),
+    11: CapitalGainsRenderer(),
     13: CashFlowRenderer(13),
     14: ExpenseSummaryRenderer(),
     20: BudgetRenderer(),
@@ -1614,6 +1962,7 @@ __all__ = [
     "REPORT_TYPE_RULES",
     "UNCLEARED_REPORT_NAME",
     "BalanceRenderer",
+    "CapitalGainsRenderer",
     "BudgetRenderer",
     "CashFlowRenderer",
     "EntityFilter",
