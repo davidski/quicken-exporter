@@ -2369,8 +2369,9 @@ def write_qdb_investment_balance_periods_to_sqlite(
                     else:
                         price = None
                     transaction_price = latest_transaction_price.get(security_id)
+                    # A quote wins over a transaction price from the same day.
                     if transaction_price and (
-                        price is None or transaction_price[0] >= price_dates[price_index]
+                        price is None or transaction_price[0] > price_dates[price_index]
                     ):
                         price = transaction_price[1]
                     # Round per position so the stored rows add up to the stored totals.
