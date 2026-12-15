@@ -82,3 +82,43 @@ def test_missing_paycheck_extract_raises(tmp_path):
     write_transactions(destination, [])
     with pytest.raises(FileNotFoundError, match="qdb-type-0c6.bin"):
         write_qdb_paychecks_to_sqlite(tmp_path, destination)
+
+
+def test_paycheck_link_needs_the_flag_and_a_live_paycheck_id(tmp_path):
+    _write_extract(tmp_path, [_record(2, 8001, "Example Payroll")])
+    # (register ref, 0x0f7 flags at +0x5F, 0x0f8 schedule ID at +336)
+    rows = [
+        (101, 0x8000, 8001),  # paycheck deposit: linked
+        (102, 0x0000, 8001),  # same ID on an unflagged row (a schedule): not a paycheck
+        (103, 0x8008, 4444),  # flagged, definition deleted: paycheck, no link
+        (104, 0x0004, 0),
+    ]
+    registers = bytearray(struct.pack("<II", 211, len(rows)))
+    companions = bytearray(struct.pack("<II", 360, len(rows)))
+    for ref, flags, schedule_id in rows:
+        row = bytearray(211)
+        struct.pack_into("<I", row, 0, ref)
+        struct.pack_into("<I", row, 0x5F, flags)
+        registers += row
+        companion = bytearray(360)
+        struct.pack_into("<I", companion, 0, ref)
+        struct.pack_into("<I", companion, 336, schedule_id)
+        companions += companion
+    (tmp_path / "qdb-type-0f7.bin").write_bytes(registers)
+    (tmp_path / "qdb-type-0f8.bin").write_bytes(companions)
+    destination = tmp_path / "paychecks.sqlite"
+    write_transactions(destination, [], accounts=[("Checking", "Banking")])
+    with sqlite3.connect(destination) as connection:
+        connection.executemany(
+            "INSERT INTO transactions(account_id, transaction_date, amount, qdb_register_ref) "
+            "SELECT id, '2024-01-15', '100.00', ? FROM accounts",
+            [(ref,) for ref, _, _ in rows],
+        )
+
+    write_qdb_paychecks_to_sqlite(tmp_path, destination)
+
+    with sqlite3.connect(destination) as connection:
+        assert connection.execute(
+            "SELECT qdb_register_ref, is_paycheck, paycheck_qdb_handle FROM transactions "
+            "ORDER BY qdb_register_ref"
+        ).fetchall() == [(101, 1, 8001), (102, 0, None), (103, 1, None), (104, 0, None)]

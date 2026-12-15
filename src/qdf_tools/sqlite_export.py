@@ -256,6 +256,8 @@ CREATE TABLE transactions (
     qdb_internal_id INTEGER,
     qdb_register_ref INTEGER,
     transfer_qdb_register_ref INTEGER,
+    is_paycheck INTEGER NOT NULL DEFAULT 0 CHECK (is_paycheck IN (0, 1)),
+    paycheck_qdb_handle INTEGER REFERENCES paychecks(qdb_handle) ON DELETE SET NULL,
     amount_cents INTEGER GENERATED ALWAYS AS (CAST(ROUND(CAST(amount AS REAL) * 100) AS INTEGER)) VIRTUAL,
     commission_cents INTEGER GENERATED ALWAYS AS (CAST(ROUND(CAST(commission AS REAL) * 100) AS INTEGER)) VIRTUAL
 ) STRICT;
@@ -408,6 +410,7 @@ CREATE INDEX ix_transactions_account_date ON transactions(account_id, transactio
 CREATE INDEX ix_transactions_payee ON transactions(payee);
 -- Transfer linking matches on this ref, so a duplicate must fail the export.
 CREATE UNIQUE INDEX ix_transactions_register_ref ON transactions(qdb_register_ref);
+CREATE INDEX ix_transactions_paycheck ON transactions(paycheck_qdb_handle);
 CREATE INDEX ix_transactions_transfer ON transactions(transfer_transaction_id);
 CREATE INDEX ix_transaction_attachments_transaction
     ON transaction_attachments(transaction_id);
@@ -752,7 +755,7 @@ def write_transactions(
         connection.executemany(
             "INSERT INTO metadata(key, value) VALUES (?, ?)",
             [
-                ("schema_version", "75"),
+                ("schema_version", "76"),
                 ("export_date", dt.date.today().isoformat()),
             ]
             + ([("source_name", source_name)] if source_name else [])

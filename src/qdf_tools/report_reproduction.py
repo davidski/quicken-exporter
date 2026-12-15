@@ -1152,6 +1152,7 @@ def _render_budget(connection: sqlite3.Connection, component: QdbReportDefinitio
         income,
         whole_parent,
         kind,
+        target,
         category,
         account,
         paycheck,
@@ -1160,7 +1161,7 @@ def _render_budget(connection: sqlite3.Connection, component: QdbReportDefinitio
         """
         SELECT l.item_index, l.year, l.month, l.is_budgeted, l.is_parent_rollup,
                l.is_everything_else, l.is_income, l.is_whole_parent, l.target_kind,
-               l.category_name, l.account_name, l.paycheck_name, l.budget_amount_cents
+               l.target_qdb_handle, l.category_name, l.account_name, l.paycheck_name, l.budget_amount_cents
         FROM budget_lines AS l
         WHERE l.budget_qid = ?
         ORDER BY l.item_index, l.year, l.month
@@ -1188,6 +1189,7 @@ def _render_budget(connection: sqlite3.Connection, component: QdbReportDefinitio
                 "label": label,
                 "category": category,
                 "kind": kind,
+                "target": target,
                 "account": account,
                 "parent": bool(parent),
                 "whole": bool(whole_parent),
@@ -1211,9 +1213,53 @@ def _render_budget(connection: sqlite3.Connection, component: QdbReportDefinitio
             if first <= day <= last:
                 actual[(position, label)] = actual.get((position, label), Decimal(0)) + amount
 
+    # A paycheck's actual is the net deposit of its linked register rows, less
+    # split lines that land in a category or account budgeted on their own.
+    budgeted_targets = {
+        (other["kind"] == 0, other["category"] if other["kind"] == 0 else other["account"])
+        for other in lines.values()
+        if other["selected"] and other["kind"] in (0, 1, 2)
+    }
+    paycheck_actual: dict[tuple[int, int], Decimal] = {}
+    columns = {row[1] for row in connection.execute("PRAGMA table_info(transactions)")}
+    if "paycheck_qdb_handle" in columns:
+        counted: set[int] = set()
+        for (
+            transaction_id,
+            date_value,
+            handle,
+            amount,
+            category,
+            transfer,
+            split,
+        ) in connection.execute(
+            """
+                SELECT t.id, t.transaction_date, t.paycheck_qdb_handle, t.amount,
+                       s.category, s.transfer_account, s.amount
+                FROM transactions AS t
+                LEFT JOIN transaction_splits AS s ON s.transaction_id = t.id
+                WHERE t.paycheck_qdb_handle IS NOT NULL
+                """
+        ):
+            day = date.fromisoformat(date_value)
+            for position, (_, first, last) in enumerate(periods):
+                if not first <= day <= last:
+                    continue
+                key = (position, handle)
+                total = paycheck_actual.get(key, Decimal(0))
+                if transaction_id not in counted:
+                    total += _decimal(amount)
+                if (
+                    split is not None
+                    and ((False, transfer) if transfer else (True, category)) in budgeted_targets
+                ):
+                    total -= _decimal(split)
+                paycheck_actual[key] = total
+            counted.add(transaction_id)
+
     def line_actual(line: dict, position: int) -> Decimal | None:
         if line["kind"] == 0x10:
-            return None
+            return paycheck_actual.get((position, line["target"]), Decimal(0))
         if line["kind"] == 0x11:
             key = f"TO {line['account']}"
         elif line["kind"] == 0 and line["parent"]:

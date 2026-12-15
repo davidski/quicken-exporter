@@ -6,7 +6,7 @@ What the export database contains. The source of truth is `SCHEMA` in
 The home inventory export is a separate database; see
 [qhi-sqlite-schema.md](qhi-sqlite-schema.md).
 
-Current `schema_version`: **75**. Every export has the same tables; the
+Current `schema_version`: **76**. Every export has the same tables; the
 saved-report tables are empty when the source has no saved reports. Schema
 changes in each release are listed in the [changelog](../CHANGELOG.md).
 
@@ -197,6 +197,8 @@ accounts, plus the cash side of investment entries.
 | `cleared` | `R` reconciled, `c` cleared, `NULL` uncleared. |
 | `qdb_internal_id`, `qdb_register_ref` | Quicken's IDs. `qdb_register_ref` is unique. |
 | `transfer_qdb_register_ref` | Quicken's raw transfer reference. Also set on rows that are not transfers; use `transfer_transaction_id`. |
+| `is_paycheck` | 1 for a paycheck deposit, including deposits of paychecks whose definition was later deleted. |
+| `paycheck_qdb_handle` | → `paychecks.qdb_handle` of the paycheck that made this deposit. NULL when the row is not a paycheck or its definition no longer exists. |
 
 A split transaction has category `--Split--`, and its lines in
 `transaction_splits` add up to its amount. Group by category with the split
@@ -207,8 +209,8 @@ lines, not the parent.
 `Removed` are negative; `Sold`, `BoughtX`, `Added`, dividends and the other
 actions are zero or positive. Cash-only rows keep Quicken's sign.
 
-Indexes: date, account and date, payee, `category_id`, `qdb_register_ref` and
-`transfer_transaction_id`.
+Indexes: date, account and date, payee, `category_id`, `qdb_register_ref`,
+`transfer_transaction_id` and `paycheck_qdb_handle`.
 
 ### `transaction_splits`
 

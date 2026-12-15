@@ -96,7 +96,7 @@ timestamp as a substitute.
 `source_as_of` is the source QDF's modification time: use it to say
 how fresh the data is, and report it as unavailable when absent.
 
-`schema_version` identifies the export; this reference describes 75. Tables
+`schema_version` identifies the export; this reference describes 76. Tables
 are `STRICT`; a `malformed database schema` error means the reader's SQLite is
 older than 3.37. The saved-report tables always exist (empty without
 reports). Native account handles appear only when the QDF
@@ -511,6 +511,38 @@ Budget rows that target a paycheck have `budgets.target_kind = 16` (`0x10`),
 paycheck handle can equal an account or category handle; `target_kind` decides
 which one a row means, so never join `budgets` to `paychecks`, `accounts` or
 `categories` on the handle alone.
+
+Posted paychecks are ordinary `transactions` rows with `is_paycheck = 1`;
+`paycheck_qdb_handle` names the definition when it still exists. A paycheck
+budget line's actual, as Quicken reports it, is the net deposit of the linked
+rows less any split lines whose category (or transfer account) is budgeted on
+its own in that budget; those lines count toward their own budget lines.
+Gross pay and the definition's lines are not used.
+
+```sql
+-- Paycheck actual per month for one paycheck and budget
+SELECT strftime('%Y-%m', t.transaction_date) AS month,
+       (SUM(t.amount_cents) - COALESCE(SUM(c.carved), 0)) / 100.0 AS actual
+FROM transactions AS t
+LEFT JOIN (
+  SELECT s.transaction_id, SUM(s.amount_cents) AS carved
+  FROM transaction_splits AS s
+  JOIN transactions AS p ON p.id = s.transaction_id
+  WHERE EXISTS (
+    SELECT 1 FROM budget_lines AS b
+    WHERE b.budget_qid = :budget_qid AND b.is_budgeted = 1
+      AND b.year = CAST(strftime('%Y', p.transaction_date) AS INTEGER)
+      AND ((s.transfer_account_id IS NULL AND b.target_kind = 0
+            AND b.category_id = s.category_id)
+        OR (s.transfer_account_id IS NOT NULL AND b.target_kind IN (1, 2)
+            AND b.account_id = s.transfer_account_id))
+  )
+  GROUP BY s.transaction_id
+) AS c ON c.transaction_id = t.id
+WHERE t.paycheck_qdb_handle = :paycheck_qdb_handle
+GROUP BY month
+ORDER BY month;
+```
 
 ```sql
 SELECT p.qdb_handle, p.name, p.gross_amount,

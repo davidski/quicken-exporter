@@ -259,6 +259,7 @@ def test_budget_renderer_compares_actual_with_budget(tmp_path):
                    (b.flags & 0x0020) <> 0 AS is_parent_rollup,
                    (b.flags & 0x8000) <> 0 AS is_everything_else,
                    (b.flags & 0x1000) <> 0 AS is_income, 0 AS is_whole_parent,
+                   b.target_qdb_handle,
                    c.name AS category_name, NULL AS account_name, NULL AS paycheck_name,
                    b.budget_amount_cents
             FROM budgets AS b LEFT JOIN categories AS c ON c.qdb_handle = b.target_qdb_handle;
@@ -586,3 +587,56 @@ def test_balance_report_sums_loan_registers_and_drops_all_zero_accounts(tmp_path
         ("2021-12-31", "Car Loan", "-600"),
         ("2022-12-31", "Car Loan", "0"),
     ]
+
+
+def test_budget_paycheck_actual_is_the_deposit_less_budgeted_split_lines(tmp_path):
+    database = _database(tmp_path)
+    source = tmp_path / "qdb-reports.bin"
+    data = bytearray(_grocery_report())
+    component_start = 16 + 8 + 0x78
+    struct.pack_into("<I", data, component_start + 0x46, 20)
+    struct.pack_into("<H", data, component_start + 0xB6, 7)
+    source.write_bytes(data)
+    _materialize_report(database, source)
+    with sqlite3.connect(database) as connection:
+        connection.executemany(
+            "INSERT INTO budgets VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            [
+                (7, "Test budget", "2024-01-01", 2024, 1, 1, 0, 100, 0x0010, 0, "-25.00", "0"),
+                (7, "Test budget", "2024-01-01", 2024, 1, 2, 1, 8001, 0x1010, 0x10, "90", "0"),
+            ],
+        )
+        connection.executescript(
+            """
+            ALTER TABLE budgets ADD COLUMN budget_amount_cents INTEGER;
+            UPDATE budgets SET budget_amount_cents = CAST(ROUND(budget_amount * 100) AS INTEGER);
+            CREATE VIEW budget_lines AS
+            SELECT b.budget_qid, b.year, b.month, b.item_index, b.target_kind,
+                   (b.flags & 0x0010) <> 0 AS is_budgeted,
+                   (b.flags & 0x0020) <> 0 AS is_parent_rollup,
+                   (b.flags & 0x8000) <> 0 AS is_everything_else,
+                   (b.flags & 0x1000) <> 0 AS is_income, 0 AS is_whole_parent,
+                   b.target_qdb_handle,
+                   c.name AS category_name, NULL AS account_name,
+                   CASE WHEN b.target_kind = 16 THEN 'Payroll' END AS paycheck_name,
+                   b.budget_amount_cents
+            FROM budgets AS b
+            LEFT JOIN categories AS c ON c.qdb_handle = b.target_qdb_handle AND b.target_kind = 0;
+            ALTER TABLE transactions ADD COLUMN paycheck_qdb_handle INTEGER;
+            -- A linked deposit of 100.00 whose Food line (+20.00, budgeted on its own) is carved out,
+            -- and an unlinked deposit that does not count.
+            INSERT INTO transactions VALUES
+                (7, 1, '2024-01-15', '100.00', 'Employer', '--Split--', '', '', NULL, 8001),
+                (8, 1, '2024-01-16', '50.00', 'Employer', 'Salary', '', '', NULL, NULL);
+            INSERT INTO transaction_splits VALUES
+                (3, 7, 1, 'Salary', '', '', '80.00'),
+                (4, 7, 2, 'Food', '', '', '20.00');
+            """
+        )
+    output = tmp_path / "budget.tsv"
+
+    reproduce_saved_report(database, GROCERY_REPORT_NAME, output)
+    with output.open(newline="", encoding="utf-8") as stream:
+        rows = {row[2]: row[3:] for row in csv.reader(stream, delimiter="\t")}
+
+    assert rows["Payroll"] == ["80.00", "90.00", "-10.00"]
