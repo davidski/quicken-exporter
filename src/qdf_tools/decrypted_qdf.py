@@ -55,6 +55,7 @@ FIXED_TYPES = {
 }
 # Variable-length types, written as QVAR ``-full.bin`` files: type -> base size.
 VARIABLE_TYPES = {0x113: 0x55, 0x14B: 512, 0x14D: 0x600, 0x14E: 0x100}
+REPORT_TYPE, REPORT_BASE = 0x120, 466  # saved reports, written as the QRPT qdb-reports.bin
 STRING_TYPE = 0
 STRING_TEXT = 10
 SECURITY_SYMBOL = 0x91
@@ -83,7 +84,6 @@ SECURITY_TYPE_TABLE = 0x36  # 32 six-byte entries: name string ID u32, flags u8,
 NOT_PRODUCED = {
     "qdb-scheduled-transactions.tsv": "scheduled_transactions (and loan payment links) "
     "have no rows",
-    "qdb-reports.bin": "saved reports and their filters have no rows",
     "attachment files": "transaction_attachments holds metadata only; exported_path stays NULL",
 }
 
@@ -299,13 +299,19 @@ def write_extraction(decrypted_qdf: str | Path, directory: str | Path) -> dict[s
     continued = [body for (_, seq), (_, body) in sorted(index.get(0x0F9, {}).items()) if seq]
     (directory / "qdb-type-0f9-continued.bin").write_bytes(_fixed_file(continued, 248))
 
-    for record_type, base in VARIABLE_TYPES.items():
+    # Each record at its full length (at least the base size), keyed by a dense
+    # 1-based ordinal in ascending record ID.
+    envelopes = [
+        (record_type, base, b"QVAR", f"qdb-type-{record_type:03x}-full.bin")
+        for record_type, base in VARIABLE_TYPES.items()
+    ] + [(REPORT_TYPE, REPORT_BASE, b"QRPT", "qdb-reports.bin")]
+    for record_type, base, magic, name in envelopes:
         records = sorted(_current(index.get(record_type, {})).items())
-        out = bytearray(struct.pack("<4sIII", b"QVAR", 1, base, len(records)))
+        out = bytearray(struct.pack("<4sIII", magic, 1, base, len(records)))
         for slot, (_, (length, body)) in enumerate(records, start=1):
             size = max(length, base)
             out += struct.pack("<II", slot, size) + body[:size].ljust(size, b"\0")
-        (directory / f"qdb-type-{record_type:03x}-full.bin").write_bytes(bytes(out))
+        (directory / name).write_bytes(bytes(out))
 
     strings = {
         key: _cstring(body[STRING_TEXT:]).replace("\r", " ").replace("\n", " ")

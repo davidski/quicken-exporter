@@ -2,6 +2,7 @@ import sqlite3
 import struct
 
 import pytest
+from test_qdb_reports import _report_extract
 
 from qdf_tools import decrypted_qdf
 from qdf_tools.qdb_financial import export_qdb_financial_to_sqlite
@@ -157,6 +158,7 @@ def _invented_qdf() -> list[tuple[int, int, int, bytes]]:
         # Eleven split lines: ten in sequence 0, the eleventh in sequence 1.
         (0x0B3, ref, 0, _split(ref, 0, [-100] * 10)),
         (0x0B3, ref, 1, _split(ref, 1, [-234])),
+        (0x120, 66, 0, _report_extract()[24:]),  # one saved report, without its envelope
     ]
 
 
@@ -180,7 +182,7 @@ def test_decrypted_qdf_exports_register_memos_splits_investments(tmp_path, monke
     monkeypatch.setattr(decrypted_qdf, "read_qph_stream", lambda path: quotes)
     extract = tmp_path / "extract"
     missing = decrypted_qdf.write_extraction("invented.QDF", extract)
-    assert "qdb-reports.bin" in missing
+    assert "qdb-reports.bin" not in missing
     assert "qdb-investment-transactions.tsv" not in missing
     assert "qdb-price-history.tsv" not in missing
 
@@ -228,6 +230,9 @@ def test_decrypted_qdf_exports_register_memos_splits_investments(tmp_path, monke
         ).fetchall() == [
             ("Invented Fund", "2025-03-14", "50.00000000", None, None, None),
             ("Invented Fund", "2025-03-16", "51.25000000", "52.00000000", "50.50000000", 3000),
+        ]
+        assert connection.execute("SELECT qdb_index, qdb_qid, name FROM reports").fetchall() == [
+            (1, 66, "CARVINGREPORT")
         ]
         assert connection.execute(
             "SELECT line_number, category, amount_cents FROM transaction_splits ORDER BY line_number"
