@@ -164,11 +164,14 @@ yourself.
 
 ### Browser dashboard
 
-Open [`demos/dashboard.html`](demos/dashboard.html) in a browser, choose
-**Choose SQLite export**, and select the SQLite file you created, such as
+Download
+[`quicken-dashboard.html`](https://github.com/davidski/quicken-exporter/releases/latest/download/quicken-dashboard.html)
+from the latest release and open it in a browser. Choose **Choose SQLite
+export** and select the SQLite file you created, such as
 `output\quicken.sqlite`. All analysis happens only in your browser. The
 database is never uploaded or saved by the dashboard. Select the file again
-after making a new export to refresh the dashboard.
+after making a new export to refresh the dashboard. From a source checkout,
+you can open [`demos/dashboard.html`](demos/dashboard.html) directly instead.
 
 ### Roll your own queries
 
