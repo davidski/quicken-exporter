@@ -19,6 +19,7 @@ from pathlib import Path
 import olefile
 
 from .qdb_financial import _register_date
+from .qph import handle_price_rows, read_qph_stream
 
 MARKER = b"Q09PLAIN"
 MARKER_OFFSET = 608
@@ -75,13 +76,13 @@ ACTIONS = (
 AMOUNT_93 = {1, 2, 4, 6, 8, 0x11, 0x12, 0x13, 0x14, 0x1B, 0x1C, 0x1D, 0x1E, 0x20, 0x27, 0x28}
 INVESTMENT_AMOUNT_93 = AMOUNT_93 | {0x29, 0x2A}
 CASH_ACTIONS = {0x16, 0x17, 0x2C, 0x2D}  # XIn, XOut, ContribX, WithdrwX
-HEADER_TYPE = 1  # file header slot; its investment-type table starts at +0x36
+HEADER_TYPE = 1  # file header blob; its investment-type table starts at +0x36
+BLOB_DIRECTORY_KIND = 5  # page kind: (u32 slot pointer, u32 length) for type t at +22 + 8t
 SECURITY_TYPE_TABLE = 0x36  # 32 six-byte entries: name string ID u32, flags u8, type code u8
 
 NOT_PRODUCED = {
     "qdb-scheduled-transactions.tsv": "scheduled_transactions (and loan payment links) "
     "have no rows",
-    "qdb-price-history.tsv": "security_prices holds only quotes from the QDF's .QPH stream",
     "qdb-reports.bin": "saved reports and their filters have no rows",
     "attachment files": "transaction_attachments holds metadata only; exported_path stays NULL",
 }
@@ -270,23 +271,15 @@ def investment_rows(index: dict[int, dict[tuple[int, int], tuple[int, bytes]]]) 
 
 
 def security_type_codes(pages: dict[int, bytes]) -> dict[int, int]:
-    """Map 1-based investment-type index to type code from the file header slot."""
-    # ponytail: the header slot is found by walking slots on kind-6 pages; read
-    # its pointer from the file header if a file keeps it elsewhere.
-    for page_index in sorted(pages):
-        payload = pages[page_index]
-        if page_index == 0 or struct.unpack_from("<H", payload, 4)[0] != 6:
-            continue
-        offset = 16
-        while offset + 8 <= len(payload):
-            tag, length = struct.unpack_from("<HH", payload, offset)
-            if not tag:
-                break
-            if tag & 0x7FFF == HEADER_TYPE:
-                table = payload[offset + 8 + SECURITY_TYPE_TABLE : offset + 8 + length]
-                return {n + 1: table[6 * n + 5] for n in range(min(32, len(table) // 6))}
-            offset += 8 + length
-            offset += -offset % 8
+    """Map 1-based investment-type index to type code from the file header blob."""
+    for page_index, payload in sorted(pages.items()):
+        if page_index and struct.unpack_from("<H", payload, 4)[0] == BLOB_DIRECTORY_KIND:
+            pointer, length = struct.unpack_from("<II", payload, 22 + 8 * HEADER_TYPE)
+            header = _record(pages, pointer, length) if pointer else None
+            if header is None or header[0] != HEADER_TYPE:
+                return {}
+            table = header[1][SECURITY_TYPE_TABLE:length]
+            return {n + 1: table[6 * n + 5] for n in range(min(32, len(table) // 6))}
     return {}
 
 
@@ -393,8 +386,8 @@ def write_extraction(decrypted_qdf: str | Path, directory: str | Path) -> dict[s
             splits.append(f"{ref}\t{seq * 10 + line}\t{category}\t{tag}\t{memo}\t{cents}\t\t\t\n")
     (directory / "qdb-register-splits.tsv").write_text("".join(splits), encoding="utf-8")
 
-    # Securities from 0x0f2 (name at +4, symbol at +0x91). Quotes come only from
-    # the .QPH stream, so the quote sidecar is written with its header alone.
+    # Securities from 0x0f2 (name at +4, symbol at +0x91); their quotes are the
+    # .QPH series keyed by security ref.
     securities = []
     for key, (_, body) in sorted(_current(index.get(0x0F2, {})).items()):
         body = body.ljust(390, b"\0")
@@ -411,7 +404,10 @@ def write_extraction(decrypted_qdf: str | Path, directory: str | Path) -> dict[s
         if key:
             types.append(f"{key}\t{raw}\t{codes.get(raw, '')}\n")
     (directory / "qdb-security-types.tsv").write_text("".join(types), encoding="utf-8")
+    refs = [int(line.split("\t", 1)[0]) for line in securities]
     (directory / "qdb-price-history.tsv").write_text(
-        "qdb_security_ref\tprice_date\tprice\thigh\tlow\tvolume\n", encoding="utf-8"
+        "qdb_security_ref\tprice_date\tprice\thigh\tlow\tvolume\n"
+        + "".join(handle_price_rows(read_qph_stream(decrypted_qdf), refs)),
+        encoding="utf-8",
     )
     return NOT_PRODUCED

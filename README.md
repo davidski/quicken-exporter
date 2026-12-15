@@ -295,8 +295,8 @@ If you already have a decrypted copy of a QDF, the exporter can read its
 records directly, with no Windows host. This project does not provide a way
 to make that copy. The export is partial: data that only Quicken's own
 libraries return is left empty, and the command prints one warning per
-missing source. That covers scheduled transactions, price history beyond the
-QDF's own quotes, saved reports and attachment files.
+missing source. That covers scheduled transactions, saved reports and
+attachment files.
 Pass the original QDF's modification time so the metadata is accurate.
 
 ```sh

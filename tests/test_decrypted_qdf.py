@@ -15,19 +15,55 @@ def _page(index: int, kind: int, flags: int, body: bytes) -> bytes:
 
 
 def _stream(records: list[tuple[int, int, int, bytes]], *, damaged: bool = False) -> bytes:
-    """Lay out ``(type, id, seq, body)`` records on slot page 1 and leaf page 2."""
+    """Lay out ``(type, id, seq, body)`` records on slot page 1 and leaf page 2.
+
+    Page 3 is the blob directory: the type-1 record's pointer and length at +22 + 8.
+    """
     page0 = bytearray(PAGE)
     page0[608:620] = decrypted_qdf.MARKER + struct.pack("<I", 1)
-    slots, entries = bytearray(), bytearray()
+    slots, entries, directory = bytearray(), bytearray(), bytearray(30)
     for record_type, key, seq, body in records:
         stored = body.rstrip(b"\0")  # slots omit trailing zero bytes
         pointer = 1 | len(slots) << 20
+        if record_type == 1:
+            struct.pack_into("<II", directory, 14, pointer, len(body))
         slots += struct.pack("<HHI", 0x8000 | record_type, len(stored), 0) + stored
         slots += b"\0" * (-len(slots) % 8)
         entries += struct.pack("<IIIH", pointer, len(body), key, seq)
     leaf = struct.pack("<IH", 14, len(records)) + entries
     # A damaged page does not carry its own index, so its records are ignored.
-    return bytes(page0) + _page(1, 6, 0, bytes(slots)) + _page(99 if damaged else 2, 8, 1, leaf)
+    return (
+        bytes(page0)
+        + _page(1, 6, 0, bytes(slots))
+        + _page(99 if damaged else 2, 8, 1, leaf)
+        + _page(3, 5, 0, bytes(directory))
+    )
+
+
+def _price(value: str) -> int:
+    whole, _, fraction = value.partition(".")
+    return (0x80000000 + int(fraction.ljust(8, "0"))) << 32 | int(whole)
+
+
+def _qph(
+    series: list[tuple[int, int, list[tuple[int, int, int, tuple[str, ...], int, int]]]],
+) -> bytes:
+    """Invented ``.QPH`` stream: ``(kind, handle, [(row kind, mask, day, prices, vol, x)])``."""
+    data = bytearray(struct.pack("<II", 4, 32).ljust(32, b"\0"))
+    for index, (kind, handle, rows) in enumerate(series):
+        at = len(data)
+        first_row = at + 51 if rows else 0
+        following = at + 51 + 54 * len(rows) if index + 1 < len(series) else 0
+        data += struct.pack(
+            "<II37sHI", following, kind, b"INVTICK" if kind == 1 else b"", handle, first_row
+        )
+        for n, (row_kind, mask, day, prices, volume, multiplier) in enumerate(rows):
+            link = at + 51 + 54 * (n + 1) if n + 1 < len(rows) else 0
+            raw = [_price(value) for value in prices] + [0] * (3 - len(prices))
+            data += struct.pack(
+                "<IBBBxIIH3Qii4x", link, day, 3, 125, 0, row_kind, mask, *raw, volume, multiplier
+            )
+    return bytes(data)
 
 
 def _record(size: int, *fields: tuple[str, int, object]) -> bytes:
@@ -126,10 +162,27 @@ def _invented_qdf() -> list[tuple[int, int, int, bytes]]:
 
 def test_decrypted_qdf_exports_register_memos_splits_investments(tmp_path, monkeypatch):
     monkeypatch.setattr(decrypted_qdf, "read_stream", lambda path: _stream(_invented_qdf()))
+    quotes = _qph(
+        [
+            (1, 0, [(0, 1, 20, ("99",), 0, 0)]),  # ticker series: left to the overlay
+            (2, 64001, [(0, 1, 20, ("98",), 0, 0)]),  # handle that is not a security
+            (
+                2,
+                40,
+                [
+                    (0, 15, 16, ("51.25", "52", "50.5"), 300, 10),
+                    (1, 0, 15, (), 0, 0),  # split row: skipped
+                    (0, 1, 14, ("50", "49", "48"), 7, 1),  # high, low, volume not in the mask
+                ],
+            ),
+        ]
+    )
+    monkeypatch.setattr(decrypted_qdf, "read_qph_stream", lambda path: quotes)
     extract = tmp_path / "extract"
     missing = decrypted_qdf.write_extraction("invented.QDF", extract)
     assert "qdb-reports.bin" in missing
     assert "qdb-investment-transactions.tsv" not in missing
+    assert "qdb-price-history.tsv" not in missing
 
     output = tmp_path / "out.sqlite"
     assert export_qdb_financial_to_sqlite(extract, output) == 2
@@ -168,6 +221,13 @@ def test_decrypted_qdf_exports_register_memos_splits_investments(tmp_path, monke
                 "500.00",
                 "-500.00",
             )
+        ]
+        assert connection.execute(
+            "SELECT s.name, p.price_date, p.price, p.high, p.low, p.volume "
+            "FROM security_prices p JOIN securities s ON s.id = p.security_id"
+        ).fetchall() == [
+            ("Invented Fund", "2025-03-14", "50.00000000", None, None, None),
+            ("Invented Fund", "2025-03-16", "51.25000000", "52.00000000", "50.50000000", 3000),
         ]
         assert connection.execute(
             "SELECT line_number, category, amount_cents FROM transaction_splits ORDER BY line_number"
