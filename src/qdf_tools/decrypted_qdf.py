@@ -1,0 +1,274 @@
+"""Build an extraction directory from an already-decrypted QDF, without Quicken.
+
+The input is a QDF whose ``.QDF`` page payloads were already stored as
+plaintext by a separate tool; this module only reads it. Records are located
+as the QDF format reference's record-index page describes
+(https://github.com/davidski/quicken-qdf-format/blob/main/docs/record-index.md)
+and written in the layouts ``docs/extraction-files.md`` lists, so the normal
+SQLite stage reads them unchanged. Files that only Quicken's own APIs produce
+are not written; ``NOT_PRODUCED`` says what the export lacks as a result.
+"""
+
+from __future__ import annotations
+
+import struct
+from collections import defaultdict
+from pathlib import Path
+
+import olefile
+
+MARKER = b"Q09PLAIN"
+MARKER_OFFSET = 608
+FORMAT_VERSION = 1
+PAGE_SIZE = 0x1010
+FIRST_PAYLOAD = 640  # page 0 keeps its file header before the payload
+PAYLOAD = 32
+LEAF_KIND = 8
+
+# Fixed-width types the SQLite stage reads: type -> (item size, parent type).
+# A sidecar's rows follow its parent's record order (qdb.dll item order).
+FIXED_TYPES = {
+    0x07F: (135, 0x07F),
+    0x080: (850, 0x080),
+    0x086: (961, 0x086),
+    0x08E: (961, 0x08E),
+    0x096: (50, 0x096),
+    0x0A3: (278, 0x0A3),
+    0x0A7: (266, 0x0A3),
+    0x0AE: (191, 0x0A3),
+    0x0B7: (211, 0x0B7),
+    0x0C6: (2561, 0x0C6),
+    0x0CB: (2560, 0x0CB),
+    0x0CC: (28, 0x0CC),
+    0x0F2: (390, 0x0F2),
+    0x0F7: (211, 0x0F7),
+    0x0F8: (360, 0x0F7),
+    0x0F9: (248, 0x0F7),
+    0x134: (211, 0x134),
+    0x13C: (961, 0x13C),
+    0x144: (256, 0x144),
+    0x146: (84, 0x146),
+}
+# Variable-length types, written as QVAR ``-full.bin`` files: type -> base size.
+VARIABLE_TYPES = {0x113: 0x55, 0x14B: 512, 0x14D: 0x600, 0x14E: 0x100}
+STRING_TYPE = 0
+STRING_TEXT = 10
+SECURITY_SYMBOL = 0x91
+# 0x080 catalog family -> Quicken's native account type code.
+NATIVE_ACCOUNT_TYPES = {3: 0, 4: 3, 5: 1, 6: 2, 7: 4, 8: 5}
+# Windows-1252 as Quicken reads it: the five unassigned bytes keep their code point.
+CP1252 = {i: bytes([i]).decode("cp1252", "ignore") or chr(i) for i in range(0x80, 0xA0)}
+
+NOT_PRODUCED = {
+    "qdb-register-memo.tsv": "transactions.memo stays NULL; check numbers come only from "
+    "the register record",
+    "qdb-investment-transactions.tsv": "investment_transactions and investment balance "
+    "periods have no rows; investment register rows keep their stored amount and category "
+    "and have no security, quantity or price",
+    "qdb-scheduled-transactions.tsv": "scheduled_transactions (and loan payment links) "
+    "have no rows",
+    "qdb-security-types.tsv": "securities.security_type_code and security_type stay NULL",
+    "qdb-price-history.tsv": "security_prices holds only quotes from the QDF's .QPH stream",
+    "qdb-reports.bin": "saved reports and their filters have no rows",
+    "attachment files": "transaction_attachments holds metadata only; exported_path stays NULL",
+}
+
+
+def read_stream(path: str | Path) -> bytes:
+    """Read the ``.QDF`` stream of a decrypted QDF."""
+    with olefile.OleFileIO(str(path)) as ole:
+        return ole.openstream(".QDF").read()
+
+
+def read_pages(data: bytes) -> dict[int, bytes]:
+    """Return the plaintext payload of every intact page of a ``.QDF`` stream."""
+    marker = data[MARKER_OFFSET : MARKER_OFFSET + 12]
+    if len(marker) < 12 or marker[:8] != MARKER:
+        raise ValueError(f"not a decrypted QDF (no {MARKER.decode()} marker)")
+    version = struct.unpack_from("<I", marker, 8)[0]
+    if version != FORMAT_VERSION:
+        raise ValueError(f"unsupported decrypted QDF format version {version}")
+    pages = {}
+    for index in range(len(data) // PAGE_SIZE):
+        page = data[index * PAGE_SIZE : (index + 1) * PAGE_SIZE]
+        payload = page[FIRST_PAYLOAD if index == 0 else PAYLOAD :]
+        # A damaged page does not carry its own index; drop it.
+        if index == 0 or struct.unpack_from("<I", payload)[0] == index:
+            pages[index] = payload
+    return pages
+
+
+def _slot(pages: dict[int, bytes], pointer: int) -> tuple[int, bytes, int] | None:
+    payload = pages.get(pointer & 0xFFFFF)
+    offset = 16 + (pointer >> 20)
+    if payload is None or offset + 8 > len(payload):
+        return None
+    tag, length, link = struct.unpack_from("<HHI", payload, offset)
+    return tag, payload[offset + 8 : offset + 8 + length], link
+
+
+def _record(pages: dict[int, bytes], pointer: int, length: int) -> tuple[int, bytes] | None:
+    first = _slot(pages, pointer)
+    if first is None:
+        return None
+    tag, body, link = first
+    for _ in range(64):  # continuation slots
+        if len(body) >= length or not link:
+            break
+        following = _slot(pages, link)
+        if following is None:
+            break
+        body += following[1]
+        link = following[2]
+    return tag & 0x7FFF, body
+
+
+def index_records(pages: dict[int, bytes]) -> dict[int, dict[tuple[int, int], tuple[int, bytes]]]:
+    """Map record type to ``{(id, seq): (length, body)}`` from every index leaf.
+
+    The first entry wins if an ``(id, seq)`` repeats.
+    """
+    # ponytail: scans every kind-8 page rather than walking each chain from its
+    # head; walk the chains if a file with freed leaf pages turns up.
+    index: dict[int, dict[tuple[int, int], tuple[int, bytes]]] = defaultdict(dict)
+    for page_index in sorted(pages):
+        payload = pages[page_index]
+        if page_index == 0 or struct.unpack_from("<H", payload, 4)[0] != LEAF_KIND:
+            continue
+        width, count = struct.unpack_from("<IH", payload, 16)
+        if width not in (8, 12, 14):
+            continue
+        for entry in range(count):
+            offset = 22 + width * entry
+            if offset + width > len(payload):
+                break
+            if width == 8:
+                pointer, key = struct.unpack_from("<II", payload, offset)
+                length, seq = 0, 0
+            elif width == 12:
+                pointer, length, key = struct.unpack_from("<III", payload, offset)
+                seq = 0
+            else:
+                pointer, length, key, seq = struct.unpack_from("<IIIH", payload, offset)
+            found = _record(pages, pointer, length)
+            if found is not None:
+                index[found[0]].setdefault((key, seq), (length, found[1]))
+    return index
+
+
+def _current(records: dict[tuple[int, int], tuple[int, bytes]]) -> dict[int, tuple[int, bytes]]:
+    return {key: value for (key, seq), value in records.items() if seq == 0}
+
+
+def _fixed_file(rows: list[bytes], size: int) -> bytes:
+    return struct.pack("<II", size, len(rows)) + b"".join(
+        row[:size].ljust(size, b"\0") for row in rows
+    )
+
+
+def _cstring(data: bytes) -> str:
+    return data.split(b"\0", 1)[0].decode("latin-1").translate(CP1252)
+
+
+def write_extraction(decrypted_qdf: str | Path, directory: str | Path) -> dict[str, str]:
+    """Write an extraction directory from ``decrypted_qdf``; return ``NOT_PRODUCED``."""
+    directory = Path(directory)
+    directory.mkdir(parents=True, exist_ok=True)
+    index = index_records(read_pages(read_stream(decrypted_qdf)))
+
+    for record_type, (size, parent) in FIXED_TYPES.items():
+        records = _current(index.get(record_type, {}))
+        parent_keys = sorted(_current(index.get(parent, {})))
+        rows = [records.get(key, (0, b""))[1] for key in parent_keys]
+        (directory / f"qdb-type-{record_type:03x}.bin").write_bytes(_fixed_file(rows, size))
+    # 0x0f9 records with seq >= 1 continue a lot list; the reader keys them by (ref, seq).
+    continued = [body for (_, seq), (_, body) in sorted(index.get(0x0F9, {}).items()) if seq]
+    (directory / "qdb-type-0f9-continued.bin").write_bytes(_fixed_file(continued, 248))
+
+    for record_type, base in VARIABLE_TYPES.items():
+        records = sorted(_current(index.get(record_type, {})).items())
+        out = bytearray(struct.pack("<4sIII", b"QVAR", 1, base, len(records)))
+        for slot, (_, (length, body)) in enumerate(records, start=1):
+            size = max(length, base)
+            out += struct.pack("<II", slot, size) + body[:size].ljust(size, b"\0")
+        (directory / f"qdb-type-{record_type:03x}-full.bin").write_bytes(bytes(out))
+
+    strings = {
+        key: _cstring(body[STRING_TEXT:]).replace("\r", " ").replace("\n", " ")
+        for key, (_, body) in _current(index.get(STRING_TYPE, {})).items()
+    }
+    (directory / "qdb-string-map.tsv").write_text(
+        "".join(f"{key}\t{text}\n" for key, text in sorted(strings.items())), encoding="utf-8"
+    )
+
+    # Account map: each 0x134 row with its account handle (u16 at +4) and its
+    # ordinal within that account.
+    out = bytearray(struct.pack("<4sIII", b"QATM", 1, 211, 0))
+    ordinals: dict[int, int] = defaultdict(int)
+    rows_134 = _current(index.get(0x134, {}))
+    for key in sorted(rows_134):
+        row = rows_134[key][1][:211].ljust(211, b"\0")
+        handle = struct.unpack_from("<H", row, 4)[0]
+        ordinals[handle] += 1
+        out += struct.pack("<II", handle, ordinals[handle]) + row
+    struct.pack_into("<I", out, 12, len(rows_134))
+    (directory / "qdb-account-map-134.bin").write_bytes(bytes(out))
+
+    # Account status from the 0x080 family (+4) and the 0x0a3 account record,
+    # in Quicken's native type numbering.
+    families = {
+        key: body[4] for key, (_, body) in _current(index.get(0x080, {})).items() if len(body) > 4
+    }
+    status = [
+        "qdb_handle\taccount_type\taccount_subtype\tis_closed\tis_separate\t"
+        "is_hidden_in_bar\tis_hidden_in_list\tira_type\tis_tax_deferred\t"
+        "is_single_mutual_fund\tcredit_limit_cents\n"
+    ]
+    for _, (_, body) in sorted(_current(index.get(0x0A3, {})).items()):
+        body = body.ljust(278, b"\0")
+        handle = struct.unpack_from("<H", body, 4)[0]
+        native = NATIVE_ACCOUNT_TYPES.get(families.get(handle))
+        if native is None:
+            continue
+        subtype = body[0x66]
+        ira = struct.unpack_from("<H", body, 0xB8)[0] if (native, subtype) == (5, 2) else ""
+        limit = struct.unpack_from("<q", body, 0x36)[0] if native == 3 else ""
+        flags = (
+            body[0x45] & 0x40,  # closed
+            body[0x40] & 0x80,  # separate
+            body[0x40] & 0x40,  # hidden in the account bar
+            body[0x3E] & 0x10,  # hidden in the account list
+        )
+        status.append(
+            f"{handle}\t{native}\t{subtype}\t"
+            + "\t".join(str(int(bool(flag))) for flag in flags)
+            + f"\t{ira}\t{int(bool(body[0x42] & 0x40))}\t{int(bool(body[0x42] & 0x10))}\t{limit}\n"
+        )
+    (directory / "qdb-account-status.tsv").write_text("".join(status), encoding="utf-8")
+
+    # Split lines from 0x0b3: up to 10 77-byte lines per record from +8 (count
+    # u16 at +6); seq n holds lines 10n onward. Line: category or transfer
+    # handle, tag handle, memo string ID, i64 cents.
+    splits = []
+    for (ref, seq), (_, body) in sorted(index.get(0x0B3, {}).items()):
+        body = body.ljust(778, b"\0")
+        for line in range(min(struct.unpack_from("<H", body, 6)[0], 10)):
+            category, tag, memo, cents = struct.unpack_from("<IIIq", body, 8 + 77 * line)
+            splits.append(f"{ref}\t{seq * 10 + line}\t{category}\t{tag}\t{memo}\t{cents}\t\t\t\n")
+    (directory / "qdb-register-splits.tsv").write_text("".join(splits), encoding="utf-8")
+
+    # Securities from 0x0f2 (name at +4, symbol at +0x91). Quotes come only from
+    # the .QPH stream, so the quote sidecar is written with its header alone.
+    securities = []
+    for key, (_, body) in sorted(_current(index.get(0x0F2, {})).items()):
+        body = body.ljust(390, b"\0")
+        name = _cstring(body[4:SECURITY_SYMBOL]).strip()
+        if key and name:
+            securities.append(f"{key}\t{name}\t{_cstring(body[SECURITY_SYMBOL:]).strip()}\n")
+    (directory / "qdb-securities.tsv").write_text(
+        "qdb_security_ref\tname\tsymbol\n" + "".join(securities), encoding="utf-8"
+    )
+    (directory / "qdb-price-history.tsv").write_text(
+        "qdb_security_ref\tprice_date\tprice\thigh\tlow\tvolume\n", encoding="utf-8"
+    )
+    return NOT_PRODUCED

@@ -289,6 +289,22 @@ uv run --script scripts/export_financial_sqlite.py \
 [docs/extraction-files.md](docs/extraction-files.md) lists every file in the
 directory and which ones are required.
 
+### Read an already-decrypted QDF
+
+If you already have a decrypted copy of a QDF, the exporter can read its
+records directly, with no Windows host. This project does not provide a way
+to make that copy. The export is partial: data that only Quicken's own
+libraries return is left empty, and the command prints one warning per
+missing source. That covers register memos, investment transactions,
+scheduled transactions, security types, saved reports and attachment files.
+Pass the original QDF's modification time so the metadata is accurate.
+
+```sh
+uv run --script scripts/export_financial_sqlite.py \
+  --decrypted-qdf path/to/decrypted.QDF output/quicken.sqlite \
+  --source-as-of 2026-01-31T18:00:00
+```
+
 ## AI disclosure
 
 AI does a lot of the work here, especially the tedious scripts and Windows
