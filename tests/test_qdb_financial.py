@@ -1545,3 +1545,38 @@ def test_undated_download_in_an_internal_account_does_not_fail_the_export(tmp_pa
     export_qdb_financial_to_sqlite(source, destination)
     with sqlite3.connect(destination) as db:
         assert db.execute("SELECT COUNT(*) FROM transaction_downloads").fetchone() == (0,)
+
+
+def test_same_day_quote_beats_transaction_price(tmp_path):
+    destination = tmp_path / "export.sqlite"
+    write_transactions(destination, [], accounts=[("Brokerage", None)])
+    with sqlite3.connect(destination) as db:
+        db.execute("INSERT INTO securities(id, qdb_security_ref, name) VALUES (1, 1, 'Fund')")
+        db.execute(
+            "INSERT INTO security_prices(security_id, price_date, price) "
+            "VALUES (1, '2024-01-31', '10.00')"
+        )
+        for key, date, shares, price in (
+            (1, "2024-01-02", "100", "9.50"),
+            (2, "2024-01-31", "1", "9.99"),  # month-end reinvestment priced off the close
+            (3, "2024-02-05", "1", "10.20"),  # later trade: newer than the quote
+        ):
+            db.execute(
+                "INSERT INTO investment_transactions(account_id, register_key, transaction_date, "
+                "transaction_type, security_id, shares, price, investment_amount, "
+                "transaction_amount, native_cash_balance) "
+                "SELECT id, ?, ?, 'ReinvDiv', 1, ?, ?, '0', '0', '0' FROM accounts",
+                (key, date, shares, price),
+            )
+
+    write_qdb_investment_balance_periods_to_sqlite(None, destination)
+
+    with sqlite3.connect(destination) as db:
+        assert db.execute(
+            "SELECT balance_date, price FROM investment_position_balance_periods "
+            "ORDER BY balance_date"
+        ).fetchall() == [
+            ("2024-01-02", "9.50000000"),
+            ("2024-01-31", "10.00000000"),
+            ("2024-02-05", "10.20000000"),
+        ]
