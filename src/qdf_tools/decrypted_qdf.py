@@ -81,9 +81,42 @@ HEADER_TYPE = 1  # file header blob; its investment-type table starts at +0x36
 BLOB_DIRECTORY_KIND = 5  # page kind: (u32 slot pointer, u32 length) for type t at +22 + 8t
 SECURITY_TYPE_TABLE = 0x36  # 32 six-byte entries: name string ID u32, flags u8, type code u8
 
+# Scheduled transactions: 0x0fc (register layout), 0x105 body, 0x100 split lines
+# (0x0b3 layout) and 0x0fd companion (0x0f8 layout), all keyed by schedule ID.
+SCHEDULE, SCHEDULE_BODY, SCHEDULE_SPLITS, SCHEDULE_COMPANION = 0x0FC, 0x105, 0x100, 0x0FD
+CREDIT_CARD_FAMILY = 4  # 0x080 +4
+SCHEDULE_COLUMNS = (
+    "qid\taccount\ttransfer_account\tcategory\tnext_date\tend_date\tremaining_payments\t"
+    "amount_cents\tstored_amount_cents\tamount_type\tpayee\tmemo\tfrequency\tmethod\t"
+    "lead_days\tremind_type\tis_loan_payment"
+)
+# 0x105 u32 +0x6A frequency code; a callable takes the i16 interval at +0x84.
+FREQUENCY = {
+    0: "Only Once",
+    1: lambda n: f"Every {n} weeks" if n > 1 else "Weekly",
+    2: "Every 2 weeks",
+    3: "Twice a month",
+    4: "Every 4 weeks",
+    5: lambda n: f"Every {n} months" if n > 1 else "Monthly",
+    6: "Quarterly",
+    7: "Twice a year",
+    8: lambda n: f"Every {n} years" if n > 1 else "Yearly",
+    10: "Every 2 months",
+    11: "Estimated Tax",
+    13: lambda n: f"Every {n} days" if n > 1 else "Daily",
+}
+# 0x105 u8 +0x10 transaction type, with 11/12/13 reordered, then named.
+# ponytail: type 5 is named by Quicken at run time; unseen, so written empty.
+METHOD = dict(
+    enumerate(
+        "Payment,Deposit,Printed Check,Transaction Group,Online Payment,,Customer Invoice,"
+        "Vendor Invoice,Customer Payment,Vendor Payment,Bill Manager,Transfer,Investment Txn,"
+        "Paycheck Deposit,Dividend Deposit,Interest Deposit".split(",")
+    )
+)
+METHOD_ORDER = {11: 12, 12: 13, 13: 11}
+
 NOT_PRODUCED = {
-    "qdb-scheduled-transactions.tsv": "scheduled_transactions (and loan payment links) "
-    "have no rows",
     "attachment files": "transaction_attachments holds metadata only; exported_path stays NULL",
 }
 
@@ -283,6 +316,109 @@ def security_type_codes(pages: dict[int, bytes]) -> dict[int, int]:
     return {}
 
 
+def _schedule_date(day: int, month: int, year: int) -> str:
+    """Format a schedule date; year 5000 means none."""
+    if year == 5000 or not 1 <= month <= 12 or not 1 <= day <= 31:
+        return ""
+    return f"{year + 1900 if year < 1900 else year:04}-{month:02}-{day:02}"
+
+
+def scheduled_rows(
+    index: dict[int, dict[tuple[int, int], tuple[int, bytes]]], strings: dict[int, str]
+) -> tuple[list[str], list[str]]:
+    """Return ``qdb-scheduled-transactions.tsv`` and splits TSV lines, in schedule ID order.
+
+    The split ``transfer`` column carries each line's second handle (the tag
+    slot), as the Windows extraction writes it.
+    """
+    families = {
+        key: body[4] for key, (_, body) in _current(index.get(0x080, {})).items() if len(body) > 4
+    }
+    balances: dict[int, list[tuple[tuple[int, int, int], int]]] = defaultdict(list)
+    for _, (_, f7) in _current(index.get(0x0F7, {})).items():
+        f7 = f7.ljust(211, b"\0")
+        account, day, month, year = struct.unpack_from("<HBBH", f7, 4)
+        balances[account].append(((year, month, day), struct.unpack_from("<q", f7, 0x24)[0]))
+    bodies = _current(index.get(SCHEDULE_BODY, {}))
+    split_records = _current(index.get(SCHEDULE_SPLITS, {}))
+    companions = _current(index.get(SCHEDULE_COMPANION, {}))
+
+    def text(string_id: int) -> str:
+        return strings.get(string_id, "").replace("\t", " ")
+
+    rows, split_rows = [], []
+    for qid, (_, row) in sorted(_current(index.get(SCHEDULE, {})).items()):
+        row = row.ljust(211, b"\0")
+        body = bodies.get(qid, (0, b""))[1].ljust(280, b"\0")
+        account, day, month, year = struct.unpack_from("<HBBH", row, 4)
+        stored = struct.unpack_from("<q", row, 0x24)[0]
+        target = struct.unpack_from("<I", row, 0x4E)[0]
+        split = split_records.get(qid, (0, b""))[1].ljust(778, b"\0")
+        # ponytail: lines past 10 (seq >= 1 records) are not read; unseen on schedules.
+        count = min(struct.unpack_from("<h", split, 6)[0], 10)
+
+        transfer = 0
+        if families.get(account) == INVESTMENT_FAMILY and struct.unpack_from("<H", row, 0x91)[0]:
+            companion = companions.get(qid, (0, b""))[1].ljust(360, b"\0")
+            transfer = struct.unpack_from("<H", companion, 0x12C)[0]
+            transfer = transfer if transfer in families else 0
+        if not transfer and target and target & 0xFFFF < 0x1000 and target & 0xFFFF in families:
+            transfer = target & 0xFFFF
+
+        trans_type = body[0x10]
+        amount_type = 0 if trans_type == 5 else struct.unpack_from("<H", body, 0x22)[0]
+        amount_type = amount_type if amount_type <= 5 else 0
+        # ponytail: loan-payment pricing and per-occurrence overrides need Quicken's loan
+        # engine; the stored amount is used for them. Add if such a schedule turns up.
+        if amount_type == 1:  # estimated: mean of the recent amounts, truncated toward zero
+            n = min(struct.unpack_from("<HH", body, 0x24))
+            total = sum(struct.unpack_from(f"<{n}q", body, 0x28)) if n > 0 else 0
+            amount = (abs(total) // n) * (1 if total >= 0 else -1) if n > 0 else 0
+        elif amount_type == 2:  # credit card balance on the due date
+            due = (year, month, day)
+            amount = (
+                sum(cents for date, cents in balances.get(transfer, ()) if date <= due)
+                if families.get(transfer) == CREDIT_CARD_FAMILY
+                else 0
+            )
+        elif amount_type in (3, 4):  # ponytail: type 4 is unseen
+            amount = 0
+        else:
+            amount = stored
+
+        code, every = (
+            struct.unpack_from("<I", body, 0x6A)[0],
+            struct.unpack_from("<h", body, 0x84)[0],
+        )
+        frequency = FREQUENCY.get(code, "")
+        frequency = frequency(every) if callable(frequency) else frequency
+        method = 0 if trans_type > 15 else METHOD_ORDER.get(trans_type, trans_type)
+        fields = (
+            qid,
+            account,
+            transfer,
+            0 if count > 0 or target == 0xFFFFFFFF else target,
+            _schedule_date(day, month, year),
+            _schedule_date(*struct.unpack_from("<BBH", body, 0x72)),
+            struct.unpack_from("<H", body, 7)[0],
+            amount,
+            stored,
+            amount_type,
+            text(struct.unpack_from("<I", row, 0x63)[0]),
+            text(struct.unpack_from("<I", row, 0x67)[0]),
+            frequency,
+            METHOD[method],
+            struct.unpack_from("<H", body, 0xC3)[0],
+            {0: 1, 1: 0}.get(body[0xB], 0),
+            (struct.unpack_from("<H", body, 5)[0] >> 11) & 1,
+        )
+        rows.append("\t".join(map(str, fields)))
+        for line in range(max(count, 0)):
+            category, tag, _, cents = struct.unpack_from("<IIIq", split, 8 + 77 * line)
+            split_rows.append(f"{qid}\t{line}\t{category}\t{tag}\t{cents}")
+    return rows, split_rows
+
+
 def write_extraction(decrypted_qdf: str | Path, directory: str | Path) -> dict[str, str]:
     """Write an extraction directory from ``decrypted_qdf``; return ``NOT_PRODUCED``."""
     directory = Path(directory)
@@ -416,4 +552,15 @@ def write_extraction(decrypted_qdf: str | Path, directory: str | Path) -> dict[s
         + "".join(handle_price_rows(read_qph_stream(decrypted_qdf), refs)),
         encoding="utf-8",
     )
+
+    schedules, schedule_splits = scheduled_rows(index, strings)
+    for name, header, lines in (
+        ("qdb-scheduled-transactions.tsv", SCHEDULE_COLUMNS, schedules),
+        (
+            "qdb-scheduled-transaction-splits.tsv",
+            "qid\tline\tcategory\ttransfer\tamount_cents",
+            schedule_splits,
+        ),
+    ):
+        (directory / name).write_bytes("".join(f"{line}\r\n" for line in [header, *lines]).encode())
     return NOT_PRODUCED

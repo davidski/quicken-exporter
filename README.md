@@ -297,9 +297,9 @@ directory and which ones are required.
 
 If you already have a decrypted copy of a QDF, the exporter can read its
 records directly, with no Windows host. This project does not provide a way
-to make that copy. The export is partial: data that only Quicken's own
-libraries return is left empty, and the command prints one warning per
-missing source. That covers scheduled transactions and attachment files.
+to make that copy. The export is partial: attachment files are not copied
+(`transaction_attachments` keeps their metadata only), and the command prints
+a warning saying so.
 Pass the original QDF's modification time so the metadata is accurate.
 
 ```sh

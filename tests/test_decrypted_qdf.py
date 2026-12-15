@@ -159,6 +159,74 @@ def _invented_qdf() -> list[tuple[int, int, int, bytes]]:
         (0x0B3, ref, 0, _split(ref, 0, [-100] * 10)),
         (0x0B3, ref, 1, _split(ref, 1, [-234])),
         (0x120, 66, 0, _report_extract()[24:]),  # one saved report, without its envelope
+        # Schedule 70: monthly, entered automatically 3 days ahead, estimated from -900 and -1001,
+        # split two ways (the second line's tag slot holds 9).
+        (
+            0x0FC,
+            70,
+            0,
+            _record(
+                211,
+                ("<I", 0, (70,)),
+                ("<H", 4, (checking,)),
+                ("<BBH", 6, (1, 4, 125)),
+                ("<q", 0x24, (-1000,)),
+                ("<I", 0x4E, (groceries,)),
+                ("<I", 0x63, (1,)),
+            ),
+        ),
+        (
+            0x105,
+            70,
+            0,
+            _record(
+                280,
+                ("<H", 7, (999,)),
+                ("<H", 0x22, (1,)),
+                ("<HH2q", 0x24, (2, 6, -900, -1001)),
+                ("<I", 0x6A, (5,)),
+                ("<BBH", 0x72, (1, 1, 5000)),
+                ("<H", 0xC3, (3,)),
+            ),
+        ),
+        (
+            0x100,
+            70,
+            0,
+            _record(
+                778,
+                ("<IHh", 0, (70, 0, 2)),
+                ("<IIIq", 8, (groceries, 0, 0, -600)),
+                ("<IIIq", 85, (groceries, 9, 0, -400)),
+            ),
+        ),
+        # Schedule 71: reminder to transfer to Brokerage every 2 weeks until 2026-06-30.
+        (
+            0x0FC,
+            71,
+            0,
+            _record(
+                211,
+                ("<I", 0, (71,)),
+                ("<H", 4, (checking,)),
+                ("<BBH", 6, (5, 4, 125)),
+                ("<q", 0x24, (-25000,)),
+                ("<I", 0x4E, (brokerage,)),
+            ),
+        ),
+        (
+            0x105,
+            71,
+            0,
+            _record(
+                280,
+                ("<H", 7, (12,)),
+                ("B", 0xB, (1,)),
+                ("B", 0x10, (13,)),
+                ("<I", 0x6A, (2,)),
+                ("<BBH", 0x72, (30, 6, 2026)),
+            ),
+        ),
     ]
 
 
@@ -185,6 +253,11 @@ def test_decrypted_qdf_exports_register_memos_splits_investments(tmp_path, monke
     assert "qdb-reports.bin" not in missing
     assert "qdb-investment-transactions.tsv" not in missing
     assert "qdb-price-history.tsv" not in missing
+    assert "qdb-scheduled-transactions.tsv" not in missing
+    assert (extract / "qdb-scheduled-transaction-splits.tsv").read_bytes().splitlines(True)[1:] == [
+        b"70\t0\t2\t0\t-600\r\n",
+        b"70\t1\t2\t9\t-400\r\n",
+    ]
 
     output = tmp_path / "out.sqlite"
     assert export_qdb_financial_to_sqlite(extract, output) == 2
@@ -237,6 +310,20 @@ def test_decrypted_qdf_exports_register_memos_splits_investments(tmp_path, monke
         assert connection.execute(
             "SELECT line_number, category, amount_cents FROM transaction_splits ORDER BY line_number"
         ).fetchall() == [(n, "Groceries", -100) for n in range(1, 11)] + [(11, "Groceries", -234)]
+        assert connection.execute(
+            "SELECT s.qdb_qid, a.name, s.next_date, s.end_date, s.remaining_payments, s.amount, "
+            "s.stored_amount, s.amount_type, s.payee, s.category, s.transfer_account, "
+            "s.frequency, s.method, s.entry_mode, s.lead_days "
+            "FROM scheduled_transactions s JOIN accounts a ON a.id = s.account_id ORDER BY 1"
+        ).fetchall() == [
+            (70, "Checking", "2025-04-01", None, None, "-9.50", "-10.00", "estimated",
+             "Corner Market", None, None, "Monthly", "Payment", "auto_enter", 3),
+            (71, "Checking", "2025-04-05", "2026-06-30", 12, "-250.00", "-250.00", "fixed",
+             None, None, "Brokerage", "Every 2 weeks", "Transfer", "remind", 0),
+        ]  # fmt: skip
+        assert connection.execute(
+            "SELECT line_number, category, amount FROM scheduled_transaction_splits ORDER BY 1"
+        ).fetchall() == [(0, "Groceries", "-6.00"), (1, "Groceries", "-4.00")]
 
 
 def test_decrypted_qdf_requires_marker_and_drops_damaged_pages():
