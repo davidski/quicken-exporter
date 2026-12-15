@@ -94,7 +94,9 @@ jobs:
           .\scripts\windows\Package-QdfExport.ps1 -OutputPath $zip
           $hash = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant()
           Set-Content -LiteralPath "$zip.sha256" -Value "$hash  qdf-export-bundle.zip" -Encoding Ascii
-          gh release upload $env:TAG $zip "$zip.sha256" --clobber
+          python .\scripts\build_dashboard.py .\output\quicken-dashboard.html
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          gh release upload $env:TAG $zip "$zip.sha256" .\output\quicken-dashboard.html --clobber
           exit $LASTEXITCODE
 
   # Every push to main refreshes the rolling `dev` prerelease, so a host can run
@@ -139,5 +141,7 @@ jobs:
               gh release edit dev --prerelease --latest=false --title "dev ($short)"
           }
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          gh release upload dev $zip "$zip.sha256" '.\output\qdf-export-bundle.commit' --clobber
+          python .\scripts\build_dashboard.py .\output\quicken-dashboard.html
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          gh release upload dev $zip "$zip.sha256" '.\output\qdf-export-bundle.commit' .\output\quicken-dashboard.html --clobber
           exit $LASTEXITCODE
