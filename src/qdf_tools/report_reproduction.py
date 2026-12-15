@@ -757,6 +757,7 @@ def _report_entries(
         raise UnsupportedReportError(
             f"{component.name!r}: unsupported transfer setting {component.transfer_mode!r}"
         )
+    transfer_handles = dict(connection.execute("SELECT name, qdb_handle FROM accounts"))
     result: list[tuple[str, str, str, str, Decimal]] = []
     transactions = connection.execute(
         """
@@ -798,24 +799,22 @@ def _report_entries(
         ).fetchall()
         entries = splits or [(category, memo, amount, transfer)]
         for entry_category, entry_memo, entry_amount, entry_transfer in entries:
-            if component.transfer_mode != "Include all" and entry_transfer:
-                if component.transfer_mode in (
-                    "Exclude self-transfers",
-                    "Exclude internal",
-                    "Exclude all",
+            value = _decimal(entry_amount)
+            if entry_transfer:
+                # Quicken drops transfers between accounts in the report and
+                # shows the rest as FROM/TO lines, outside the category filter.
+                if component.transfer_mode == "Exclude all":
+                    continue
+                if component.transfer_mode != "Include all" and account_filter.matches(
+                    entry_transfer, transfer_handles.get(entry_transfer)
                 ):
                     continue
-            if not category_filter.matches(entry_category, None):
-                continue
-            result.append(
-                (
-                    date_value,
-                    account,
-                    payee,
-                    _report_category_name(entry_category, component),
-                    _decimal(entry_amount),
-                )
-            )
+                label = f"{'FROM' if value > 0 else 'TO'} {entry_transfer}"
+            else:
+                if not category_filter.matches(entry_category, None):
+                    continue
+                label = _report_category_name(entry_category, component)
+            result.append((date_value, account, payee, label, value))
     return result
 
 
