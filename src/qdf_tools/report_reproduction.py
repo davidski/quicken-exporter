@@ -1067,67 +1067,217 @@ def _budget_entity(
     return (kind, row[0]) if row else ("unknown", f"#{entity_qid}")
 
 
+_BUDGET_SELECTED = 0x0010
+_BUDGET_PARENT = 0x0020
+_BUDGET_INCOME = 0x1000
+_BUDGET_REMAINDER = 0x8000
+
+
+def _month_overlap(year: int, month: int, start: date, end: date) -> Decimal:
+    """Fraction of a calendar month inside [start, end], by days."""
+    first = date(year, month, 1)
+    following = date(year + month // 12, month % 12 + 1, 1)
+    last = date.fromordinal(following.toordinal() - 1)
+    low, high = max(first, start), min(last, end)
+    if low > high:
+        return Decimal(0)
+    return Decimal((high - low).days + 1) / Decimal((last - first).days + 1)
+
+
+def _budget_periods(component: QdbReportDefinition, start: date, end: date) -> list:
+    """Return (label, first, last) budget columns: one per month, or the whole range."""
+    if component.interval != "Month":
+        return [("Total", start, end)]
+    periods = []
+    year, month = start.year, start.month
+    while date(year, month, 1) <= end:
+        following = date(year + month // 12, month % 12 + 1, 1)
+        first = max(date(year, month, 1), start)
+        last = min(date.fromordinal(following.toordinal() - 1), end)
+        periods.append((f"{year:04d}-{month:02d}", first, last))
+        year, month = following.year, following.month
+    return periods
+
+
 def _render_budget(connection: sqlite3.Connection, component: QdbReportDefinition) -> ReportTable:
-    """Render budget rows without inventing unavailable budget calculations."""
-    start, end = _type4_date_bounds(connection, component)
-    query = """
-        SELECT b.budget_qid, b.year, b.month, b.budget_name, b.item_index,
-               b.target_qdb_handle, b.flags, b.target_kind, b.budget_amount,
-               b.secondary_amount
-        FROM budgets AS b
-        WHERE date(b.year || '-' || printf('%02d', b.month) || '-01')
-              BETWEEN date(?) AND date(?)
+    """Render Quicken's budget status: actual, budget and difference per budget line.
+
+    Lines follow the selected budget's items marked as budgeted. Parent rows
+    roll up their child lines, and a parent's own remainder is "Everything
+    Else". Partial months are prorated by day. Paycheck actuals need the
+    register-to-paycheck link, which the export does not carry, so they are
+    left empty.
     """
-    parameters: tuple[object, ...] = (start, end)
-    if component.budget is not None:
-        query += " AND b.budget_name = ?"
-        parameters += (component.budget,)
-    query += " ORDER BY b.year, b.month, b.budget_name, b.item_index"
-    rows = []
+    start_text, end_text = _type4_date_bounds(connection, component)
+    start, end = date.fromisoformat(start_text), date.fromisoformat(end_text)
+    budget = connection.execute(
+        "SELECT budget_name FROM budgets WHERE budget_qid = ? LIMIT 1", (component.budget_qid,)
+    ).fetchone()
+    if budget is None:
+        raise UnsupportedReportError(f"{component.name!r}: selected budget is not in the export")
+    periods = _budget_periods(component, start, end)
+    monthly = component.interval == "Month"
+
+    def budget_share(year: int, month: int, first: date, last: date) -> Decimal:
+        # A single-column report budgets the whole budget year of its start date.
+        if not monthly:
+            return Decimal(1) if year == start.year else Decimal(0)
+        return _month_overlap(year, month, first, last)
+
+    lines: dict[int, dict] = {}
     for (
-        budget_qid,
+        item_index,
         year,
         month,
-        budget_name,
-        item_index,
-        entity_qid,
         flags,
-        target_kind,
-        budget_amount,
-        secondary_amount,
-    ) in connection.execute(query, parameters):
-        entity_kind, entity_name = _budget_entity(connection, entity_qid, target_kind, flags)
-        rows.append(
-            (
-                f"{year:04d}-{month:02d}",
-                budget_qid,
-                budget_name,
-                entity_qid,
-                entity_kind,
-                entity_name,
-                item_index,
-                flags,
-                _decimal(budget_amount),
-                _decimal(secondary_amount),
-                bool(flags & 0x0800),
+        kind,
+        category,
+        account,
+        paycheck,
+        cents,
+    ) in connection.execute(
+        """
+        SELECT l.item_index, l.year, l.month, b.flags, l.target_kind, l.category_name,
+               l.account_name, l.paycheck_name, l.budget_amount_cents
+        FROM budget_lines AS l
+        JOIN budgets AS b USING (budget_qid, year, month, item_index)
+        WHERE l.budget_qid = ?
+        ORDER BY l.item_index, l.year, l.month
+        """,
+        (component.budget_qid,),
+    ):
+        shares = [budget_share(year, month, first, last) for _, first, last in periods]
+        if not any(shares):
+            continue
+        line = lines.get(item_index)
+        if line is None:
+            if kind == 0 and category:
+                label = "Everything Else" if flags & _BUDGET_REMAINDER else category
+            elif kind == 1 and account:
+                label = f"FROM {account}"
+            elif kind == 2 and account:
+                label = f"TO {account}"
+            elif kind == 0x11 and account:
+                label = account
+            elif kind == 0x10 and paycheck:
+                label = paycheck
+            else:
+                continue
+            line = lines[item_index] = {
+                "label": label,
+                "category": category,
+                "kind": kind,
+                "account": account,
+                "parent": bool(flags & _BUDGET_PARENT),
+                "remainder": bool(flags & _BUDGET_REMAINDER),
+                "income": bool(flags & _BUDGET_INCOME),
+                "selected": False,
+                "budget": [Decimal(0)] * len(periods),
+            }
+        line["selected"] |= bool(flags & _BUDGET_SELECTED)
+        for position, share in enumerate(shares):
+            if share:
+                line["budget"][position] += abs(Decimal(cents) / 100) * share
+
+    actual: dict[tuple[int, str], Decimal] = {}
+    # Budget transfer and loan lines count every transfer with their account,
+    # including transfers between accounts the report covers.
+    entries = _report_entries(connection, replace(component, transfer_mode="Include all"))
+    for date_value, _, _, label, amount in entries:
+        day = date.fromisoformat(date_value)
+        for position, (_, first, last) in enumerate(periods):
+            if first <= day <= last:
+                actual[(position, label)] = actual.get((position, label), Decimal(0)) + amount
+
+    def line_actual(line: dict, position: int) -> Decimal | None:
+        if line["kind"] == 0x10:
+            return None
+        if line["kind"] == 0x11:
+            key = f"TO {line['account']}"
+        elif line["kind"] == 0 and line["parent"]:
+            prefix = line["category"] + ":"
+            # A budgeted parent covers all spending under it. An unbudgeted
+            # parent only sums its budgeted lines.
+            covered = None
+            if not line["selected"]:
+                covered = {
+                    other["category"]
+                    for other in lines.values()
+                    if other["kind"] == 0 and other["selected"] and not other["parent"]
+                }
+            amount = sum(
+                (
+                    value
+                    for (index, label), value in actual.items()
+                    if index == position
+                    and (label == line["category"] or label.startswith(prefix))
+                    and (covered is None or label in covered)
+                ),
+                Decimal(0),
             )
+            return amount if line["income"] else -amount
+        elif line["kind"] == 0:
+            key = line["category"]
+        else:
+            key = line["label"]
+        amount = actual.get((position, key), Decimal(0))
+        return amount if line["income"] else -amount
+
+    # A parent row's budget is the sum of the lines under it.
+    for line in lines.values():
+        if line["kind"] == 0 and line["parent"]:
+            prefix = line["category"] + ":"
+            line["budget"] = [
+                sum(
+                    (
+                        other["budget"][position]
+                        for other in lines.values()
+                        if other["kind"] == 0
+                        and not other["parent"]
+                        and (
+                            other["category"] == line["category"]
+                            or other["category"].startswith(prefix)
+                        )
+                    ),
+                    Decimal(0),
+                )
+                for position in range(len(periods))
+            ]
+
+    # Show budgeted lines, and parents with a budgeted line under them.
+    def shown(line: dict) -> bool:
+        if line["selected"]:
+            return True
+        if line["kind"] != 0 or not line["parent"]:
+            return False
+        prefix = line["category"] + ":"
+        return any(
+            other["selected"] and other["kind"] == 0 and other["category"].startswith(prefix)
+            for other in lines.values()
         )
-    return ReportTable(
-        (
-            "Period",
-            "Budget QID",
-            "Budget",
-            "Entity QID",
-            "Entity Kind",
-            "Entity Name",
-            "Item Index",
-            "Flags",
-            "Budget Amount",
-            "Secondary Amount",
-            "Rollover Enabled",
-        ),
-        tuple(rows),
-    )
+
+    rows = []
+    for line in lines.values():
+        if not shown(line):
+            continue
+        for position, (label, _, _) in enumerate(periods):
+            spent = line_actual(line, position)
+            planned = line["budget"][position].quantize(Decimal("0.01"))
+            if spent is None:
+                difference = None
+            else:
+                difference = spent - planned if line["income"] else planned - spent
+            rows.append(
+                (
+                    label,
+                    "Income" if line["income"] else "Expense",
+                    line["label"],
+                    spent,
+                    planned,
+                    difference,
+                )
+            )
+    return ReportTable(("Period", "Section", "Line", "Actual", "Budget", "Difference"), tuple(rows))
 
 
 def _render_tag_report(

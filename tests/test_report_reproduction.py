@@ -235,52 +235,41 @@ def test_reproduce_type4_transactions_is_name_independent(tmp_path):
     ]
 
 
-def test_budget_renderer_preserves_budget_detail_rows(tmp_path):
+def test_budget_renderer_compares_actual_with_budget(tmp_path):
     database = _database(tmp_path)
     source = tmp_path / "qdb-reports.bin"
     data = bytearray(_grocery_report())
     component_start = 16 + 8 + 0x78
     struct.pack_into("<I", data, component_start + 0x46, 20)
+    struct.pack_into("<H", data, component_start + 0xB6, 7)
     source.write_bytes(data)
     _materialize_report(database, source)
     with sqlite3.connect(database) as connection:
         connection.execute(
             "INSERT INTO budgets VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-            (7, "Test budget", "2024-01-01", 2024, 1, 1, 0, 100, 0x0800, 0, "25.00", "2.50"),
+            (7, "Test budget", "2024-01-01", 2024, 1, 1, 0, 100, 0x0010, 0, "-25.00", "0.00"),
         )
-        connection.commit()
+        connection.executescript(
+            """
+            ALTER TABLE budgets ADD COLUMN budget_amount_cents INTEGER;
+            UPDATE budgets SET budget_amount_cents = CAST(ROUND(budget_amount * 100) AS INTEGER);
+            CREATE VIEW budget_lines AS
+            SELECT b.budget_qid, b.year, b.month, b.item_index, b.target_kind,
+                   c.name AS category_name, NULL AS account_name, NULL AS paycheck_name,
+                   b.budget_amount_cents
+            FROM budgets AS b LEFT JOIN categories AS c ON c.qdb_handle = b.target_qdb_handle;
+            """
+        )
     output = tmp_path / "budget.tsv"
 
     assert reproduce_saved_report(database, GROCERY_REPORT_NAME, output) == 1
     with output.open(newline="", encoding="utf-8") as stream:
         rows = list(csv.reader(stream, delimiter="\t"))
 
-    assert rows[0] == [
-        "Period",
-        "Budget QID",
-        "Budget",
-        "Entity QID",
-        "Entity Kind",
-        "Entity Name",
-        "Item Index",
-        "Flags",
-        "Budget Amount",
-        "Secondary Amount",
-        "Rollover Enabled",
-    ]
-    assert rows[1] == [
-        "2024-01",
-        "7",
-        "Test budget",
-        "100",
-        "category",
-        "Food",
-        "0",
-        "2048",
-        "25.00",
-        "2.50",
-        "True",
-    ]
+    assert rows[0] == ["Period", "Section", "Line", "Actual", "Budget", "Difference"]
+    assert rows[1][:3] == ["Total", "Expense", "Food"]
+    # Two Food transactions (10.00, 5.00) and a Food split line (2.00).
+    assert rows[1][3:] == ["17.00", "25.00", "8.00"]
 
 
 def test_reproduce_saved_report_rejects_unknown_type4_transfer_setting(tmp_path):
@@ -537,3 +526,22 @@ def test_new_categories_follow_quicken_selection_rules():
     assert _report_category_filter(connection, any_category).mode == "all"
     any_as_saved = component(empty, "Include values with any categories", True)
     assert _report_category_filter(connection, any_as_saved).names == {"New"}
+
+
+def test_budget_months_prorate_by_day():
+    from datetime import date
+    from decimal import Decimal
+    from types import SimpleNamespace
+
+    from qdf_tools.report_reproduction import _budget_periods, _month_overlap
+
+    assert _month_overlap(2026, 12, date(2026, 12, 1), date(2026, 12, 14)) == Decimal(14) / 31
+    assert _month_overlap(2026, 11, date(2026, 12, 1), date(2026, 12, 14)) == 0
+    monthly = SimpleNamespace(interval="Month")
+    assert _budget_periods(monthly, date(2026, 11, 20), date(2026, 12, 14)) == [
+        ("2026-11", date(2026, 11, 20), date(2026, 11, 30)),
+        ("2026-12", date(2026, 12, 1), date(2026, 12, 14)),
+    ]
+    assert _budget_periods(SimpleNamespace(interval=None), date(2026, 1, 1), date(2026, 6, 30)) == [
+        ("Total", date(2026, 1, 1), date(2026, 6, 30))
+    ]

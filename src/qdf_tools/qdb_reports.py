@@ -213,6 +213,10 @@ class QdbReportComponent:
     @property
     def interval(self) -> str | None:
         """Return a recognized report interval label, if one is known."""
+        if self.report_type == 20:
+            # Budget reports with settings word +0xAE = 2 have a column per
+            # month; the others cover the whole range in one column.
+            return "Month" if self._setting_word(0xAE) == 2 else None
         if (
             self.report_type in (1, 2)
             and self.interval_code == 0xFFFF
@@ -223,12 +227,19 @@ class QdbReportComponent:
 
     @property
     def budget(self) -> str | None:
-        """Return the report's selected budget name, when decoded.
-
-        The selected budget is not yet located in the report settings, so budget
-        reports cover every budget and label each row with its budget name.
-        """
+        """Return the report's selected budget name; see ``budget_qid``."""
         return None
+
+    @property
+    def budget_qid(self) -> int | None:
+        """Return the selected budget's ID for budget reports (settings word +0xB6).
+
+        All three observed budget reports select budget 12 and hold 12 there,
+        while other report types hold unrelated values.
+        """
+        if self.report_type != 20:
+            return None
+        return self._setting_word(0xB6)
 
     @property
     def transfer_mode_code(self) -> int:
@@ -777,6 +788,7 @@ CREATE TABLE report_components (
     category_filter_mode_code INTEGER,
     category_filter_mode TEXT,
     tag_filter_mode TEXT,
+    budget_qid INTEGER,
     UNIQUE(report_id, component_index)
 ) STRICT;
 CREATE TABLE report_filter_groups (
@@ -840,6 +852,7 @@ SELECT
     component.category_filter_mode_code,
     component.category_filter_mode,
     component.tag_filter_mode,
+    component.budget_qid,
     (
         SELECT COUNT(*)
         FROM report_filter_values AS value
@@ -965,8 +978,8 @@ def write_qdb_reports_to_sqlite(
                         status_reconciled, status_filter_all,
                         account_filter_mode,
                         category_filter_mode_code, category_filter_mode,
-                        tag_filter_mode
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                        tag_filter_mode, budget_qid
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                     (
                         report_cursor.lastrowid,
                         component.index,
@@ -1008,6 +1021,7 @@ def write_qdb_reports_to_sqlite(
                         component.category_filter_mode_code,
                         component.category_filter_mode,
                         component.tag_filter_mode,
+                        component.budget_qid,
                     ),
                 )
                 for group in component.report_filter.groups:
@@ -1082,6 +1096,7 @@ class QdbReportDefinition:
     next_catalog_handle: int | None = None
     as_saved: bool = False
     heading_column: str | None = None
+    budget_qid: int | None = None
 
     def filter_group(self, index: int) -> QdbReportFilterGroup:
         """Return one decoded filter group; absent groups are empty."""
@@ -1117,7 +1132,8 @@ def load_qdb_report_component(
                    component.status_newly_reconciled, component.status_reconciled,
                    component.status_filter_all, component.account_filter_mode,
                    component.category_filter_mode, definition.next_record_qid,
-                   definition.next_catalog_handle, component.heading_column
+                   definition.next_catalog_handle, component.heading_column,
+                   component.budget_qid
             FROM report_components AS component
             JOIN reports AS definition
               ON definition.id = component.report_id
@@ -1195,6 +1211,7 @@ def load_qdb_report_component(
         next_record_qid,
         next_catalog_handle,
         heading_column,
+        budget_qid,
     ) = row
     return QdbReportDefinition(
         index=index,
@@ -1224,4 +1241,5 @@ def load_qdb_report_component(
         next_record_qid=next_record_qid,
         next_catalog_handle=next_catalog_handle,
         heading_column=heading_column,
+        budget_qid=budget_qid,
     )

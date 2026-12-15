@@ -594,6 +594,10 @@ When reproducing report totals, exclude resolved accounts where
 `accounts.is_closed = 1` or `accounts.is_separate = 1` unless the user
 explicitly requests those accounts. This is a result filter only; never modify
 the saved report definition.
+Budget reports select one budget through `report_components.budget_qid`. Their
+budget lines are the items flagged `0x10` in the months the report covers. A
+one-column budget report uses the whole budget year of its start date; a
+monthly one prorates partial months by day.
 `report_settings` is a decoded convenience view, not a complete renderer:
 date ranges, columns, grouping, subtotals, and some filter semantics may not
 be fully decoded. Reproduce a report from ledger data only after confirming
