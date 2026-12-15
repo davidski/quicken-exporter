@@ -6,7 +6,7 @@ What the export database contains. The source of truth is `SCHEMA` in
 The home inventory export is a separate database; see
 [qhi-sqlite-schema.md](qhi-sqlite-schema.md).
 
-Current `schema_version`: **76**. Every export has the same tables; the
+Current `schema_version`: **77**. Every export has the same tables; the
 saved-report tables are empty when the source has no saved reports. Schema
 changes in each release are listed in the [changelog](../CHANGELOG.md).
 
@@ -330,19 +330,27 @@ Investment register actions.
 | `transaction_type` | Quicken's action name, such as `Bought`, `Sold`, `ReinvDiv`, `Div`, `XIn`, `XOut`, `BoughtX`, `Added` or `Removed`. Not constrained. |
 | `security_id` | → `securities.id`. `NULL` for cash-only actions. |
 | `shares`, `price` | Shares and price. |
-| `investment_amount` | Effect on the investment side. |
+| `investment_amount` | Effect on the investment side. On share transfers this is the market value on the transfer date, not the basis. |
 | `transaction_amount` | Quicken's signed cash amount. For `SoldX`, `Removed`, `Added` and `BoughtX` this isn't the effect on cash; use `transactions.amount`. |
 | `native_cash_balance` | Quicken's running cash balance after this row. |
 | `backfill_pair_ref`, `is_backfill_cash` | Pair the cash leg Quicken adds for some actions with its partner. |
-| `transfer_qdb_register_ref` | `transactions.qdb_register_ref` of the other leg of a cash transfer. |
-| `transfer_account_qdb_handle` | Other account of a transfer, as `accounts.qdb_handle`. A handle that points at the row's own account isn't a transfer. |
+| `transfer_qdb_register_ref` | `transactions.qdb_register_ref` of the other leg of a cash transfer (`XIn`, `XOut`, `BoughtX`, `SoldX` and similar). `NULL` when the row has none. |
+| `transfer_account_qdb_handle` | Other account of a cash transfer, as `accounts.qdb_handle`. `NULL` when the row has none. |
+| `is_shares_transfer_out` | 1 on a `Removed` row that transferred shares to another account. Quicken leaves these out of realized gains. 0 on every other row. The incoming `Added` rows have no flag and no link back. |
+| `acquired_date` | Date Acquired of an `Added` lot. `NULL` on other actions, and on `Added` rows where it is unset. |
+| `cost_basis_amount` | Cost basis Quicken carries on the row, signed as stored (`Added` positive, `Removed` negative). On share transfers it differs from `investment_amount`, which is the market value. `NULL` when the register row was not extracted. |
+
+Lots from `Added` rows: the acquired date is `COALESCE(acquired_date,
+transaction_date)`, which can be earlier than the row date, and the basis is
+`cost_basis_amount`. A share transfer writes one `Added` row per source lot,
+carrying that lot's acquired date and basis.
 
 ### `security_lot_sales`
 
 Sales matched to specific lots. Quicken stores these only when you chose lots
 for a sale. Other sales are matched first-in first-out, or at average cost,
-when a report runs, and have no rows. Open lots and cost basis are not
-exported.
+when a report runs, and have no rows. Open lots are not exported; see
+`investment_transactions` for the acquired date and basis of `Added` lots.
 
 | Column | Meaning |
 |---|---|

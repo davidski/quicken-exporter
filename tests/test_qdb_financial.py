@@ -635,7 +635,7 @@ def test_write_qdb_investment_transactions_to_sqlite(tmp_path):
         "transaction_amount\tbackfill_pair\tis_backfill_cash\ttransfer_qid\t"
         "xfer_account\tstart_location\tdestination_location\tnative_cash_balance\t"
         "inv_txn_type\tinv_txn_type_name\tis_cash\ttransaction_date\n"
-        "9001\t77\t3\t7\t-2.5\t101.25\t-25000\t-25000\t9002\t1\t9002\t77\t\t\t-25000\t17\tSold\t0\t2024-01-02\n",
+        "9001\t77\t3\t7\t-2.5\t101.25\t-25000\t-25000\t9002\t1\t9002\t88\t\t\t-25000\t17\tSold\t0\t2024-01-02\n",
         encoding="utf-8",
     )
 
@@ -688,13 +688,82 @@ def test_write_qdb_investment_transactions_to_sqlite(tmp_path):
         9002,
         1,
         9002,
-        77,
+        88,
         "-250.00",
     )
     assert transaction == ("Example Fund", "101.25000000", "-2.50000000")
     # -253.125 rounds half-even to -253.12.
     assert balance == ("-250.00", "-253.12", "-503.12")
     assert position == ("-2.50000000", "101.25000000", "-253.12")
+
+
+def test_investment_transactions_decode_lot_and_transfer_fields(tmp_path):
+    destination = tmp_path / "export.sqlite"
+    write_transactions(destination, [])
+    write_catalog(tmp_path, (77, 8, "Brokerage"))
+
+    def register(ref, flags, basis_cents):
+        record = bytearray(211)
+        struct.pack_into("<I", record, 0, ref)
+        struct.pack_into("<q", record, 0x24, basis_cents)
+        struct.pack_into("<I", record, 0x5F, flags)
+        return record
+
+    def companion(ref, day, month, year):
+        record = bytearray(360)
+        struct.pack_into("<I", record, 0, ref)
+        struct.pack_into("<BBH", record, 0xE0, day, month, year - 1900)
+        return record
+
+    registers = [
+        register(801, 0x02000008, -12345),  # Removed, transferred out
+        register(802, 0x00000008, -500),  # Removed, a disposal
+        register(803, 0, 12345),  # Added with a Date Acquired
+        register(804, 0, 700),  # Added without one
+        register(805, 0, -9999),  # Bought; +0xE0 means something else here
+    ]
+    companions = [
+        companion(803, 15, 3, 2019),
+        companion(804, 0, 0, 1900),
+        companion(805, 4, 1, 2024),
+    ]
+    (tmp_path / "qdb-type-0f7.bin").write_bytes(
+        struct.pack("<II", 211, len(registers)) + b"".join(registers)
+    )
+    (tmp_path / "qdb-type-0f8.bin").write_bytes(
+        struct.pack("<II", 360, len(companions)) + b"".join(companions)
+    )
+    (tmp_path / "qdb-investment-transactions.tsv").write_text(
+        "register_ref\taccount\tkey\tsecurity_ref\tshares\tprice\tinvestment_amount\t"
+        "transaction_amount\tbackfill_pair\tis_backfill_cash\ttransfer_qid\t"
+        "xfer_account\tstart_location\tdestination_location\tnative_cash_balance\t"
+        "inv_txn_type\tinv_txn_type_name\tis_cash\ttransaction_date\n"
+        "801\t77\t1\t0\t-10\t20\t-20000\t-20000\t0\t0\t801\t77\t\t\t0\t0\tRemoved\t0\t2024-01-05\n"
+        "802\t77\t2\t0\t-1\t20\t-2000\t-2000\t0\t0\t802\t77\t\t\t0\t0\tRemoved\t0\t2024-01-05\n"
+        "803\t77\t3\t0\t10\t20\t20000\t20000\t0\t0\t803\t77\t\t\t0\t0\tAdded\t0\t2024-01-06\n"
+        "804\t77\t4\t0\t1\t20\t2000\t2000\t0\t0\t804\t77\t\t\t0\t0\tAdded\t0\t2024-01-06\n"
+        "805\t77\t5\t0\t5\t20\t-10000\t-10000\t0\t0\t900\t88\t\t\t0\t0\tBoughtX\t0\t2024-01-07\n"
+        "806\t77\t6\t0\t0\t0\t100\t100\t0\t0\t0\t0\t\t\t100\t0\tXIn\t1\t2024-01-08\n",
+        encoding="utf-8",
+    )
+
+    assert write_qdb_investment_transactions_to_sqlite(tmp_path, destination) == (6, 0)
+    with sqlite3.connect(destination) as db:
+        rows = db.execute(
+            """SELECT register_key, is_shares_transfer_out, acquired_date, cost_basis_amount,
+                      cost_basis_amount_cents, transfer_qdb_register_ref,
+                      transfer_account_qdb_handle
+               FROM investment_transactions ORDER BY register_key"""
+        ).fetchall()
+
+    assert rows == [
+        (1, 1, None, "-123.45", -12345, None, None),
+        (2, 0, None, "-5.00", -500, None, None),
+        (3, 0, "2019-03-15", "123.45", 12345, None, None),
+        (4, 0, None, "7.00", 700, None, None),
+        (5, 0, None, "-99.99", -9999, 900, 88),
+        (6, 0, None, None, None, None, None),
+    ]
 
 
 def test_investment_rows_do_not_join_by_account_key_ordinal(tmp_path):
