@@ -5,7 +5,7 @@ from __future__ import annotations
 import csv
 import re
 import sqlite3
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date
 from decimal import Decimal
 from pathlib import Path
@@ -249,13 +249,16 @@ def reproduce_saved_report(
     report_name: str,
     destination: str | Path,
     output_format: str = "tsv",
+    as_saved: bool = False,
 ) -> int:
     """Dispatch a saved report from the SQLite export by its report type.
 
     ``output_format`` is one of ``OUTPUT_FORMATS``; ``xlsx`` needs openpyxl.
+    ``as_saved`` leaves out accounts and categories created after the report was
+    saved, as Quicken does when "View the report as I saved it" is chosen.
     """
     with sqlite3.connect(database) as connection:
-        component = _find_component(connection, report_name)
+        component = replace(_find_component(connection, report_name), as_saved=as_saved)
         renderer = get_report_renderer(component.report_type, component.name)
         return renderer.write(connection, component, destination, output_format)
 
@@ -684,11 +687,45 @@ def _table_exists(connection: sqlite3.Connection, name: str) -> bool:
     )
 
 
+def _new_accounts(
+    connection: sqlite3.Connection, component: QdbReportDefinition
+) -> tuple[frozenset[str], frozenset[int]]:
+    """Accounts created after the report was saved."""
+    if component.next_record_qid is None:
+        return frozenset(), frozenset()
+    rows = connection.execute(
+        "SELECT name, qdb_handle FROM accounts WHERE record_qid >= ?",
+        (component.next_record_qid,),
+    ).fetchall()
+    return (
+        frozenset(name for name, _ in rows),
+        frozenset(handle for _, handle in rows if handle is not None),
+    )
+
+
+def _new_category_names(
+    connection: sqlite3.Connection, component: QdbReportDefinition
+) -> frozenset[str]:
+    """Categories created after the report was saved, when viewing it as saved."""
+    if not component.as_saved or component.next_catalog_handle is None:
+        return frozenset()
+    return frozenset(
+        name
+        for (name,) in connection.execute(
+            "SELECT name FROM categories WHERE qdb_handle >= ?",
+            (component.next_catalog_handle,),
+        )
+    )
+
+
 def _report_account_filter(
     connection: sqlite3.Connection, component: QdbReportDefinition, strict: bool = False
 ) -> EntityFilter:
     mode = component.account_filter_mode
+    new_names, new_handles = _new_accounts(connection, component)
     if mode in ("All accounts", "Include all accounts"):
+        if new_names and component.as_saved:
+            return EntityFilter("exclude", new_names, new_handles)
         return EntityFilter("all", frozenset(), frozenset())
     if mode not in ("Only selected accounts", "All accounts except selected"):
         raise UnsupportedReportError(
@@ -697,33 +734,30 @@ def _report_account_filter(
     names, handles = _resolve_type4_entities(connection, component, 6, "account", strict=strict)
     if mode == "Only selected accounts":
         return EntityFilter("include", names, handles)
-    # Viewed as saved, accounts created after the report was saved are unticked.
-    if component.next_record_qid is not None:
-        new = connection.execute(
-            "SELECT name, qdb_handle FROM accounts WHERE record_qid >= ?",
-            (component.next_record_qid,),
-        ).fetchall()
-        names |= {name for name, _ in new}
-        handles |= {handle for _, handle in new if handle is not None}
-    return EntityFilter("exclude", names, handles)
+    # Quicken never ticks accounts created after saving in an except-selected
+    # list, with or without the Saved Report Alert.
+    return EntityFilter("exclude", names | new_names, handles | new_handles)
 
 
 def _report_category_filter(
     connection: sqlite3.Connection, component: QdbReportDefinition, strict: bool = False
 ) -> EntityFilter:
     mode = component.category_filter_mode
+    new = _new_category_names(connection, component)
     if not component.filter_group(7).values or mode in (
         "Include all categories",
         "Include values with any categories",
     ):
+        if new:
+            return EntityFilter("exclude", new, frozenset())
         return EntityFilter("all", frozenset(), frozenset())
     names, handles = _resolve_type4_entities(connection, component, 7, "category", strict=strict)
     if mode == "All categories except selected":
         # Quicken lists every ticked category, so the complement is an include
         # list: uncategorized entries are never ticked.
-        return EntityFilter("include", _type4_category_names(connection) - names, frozenset())
+        return EntityFilter("include", _type4_category_names(connection) - names - new, frozenset())
     if mode == "Include only selected categories":
-        return EntityFilter("include", names, handles)
+        return EntityFilter("include", names - new, handles)
     raise UnsupportedReportError(f"{component.name!r}: unsupported category filter mode {mode!r}")
 
 

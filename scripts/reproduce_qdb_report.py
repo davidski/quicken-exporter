@@ -30,6 +30,12 @@ def main() -> int:
         default="tsv",
         help="output format (default: tsv)",
     )
+    parser.add_argument(
+        "--as-saved",
+        action="store_true",
+        help="leave out accounts and categories created after the report was saved, "
+        'like Quicken\'s "View the report as I saved it"',
+    )
     args = parser.parse_args()
     if args.list:
         with sqlite3.connect(f"file:{args.database}?mode=ro", uri=True) as connection:
@@ -44,7 +50,9 @@ def main() -> int:
     from qdf_tools.report_reproduction import UnsupportedReportError, reproduce_saved_report
 
     try:
-        count = reproduce_saved_report(args.database, args.report, args.output, args.format)
+        count = reproduce_saved_report(
+            args.database, args.report, args.output, args.format, as_saved=args.as_saved
+        )
     except (UnsupportedReportError, ImportError) as error:
         parser.error(str(error))
     print(f"wrote {count:,} rows to {args.output}")

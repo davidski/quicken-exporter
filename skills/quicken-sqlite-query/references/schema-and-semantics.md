@@ -586,7 +586,10 @@ A stored list is not always the selection. `account_filter_mode` is
 `All accounts except selected` when it holds the unticked ones. A populated
 category list holds the unticked categories. For an except-selected account
 list, also leave out accounts with `record_qid >= reports.next_record_qid`:
-they were created after the report was saved.
+they were created after the report was saved. Categories with
+`qdb_handle >= reports.next_catalog_handle` are also newer than the report;
+Quicken leaves them out only when its Saved Report Alert is answered with
+"View the report as I saved it".
 When reproducing report totals, exclude resolved accounts where
 `accounts.is_closed = 1` or `accounts.is_separate = 1` unless the user
 explicitly requests those accounts. This is a result filter only; never modify

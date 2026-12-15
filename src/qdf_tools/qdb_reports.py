@@ -29,6 +29,7 @@ REPORT_TRANSFER_MODE_OFFSET = 0x96
 REPORT_SUBCATEGORY_MODE_OFFSET = 0x9A
 REPORT_STATUS_HEADER_WORD_OFFSET = 0x0C
 REPORT_NEXT_RECORD_QID_OFFSET = 0x3C
+REPORT_NEXT_CATALOG_HANDLE_OFFSET = 0x04
 REPORT_STATUS_SELECTION_WORD_OFFSET = 0x10
 REPORT_CUSTOM_START_MONTH_DAY_OFFSET = 0x5A
 REPORT_CUSTOM_START_YEAR_OFFSET = 0x5C
@@ -555,6 +556,17 @@ class QdbSavedReport:
         return self.components[0].name if self.components else ""
 
     @property
+    def next_catalog_handle(self) -> int | None:
+        """Return the next account/category catalog handle when the report was saved.
+
+        Categories with a handle at or above it were created later.
+        """
+        if len(self.header) < REPORT_NEXT_CATALOG_HANDLE_OFFSET + 4:
+            return None
+        value = struct.unpack_from("<I", self.header, REPORT_NEXT_CATALOG_HANDLE_OFFSET)[0]
+        return value or None
+
+    @property
     def next_record_qid(self) -> int | None:
         """Return the next record ID Quicken would assign when the report was saved.
 
@@ -724,7 +736,8 @@ CREATE TABLE reports (
     report_type INTEGER,
     report_type_name TEXT,
     component_count INTEGER NOT NULL,
-    next_record_qid INTEGER
+    next_record_qid INTEGER,
+    next_catalog_handle INTEGER
 ) STRICT;
 CREATE TABLE report_components (
     id INTEGER PRIMARY KEY,
@@ -917,8 +930,8 @@ def write_qdb_reports_to_sqlite(
             report_cursor = connection.execute(
                 """INSERT INTO reports(
                     qdb_index, qdb_qid, name, report_type, report_type_name,
-                    component_count, next_record_qid
-                ) VALUES (?, ?, ?, ?, ?, ?, ?)""",
+                    component_count, next_record_qid, next_catalog_handle
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
                 (
                     report.qdb_index,
                     report.qdb_qid,
@@ -931,6 +944,7 @@ def write_qdb_reports_to_sqlite(
                     ),
                     len(report.components),
                     report.next_record_qid,
+                    report.next_catalog_handle,
                 ),
             )
             for component in report.components:
@@ -1065,6 +1079,8 @@ class QdbReportDefinition:
     filter_groups: dict[int, QdbReportFilterGroup]
     budget: str | None = None
     next_record_qid: int | None = None
+    next_catalog_handle: int | None = None
+    as_saved: bool = False
 
     def filter_group(self, index: int) -> QdbReportFilterGroup:
         """Return one decoded filter group; absent groups are empty."""
@@ -1099,7 +1115,8 @@ def load_qdb_report_component(
                    component.status_not_cleared, component.status_newly_cleared,
                    component.status_newly_reconciled, component.status_reconciled,
                    component.status_filter_all, component.account_filter_mode,
-                   component.category_filter_mode, definition.next_record_qid
+                   component.category_filter_mode, definition.next_record_qid,
+                   definition.next_catalog_handle
             FROM report_components AS component
             JOIN reports AS definition
               ON definition.id = component.report_id
@@ -1175,6 +1192,7 @@ def load_qdb_report_component(
         account_filter_mode,
         category_filter_mode,
         next_record_qid,
+        next_catalog_handle,
     ) = row
     return QdbReportDefinition(
         index=index,
@@ -1202,4 +1220,5 @@ def load_qdb_report_component(
         category_filter_mode=category_filter_mode,
         filter_groups=groups,
         next_record_qid=next_record_qid,
+        next_catalog_handle=next_catalog_handle,
     )
