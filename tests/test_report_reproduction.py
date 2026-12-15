@@ -296,7 +296,207 @@ def test_renderer_registry_exposes_type4_renderer():
     renderer = get_report_renderer(4)
 
     assert renderer.report_type == 4
-    assert supported_report_types() == (1, 2, 4, 7, 13, 14, 20, 29, 32, 47, 55)
+    assert supported_report_types() == (1, 2, 4, 7, 11, 13, 14, 20, 29, 32, 47, 55)
+
+
+def _capital_gains_database(tmp_path):
+    """A saved Capital Gains report (type 11) over synthetic investment history."""
+    database = tmp_path / "capital-gains.sqlite"
+    with sqlite3.connect(database) as connection:
+        connection.executescript(
+            """
+            CREATE TABLE metadata(key TEXT PRIMARY KEY, value TEXT NOT NULL);
+            INSERT INTO metadata VALUES ('export_date', '2025-12-31');
+            """
+        )
+    source = tmp_path / "qdb-reports.bin"
+    source.write_bytes(_grocery_report())
+    _materialize_report(database, source)
+    source.unlink()
+    with sqlite3.connect(database) as connection:
+        component_id = connection.execute("SELECT id FROM report_components").fetchone()[0]
+        connection.executescript(
+            f"""
+            UPDATE report_components SET name = 'Capital gains test', report_type = 11,
+                date_range = 'Year to date', account_filter_mode = 'Only selected accounts',
+                category_filter_mode = 'Include values with any categories',
+                status_filter_all = 1 WHERE id = {component_id};
+            UPDATE reports SET next_record_qid = NULL WHERE id =
+                (SELECT report_id FROM report_components WHERE id = {component_id});
+            DELETE FROM report_filter_values;
+            DELETE FROM report_filter_groups;
+            INSERT INTO report_filter_groups VALUES (1, {component_id}, 6, 'account', 64, 1);
+            INSERT INTO report_filter_values(filter_group_id, slot, entity_ref, entity_name,
+                catalog_type) VALUES (1, 0, 10, 'Brokerage', 8);
+            CREATE TABLE accounts(id INTEGER PRIMARY KEY, name TEXT, qdb_handle INTEGER,
+                record_qid INTEGER);
+            INSERT INTO accounts VALUES (1, 'Brokerage', 10, 1), (2, 'Other', 11, 1);
+            CREATE TABLE securities(id INTEGER PRIMARY KEY, name TEXT, symbol TEXT,
+                security_type TEXT, uses_average_cost INTEGER);
+            INSERT INTO securities VALUES (1, 'Fund', 'FND', 'Mutual Fund', 0),
+                (2, 'Average Fund', 'AVG', 'Mutual Fund', 1);
+            CREATE TABLE investment_transactions(id INTEGER PRIMARY KEY, account_id INTEGER,
+                transaction_id INTEGER, register_key INTEGER, transaction_date TEXT,
+                transaction_type TEXT, security_id INTEGER, shares TEXT,
+                transaction_amount TEXT, is_shares_transfer_out INTEGER, acquired_date TEXT,
+                cost_basis_amount TEXT);
+            CREATE TABLE security_lot_sales(acquisition_transaction_id INTEGER,
+                closing_transaction_id INTEGER, seq INTEGER, entry_index INTEGER,
+                shares_in_lot_terms TEXT, shares_in_close_terms TEXT);
+            """
+        )
+        connection.executemany(
+            "INSERT INTO investment_transactions(account_id, transaction_id, register_key,"
+            " transaction_date, transaction_type, security_id, shares, transaction_amount,"
+            " is_shares_transfer_out, acquired_date, cost_basis_amount)"
+            " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            [
+                (1, 101, 1, "2024-01-10", "Bought", 1, "10", "-100.00", 0, None, None),
+                # Added on the leap day; the lot keeps its acquired date and basis.
+                (1, 102, 2, "2024-03-01", "Added", 1, "5", "0.00", 0, "2024-02-29", "60.00"),
+                (1, 103, 3, "2025-02-28", "Sold", 1, "-12", "180.00", 0, None, None),
+                (1, 104, 4, "2025-03-01", "Sold", 1, "-3", "45.00", 0, None, None),
+                (1, 105, 5, "2025-04-01", "Bought", 1, "4", "-40.00", 0, None, None),
+                (1, 106, 6, "2025-07-01", "Removed", 1, "-4", "0.00", 0, None, "-40.00"),
+                (1, 107, 7, "2025-08-01", "Bought", 1, "3", "-30.00", 0, None, None),
+                (1, 108, 8, "2025-09-01", "Removed", 1, "-3", "0.00", 1, None, "-30.00"),
+                (1, 201, 9, "2024-01-01", "Bought", 2, "10", "-100.00", 0, None, None),
+                # A 2-for-1 split doubles the open lot; its basis stays at 100.00.
+                (1, 202, 10, "2025-01-15", "StkSplit", 2, "2", "0.00", 0, None, None),
+                (1, 204, 15, "2025-02-03", "Bought", 2, "10", "-200.00", 0, None, None),
+                (1, 203, 11, "2025-06-01", "Sold", 2, "-5", "75.00", 0, None, None),
+                (2, 301, 12, "2024-01-01", "Bought", 1, "1", "-10.00", 0, None, None),
+                (2, 302, 13, "2025-02-01", "Sold", 1, "-1", "12.00", 0, None, None),
+            ],
+        )
+    return database
+
+
+def test_capital_gains_lots_follow_fifo_leap_day_removed_and_splits(tmp_path):
+    database = _capital_gains_database(tmp_path)
+    output = tmp_path / "capital-gains.tsv"
+
+    assert reproduce_saved_report(database, "Capital gains test", output) == 5
+    with output.open(newline="", encoding="utf-8") as stream:
+        rows = list(csv.reader(stream, delimiter="\t"))
+
+    assert rows[0] == [
+        "Term",
+        "Account",
+        "Security",
+        "Symbol",
+        "Shares",
+        "Bought",
+        "Sold",
+        "Gross Proceeds",
+        "Cost Basis",
+        "Realized Gain/Loss",
+        "Gain/Loss %",
+    ]
+    assert rows[1:] == [
+        # February 28 is not past the one-year anniversary of a February 29 lot.
+        [
+            "Short term",
+            "Brokerage",
+            "Fund",
+            "FND",
+            "2",
+            "2024-02-29",
+            "2025-02-28",
+            "30.00",
+            "24.00",
+            "6.00",
+            "25.00",
+        ],
+        [
+            "Short term",
+            "Brokerage",
+            "Fund",
+            "FND",
+            "4",
+            "2025-04-01",
+            "2025-07-01",
+            "40.00",
+            "40.00",
+            "0.00",
+            "0.00",
+        ],
+        [
+            "Long term",
+            "Brokerage",
+            "Average Fund",
+            "AVG",
+            "5",
+            "2024-01-01",
+            "2025-06-01",
+            "75.00",
+            "50.00",
+            "25.00",
+            "50.00",
+        ],
+        [
+            "Long term",
+            "Brokerage",
+            "Fund",
+            "FND",
+            "10",
+            "2024-01-10",
+            "2025-02-28",
+            "150.00",
+            "100.00",
+            "50.00",
+            "50.00",
+        ],
+        # March 1 of the following year is past the anniversary.
+        [
+            "Long term",
+            "Brokerage",
+            "Fund",
+            "FND",
+            "3",
+            "2024-02-29",
+            "2025-03-01",
+            "45.00",
+            "36.00",
+            "9.00",
+            "25.00",
+        ],
+    ]
+
+
+def test_capital_gains_prefers_saved_lot_to_fifo(tmp_path):
+    database = _capital_gains_database(tmp_path)
+    output = tmp_path / "capital-gains.tsv"
+    with sqlite3.connect(database) as connection:
+        connection.execute(
+            "UPDATE investment_transactions SET shares = '-5', transaction_amount = '75.00' "
+            "WHERE transaction_id = 103"
+        )
+        connection.execute("INSERT INTO security_lot_sales VALUES (102, 103, 0, 0, '5', '5')")
+
+    reproduce_saved_report(database, "Capital gains test", output)
+
+    with output.open(newline="", encoding="utf-8") as stream:
+        rows = [
+            row for row in csv.DictReader(stream, delimiter="\t") if row["Sold"] == "2025-02-28"
+        ]
+    assert [
+        (row["Bought"], row["Shares"], row["Cost Basis"], row["Realized Gain/Loss"]) for row in rows
+    ] == [("2024-02-29", "5", "60.00", "15.00")]
+
+
+def test_capital_gains_rejects_unmodelled_basis_history(tmp_path):
+    database = _capital_gains_database(tmp_path)
+    with sqlite3.connect(database) as connection:
+        connection.execute(
+            "INSERT INTO investment_transactions(account_id, transaction_id, register_key,"
+            " transaction_date, transaction_type, security_id, shares, transaction_amount,"
+            " is_shares_transfer_out) VALUES (1, 401, 14, '2024-06-01', 'RtrnCap', 1, '0',"
+            " '-5.00', 0)"
+        )
+
+    with pytest.raises(UnsupportedReportError, match="RtrnCap"):
+        reproduce_saved_report(database, "Capital gains test", tmp_path / "out.tsv")
 
 
 def test_reproduce_saved_report_rejects_unregistered_report_type(tmp_path):
