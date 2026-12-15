@@ -17,28 +17,18 @@
 
 ### Features
 
-* add browser dashboard demo ([bcc6497](https://github.com/davidski/quicken-exporter/commit/bcc6497182ebcb76ff8bed085963c125d769b2b9))
 * add browser dashboard demo ([25a9be0](https://github.com/davidski/quicken-exporter/commit/25a9be0028be9a17d9963f3a829b37a66b378c6f))
-* add credit card accounts to banking balance periods (schema 69) ([f61ba5c](https://github.com/davidski/quicken-exporter/commit/f61ba5c8224b1960b4374c674ee8e426b3fe6132))
 * add credit card accounts to banking balance periods (schema 69) ([27a645e](https://github.com/davidski/quicken-exporter/commit/27a645e278c4f0cbc9012c34a444b60233c9e45e))
-* export account FI BID and positions-only flag (schema 66) ([22c74cd](https://github.com/davidski/quicken-exporter/commit/22c74cd2ddf86d06f907cca9faee10adcf2ae02a))
 * export account FI BID and positions-only flag (schema 66) ([7d4c166](https://github.com/davidski/quicken-exporter/commit/7d4c166a375f578e89111fa2ceb20aacfa832273))
 * export category groups, budget group names and loan details ([b062a85](https://github.com/davidski/quicken-exporter/commit/b062a85b13052eca75c3205a0cc41350df6ffe43))
-* export category hidden status ([c192f82](https://github.com/davidski/quicken-exporter/commit/c192f821530cc05c3882a25606b918d5cb56d2b2))
 * export category hidden status ([22d9b76](https://github.com/davidski/quicken-exporter/commit/22d9b76933ac6b8231c825f86dd1e7e4f9c42f44))
-* export category metadata ([30b7172](https://github.com/davidski/quicken-exporter/commit/30b71722ae26b2d7e59773f2b7a8f3e7f6beedc2))
 * export category metadata ([febc725](https://github.com/davidski/quicken-exporter/commit/febc7254748e00e5afef5a8efaafa74004c5a090))
-* export security metadata ([1b81f7e](https://github.com/davidski/quicken-exporter/commit/1b81f7eed993ca8262dacb29a1f3a97a260c9c50))
 * export security metadata ([600ab2d](https://github.com/davidski/quicken-exporter/commit/600ab2dbd14ff4dde6ee5cb9611180dab4127914))
-* export stored investment lot assignments ([def28ac](https://github.com/davidski/quicken-exporter/commit/def28ac0d012061c8aa9e8afae84930cf7b648a0))
 * export stored investment lot assignments ([75ee807](https://github.com/davidski/quicken-exporter/commit/75ee80708962a641d85035989a84d42017a51052))
-* export tag metadata ([4177bb7](https://github.com/davidski/quicken-exporter/commit/4177bb7c4905c2105ceb10f04ac0af717da9c53d))
 * export tag metadata ([1397b16](https://github.com/davidski/quicken-exporter/commit/1397b16ea88d88a45f703b46879ad40716109352))
 * give tables and views names analysts can read (schema 73) ([5ce9914](https://github.com/davidski/quicken-exporter/commit/5ce99143900b35ace96df5053260f3b34f604640))
-* label category tax lines from Quicken's TAX.SCD ([d3869e5](https://github.com/davidski/quicken-exporter/commit/d3869e517c5ffe7f1426c5e8ed7addb577e4ca70))
 * label category tax lines from Quicken's TAX.SCD ([4c2e954](https://github.com/davidski/quicken-exporter/commit/4c2e954145d9b7993dc93ffd10c6255be1fdf879))
 * name budget targets and add account columns to budget_analytics (schema 71) ([e1d52d4](https://github.com/davidski/quicken-exporter/commit/e1d52d498f430cd967df82a27bcf48293e754c33))
-* publish a single-file dashboard with each release ([2623d90](https://github.com/davidski/quicken-exporter/commit/2623d90be75f741c5541e216b1cf75e809aaca08))
 * publish a single-file dashboard with each release ([749eae1](https://github.com/davidski/quicken-exporter/commit/749eae1e25642c0f829ff77c002404082fc97fe3))
 * rename catalog_only_accounts to orphaned_accounts (schema 67) ([94d870a](https://github.com/davidski/quicken-exporter/commit/94d870acadbef2f7e012eca8f2fa39b577766e50))
 * rename category_group_sentinels to budget_category_remainders (schema 72) ([538517c](https://github.com/davidski/quicken-exporter/commit/538517c15efcf6ea3fbc229930854fe7838e714b))
@@ -47,53 +37,34 @@
 
 ### Bug Fixes
 
-* bundle qdb_loans module in Windows export package ([d36a77c](https://github.com/davidski/quicken-exporter/commit/d36a77ca2dfb96650a075ce421ab231353272e6c))
 * bundle qdb_loans module in Windows export package ([0a6b8e0](https://github.com/davidski/quicken-exporter/commit/0a6b8e035f298c4da175c27c1726e84bc7cd334f))
-* include investment lot module in Windows bundle ([8a4511a](https://github.com/davidski/quicken-exporter/commit/8a4511a968ca9a0ba5fd01ec9ff7dd774557b271))
 * include investment lots in Windows bundle ([e557a59](https://github.com/davidski/quicken-exporter/commit/e557a59d5f5c6062ea2fd626035cac5dcf4675d5))
-* rename orphaned_accounts to account_orphans (schema 70) ([c31a67e](https://github.com/davidski/quicken-exporter/commit/c31a67ecef8ae35e3197dc947f36f220695d3d61))
 * rename orphaned_accounts to account_orphans (schema 70) ([57d0404](https://github.com/davidski/quicken-exporter/commit/57d040454146cdfb0f80b17c15af82222845ed35))
-* require a report name and add Get-QdfReport to list saved reports ([6357a03](https://github.com/davidski/quicken-exporter/commit/6357a039ff0230183dc4ec320070eeac9531159a))
 * require a report name and add Get-QdfReport to list saved reports ([3be977b](https://github.com/davidski/quicken-exporter/commit/3be977b8af567f8399e6691fec40fff28a0af141))
-* resolve loan budget targets by account record ID ([d027b14](https://github.com/davidski/quicken-exporter/commit/d027b140c792c37aea675cffac93a09e7aa340e7))
 * resolve loan budget targets by account record ID ([c169102](https://github.com/davidski/quicken-exporter/commit/c169102993bbd534a34d91cd24d661fa586db6b0))
 * resolve PSScriptAnalyzer findings ([32cbfdd](https://github.com/davidski/quicken-exporter/commit/32cbfdd43ab514c917bb551696d717b591bafb7f))
-* **schema:** remove the always-NULL fi_transactions.cleared column ([7e87e35](https://github.com/davidski/quicken-exporter/commit/7e87e35dcbd66ebeb8b026bec13ea612aeea67c8))
 * **schema:** remove the always-NULL fi_transactions.cleared column ([ff4568f](https://github.com/davidski/quicken-exporter/commit/ff4568f06df580d4b2ac55c580f8c771657866d8))
 * use schema version 64 ([8debd62](https://github.com/davidski/quicken-exporter/commit/8debd626bc12dde7462c21b760a0ce31999b8592))
 
 
 ### Documentation
 
-* clarify saved report regeneration support ([b561272](https://github.com/davidski/quicken-exporter/commit/b5612723528ccb5c0282938d84664b02585f6d10))
 * clarify saved report regeneration support ([f6b08e2](https://github.com/davidski/quicken-exporter/commit/f6b08e2c8b2c00884323e5bbd868b30e0f29e41b))
-* describe only the current schema in the query skill ([ed3d8ee](https://github.com/davidski/quicken-exporter/commit/ed3d8ee32828172675a2c7fb6a245874a5a51906))
 * describe only the current schema in the query skill ([6f90bb9](https://github.com/davidski/quicken-exporter/commit/6f90bb95029474db8b029fd210125c0ddfa5a6b4))
 * drop schema version history from the schema page ([b65977d](https://github.com/davidski/quicken-exporter/commit/b65977d0acc2d3341f70b5337d304e8741fd03a8))
-* explain changes between historical budget exports ([86b6822](https://github.com/davidski/quicken-exporter/commit/86b6822fb6f6fe3dd489c93b1082307d0285a77c))
 * explain changes between historical budget exports ([593715d](https://github.com/davidski/quicken-exporter/commit/593715db6dc42463eab6f4e1c83cc74baf603e32))
-* explain how the export works and move scheduling to its own page ([04dd13e](https://github.com/davidski/quicken-exporter/commit/04dd13e8de09c9ef17fb92031748ecb3eed809b4))
 * explain how the export works and move scheduling to its own page ([a69cfc5](https://github.com/davidski/quicken-exporter/commit/a69cfc529cce3f8cdecd9cb6f15d3a6bb56a22e3))
 * link the single-file dashboard release asset ([5ccff01](https://github.com/davidski/quicken-exporter/commit/5ccff0125c4046744e9e344e7b1f5f995f28a993))
-* restructure README around getting started and example uses ([1ed70b7](https://github.com/davidski/quicken-exporter/commit/1ed70b786410d3c6b5896be6323bcf62b9b5585f))
 * restructure README around getting started and example uses ([6aedf02](https://github.com/davidski/quicken-exporter/commit/6aedf02e07a5ea040b5a41c67fd9e66a1ec86297))
-* rework README requirements, warnings and feature list ([30390c4](https://github.com/davidski/quicken-exporter/commit/30390c41bb5a7becfa2442b70547d72ca58c9026))
 * rework README requirements, warnings and feature list ([978419e](https://github.com/davidski/quicken-exporter/commit/978419e6776a81b0ae93b8e1d61263381e524d79))
-* rewrite the schema reference as column tables ([8194ece](https://github.com/davidski/quicken-exporter/commit/8194eceea72809e63d8263dde77af9dfcfd90d86))
 * rewrite the schema reference as column tables ([cdb8d39](https://github.com/davidski/quicken-exporter/commit/cdb8d39d47bd9ec03afee5fc0a8041dc55cc98fd))
 
 
 ### Dependencies
 
-* **deps:** resolve ruff update conflicts ([3a4fb61](https://github.com/davidski/quicken-exporter/commit/3a4fb613df9cfa34d50448dfbf3a576d27d502a1))
-* **deps:** update astral-sh/setup-uv action to v10 ([5d05590](https://github.com/davidski/quicken-exporter/commit/5d055908a701c8780b0235d2664a2d111e11fdfa))
 * **deps:** update astral-sh/setup-uv action to v10 ([45274e1](https://github.com/davidski/quicken-exporter/commit/45274e1ae1c29cc627991188c076bd02af8db5ec))
-* **deps:** update dependency rumdl to v0.3.10 ([d1cc9c7](https://github.com/davidski/quicken-exporter/commit/d1cc9c715f91811a2e2f734c380f21d5cef0a096))
 * **deps:** update dependency rumdl to v0.3.10 ([30be23f](https://github.com/davidski/quicken-exporter/commit/30be23fe4f654e7e58420f5b6105671c6f31791c))
-* **deps:** update dependency rumdl to v0.3.10 ([#90](https://github.com/davidski/quicken-exporter/issues/90)) ([d1cc9c7](https://github.com/davidski/quicken-exporter/commit/d1cc9c715f91811a2e2f734c380f21d5cef0a096))
-* **deps:** update pre-commit hook rvben/rumdl-pre-commit to v0.3.10 ([fe5efb8](https://github.com/davidski/quicken-exporter/commit/fe5efb8ece616d67bfaaa7c3e2a37ca8f9794a60))
 * **deps:** update pre-commit hook rvben/rumdl-pre-commit to v0.3.10 ([03bb80c](https://github.com/davidski/quicken-exporter/commit/03bb80cf6efe2f26801ac5adcd866a1383407d69))
-* **deps:** update ruff to v0.17.6 ([638dc21](https://github.com/davidski/quicken-exporter/commit/638dc2136f9bb175e507fffdd3f00b93304c5293))
 * **deps:** update ruff to v0.17.6 ([32170e6](https://github.com/davidski/quicken-exporter/commit/32170e64a047987624a254c727da50be509644d4))
 
 ## [0.2.0](https://github.com/davidski/quicken-exporter/compare/v0.1.0...v0.2.0) (2026-12-13)
