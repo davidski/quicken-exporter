@@ -11,6 +11,8 @@ from collections import defaultdict
 from decimal import Decimal
 from pathlib import Path
 
+from .qdb_annotations import _qdb_date
+from .qdb_paychecks import REGISTER_COMPANION_SIZE
 from .qif import QifSplit, QifTransaction
 from .sqlite_export import _finite, _money, _quantity
 from .tax_schedule import TaxSchedule, write_tax_line_labels
@@ -24,6 +26,10 @@ PENDING_TRANSACTION_TYPE = 0x8E
 PENDING_PAYEE_TYPE = 0xB7
 ACCOUNT_INDEX_TYPE = 0x134
 ACCOUNT_INDEX_SIZE = 211
+# 0x0f7 flags u32 at +0x5F: bit 25 marks a Removed row as shares transferred out.
+SHARES_TRANSFER_OUT_FLAG = 0x02000000
+# 0x0f8 QDB date at +0xE0: an Added row's Date Acquired (zero when unset).
+COMPANION_ACQUIRED_DATE_OFFSET = 0xE0
 REGISTER_TRANSACTION_TYPE = 0xF7
 QDB_LINK_TYPE = 0x96
 STRING_MAP_NAME = "qdb-string-map.tsv"
@@ -1820,6 +1826,27 @@ def write_qdb_investment_transactions_to_sqlite(
                 transaction_ids_by_fit[str(transaction_fit_id)].add(int(transaction_id))
         register_fit_ids = _read_qdb_register_fit_ids(directory)
         register_canonical_links = _read_qdb_register_canonical_links(directory)
+        # Register ref -> (shares-transfer-out flag, carried cost basis cents at +0x24).
+        register_fields = {
+            struct.unpack_from("<I", record)[0]: (
+                int(bool(struct.unpack_from("<I", record, 0x5F)[0] & SHARES_TRANSFER_OUT_FLAG)),
+                struct.unpack_from("<q", record, 0x24)[0],
+            )
+            for record in (
+                _read_fixed_records(directory / "qdb-type-0f7.bin", ACCOUNT_INDEX_SIZE)
+                if (directory / "qdb-type-0f7.bin").is_file()
+                else []
+            )
+        }
+        acquired_dates = {
+            struct.unpack_from("<I", record)[0]: _qdb_date(record, COMPANION_ACQUIRED_DATE_OFFSET)
+            for record in (
+                _read_fixed_records(directory / "qdb-type-0f8.bin", REGISTER_COMPANION_SIZE)
+                if (directory / "qdb-type-0f8.bin").is_file()
+                else []
+            )
+            if struct.unpack_from("<I", record, COMPANION_ACQUIRED_DATE_OFFSET)[0]
+        }
 
         with sidecar.open(encoding="utf-8-sig", newline="") as source_file:
             reader = csv.DictReader(source_file, delimiter="\t")
@@ -1887,11 +1914,22 @@ def write_qdb_investment_transactions_to_sqlite(
                 is_backfill_cash = (
                     int(row["is_backfill_cash"]) if row["is_backfill_cash"].strip() else 0
                 )
-                transfer_qid = (
-                    int(row["transfer_qid"]) or None if row["transfer_qid"].strip() else None
+                # Quicken stores the row's own ref and account when there is no
+                # cash transfer; those mean none.
+                transfer_qid = int(row["transfer_qid"]) if row["transfer_qid"].strip() else None
+                if transfer_qid in (0, register_ref, 0xFFFFFFFF):
+                    transfer_qid = None
+                transfer_account = int(row["xfer_account"]) if row["xfer_account"].strip() else None
+                if transfer_account in (0, account_handle):
+                    transfer_account = None
+                transaction_type = row["inv_txn_type_name"].strip()
+                is_shares_transfer_out, basis_cents = register_fields.get(register_ref, (0, None))
+                cost_basis = (
+                    None if basis_cents is None else _money(Decimal(basis_cents) / Decimal(100))
                 )
-                transfer_account = (
-                    int(row["xfer_account"]) or None if row["xfer_account"].strip() else None
+                # +0xE0 means Date Acquired only on Added rows.
+                acquired_date = (
+                    acquired_dates.get(register_ref) if transaction_type == "Added" else None
                 )
                 if not row["native_cash_balance"].strip():
                     raise ValueError(
@@ -1916,7 +1954,10 @@ def write_qdb_investment_transactions_to_sqlite(
                         transfer_qid,
                         transfer_account,
                         native_cash_balance,
-                        row["inv_txn_type_name"].strip(),
+                        transaction_type,
+                        is_shares_transfer_out,
+                        acquired_date,
+                        cost_basis,
                     )
                 )
             connection.executemany(
@@ -1925,8 +1966,8 @@ def write_qdb_investment_transactions_to_sqlite(
                     transaction_date, security_id, shares, price, investment_amount,
                     transaction_amount, backfill_pair_ref, is_backfill_cash,
                     transfer_qdb_register_ref, transfer_account_qdb_handle, native_cash_balance,
-                    transaction_type
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                    transaction_type, is_shares_transfer_out, acquired_date, cost_basis_amount
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                 rows,
             )
             connection.execute(
