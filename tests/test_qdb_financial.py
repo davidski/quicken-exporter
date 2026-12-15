@@ -221,28 +221,34 @@ def test_investment_register_amount_sign_follows_action(tmp_path):
     }
 
 
-def test_qdb_register_number_falls_back_to_register_body(tmp_path):
+def test_qdb_register_number_matches_register_display(tmp_path):
     write_catalog(tmp_path, (42, 3, "Checking"), (43, 8, "Brokerage"))
 
+    # (ref, account, text at 0x2C, i32 at 0x30, sort key at 0x0A, expected)
+    cases = (
+        (3001, 42, b"EFT\x00", 0, 666, "EFT"),  # text; no memo row
+        (3002, 42, b"ATM\x00", 0, 0, "1234"),  # memo TSV value wins
+        (3003, 42, b"", 584, 666, "584"),  # numeric check; stale sort key ignored
+        (3004, 42, b"", 0, 2059, None),  # sort key alone is not a number
+        (3005, 42, b"", -6, 333, "DEP"),
+        (3006, 42, b"", -8, 666, "ATM"),
+        (3007, 42, b"\x00FT", 154, 666, None),  # cleared text: digits at 0x30 ignored
+        (3008, 42, b"ABCDEFGHIJKLM", 0, 0, "ABCDEFGHIJKL"),  # at most 12 chars
+        (3009, 42, b"\x01\x02\x00", 0, 0, None),  # non-text bytes
+        (3010, 42, b"\x80\x00", 0, 0, "€"),  # cp1252 euro sign
+        (3011, 42, b"\x81\x00", 0, 0, None),  # undefined cp1252 byte
+        (3012, 42, b"", -11, 666, None),  # online transfer text not confirmed
+        (3013, 43, b"", 0, 10000, None),  # investment sort key
+        (3014, 42, b" 77 \x00", 0, 0, "77"),  # stripped
+    )
     records = []
-    for register_ref, account, inline, encoded in (
-        (3001, 42, b"EFT\x00", 666),  # no memo row: inline text is the only source
-        (3002, 42, b"ATM\x00", 0),  # memo TSV value wins
-        (3003, 42, b"", 333),  # neither source; 333 is a reserved code
-        (3004, 42, b"\x01\x02\x00", 0),  # non-text bytes are ignored
-        (3005, 42, b"", 2059),  # numeric check stored as number + 1000
-        (3006, 43, b"", 10000),  # investment rows reuse the word
-        (3007, 42, b"\x80\x00", 0),  # cp1252 euro sign is printable text
-        (3008, 42, b"\x81\x00", 1500),  # undefined cp1252 byte: fall back to number
-        (3009, 42, b"", 66536),  # numeric range is not capped at 0xFFFF
-        (3010, 42, b"", 0xFFFFFFFF),  # top of the u32 range
-        (3011, 42, b"", 1000),  # lowest encoded value that carries a number
-    ):
+    for register_ref, account, inline, value, sort_key, _ in cases:
         record = bytearray(211)
         struct.pack_into("<I", record, 0, register_ref)
         struct.pack_into("<H", record, 4, account)
         record[6:9] = bytes((1, 8, 126))
-        struct.pack_into("<I", record, 0x0A, encoded)
+        struct.pack_into("<i", record, 0x0A, sort_key)
+        struct.pack_into("<i", record, 0x30, value)
         record[0x2C : 0x2C + len(inline)] = inline
         records.append(record)
     (tmp_path / "qdb-type-0f7.bin").write_bytes(
@@ -260,19 +266,7 @@ def test_qdb_register_number_falls_back_to_register_body(tmp_path):
 
     transactions = parse_qdb_register_transactions(tmp_path)
 
-    assert [t.number for t in transactions] == [
-        "EFT",
-        "1234",
-        None,
-        None,
-        "1059",
-        None,
-        "€",
-        "500",
-        "65536",
-        "4294966295",
-        "0",
-    ]
+    assert [t.number for t in transactions] == [case[-1] for case in cases]
 
 
 def test_read_qdb_native_investment_balances(tmp_path):

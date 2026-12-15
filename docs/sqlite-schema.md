@@ -185,7 +185,7 @@ accounts, plus the cash side of investment entries.
 | `payee` | Payee as shown in the register. |
 | `downloaded_payee` | Payee as the bank sent it, when different. |
 | `payee_source` | Which source field `payee` came from. Often `NULL`. |
-| `memo`, `number` | Memo and check number. |
+| `memo`, `number` | Memo and check number as the register shows it: a number, text, or a code such as `DEP`, `ATM`, `EFT`, `TXFR`, `Send`, `Print` or `FIXED`. `NULL` when blank. |
 | `fit_id` | The bank's download ID (FITID). |
 | `category`, `category_id` | Category name and → `categories.id`. `category_id` is `NULL` for transfers, splits and uncategorized rows. |
 | `tag`, `tag_id` | Tag name and → `tags.id`. |

@@ -660,22 +660,10 @@ def _qdb_native_split_overrides(
             account_type = (account_catalog.get(account_handle) or (None, None))[1]
             # Flags u32 at 0x5F: bits 2-3 are the clear status (0 none, 1 c, 2 R).
             clear_status = (record[0x5F] >> 2) & 3
-            # The DLL check-number text only reaches the memo TSV for rows with
-            # a memo, and never includes numeric checks.  The register body
-            # holds text codes inline at 0x2C (13 bytes, Windows-1252, NUL
-            # terminated) and numeric checks as a u32 at 0x0A storing number +
-            # 1000 (values below 1000 mean no number; investment rows reuse the
-            # word for other data).
-            try:
-                number_text = record[0x2C:0x39].split(b"\0", 1)[0].decode("cp1252")
-            except UnicodeDecodeError:
-                number_text = ""
-            if not number_text.isprintable():
-                number_text = ""
-            number_text = number_text.strip()
-            encoded_number = struct.unpack_from("<I", record, 0x0A)[0]
-            if not number_text and encoded_number >= 1000 and account_type != "Investing":
-                number_text = str(encoded_number - 1000)
+            # Helper check-number text only reaches the memo TSV for rows with
+            # a memo and equals the record's text field, so the record decode
+            # below covers every row.
+            number_text = _register_check_number(record)
             check_number = native_check_numbers.get(register_ref) or number_text or None
             register_only.append(
                 QifTransaction(
@@ -1689,6 +1677,37 @@ def _read_qdb_register_fit_ids(source: Path) -> dict[int, set[str]]:
         if fit_id:
             result[register_ref].add(fit_id)
     return result
+
+
+# Register (0x0f7) check-number display codes for negative values at +0x30.
+REGISTER_CHECK_CODES = {
+    -1: "Print",
+    -4: "FIXED",
+    -5: "Send",
+    -6: "DEP",
+    -7: "TXFR",
+    -8: "ATM",
+    -9: "EFT",
+}
+
+
+def _register_check_number(record: bytes) -> str:
+    """Decode the check number Quicken's register shows for a 0x0f7 row.
+
+    Offsets 0x2C..0x38 are a union.  A non-zero u32 at 0x2C means text
+    (Windows-1252, NUL terminated, at most 12 characters; it can be empty).
+    Otherwise the i32 at 0x30 is a positive check number or a negative
+    display code.  The i32 at 0x0A is only the register sort key.
+    """
+    if struct.unpack_from("<I", record, 0x2C)[0]:
+        try:
+            text = record[0x2C:0x38].split(b"\0", 1)[0].decode("cp1252")
+        except UnicodeDecodeError:
+            return ""
+        return text.strip() if text.isprintable() else ""
+    value = struct.unpack_from("<i", record, 0x30)[0]
+    # -11 (online transfer) uses display text not yet confirmed, so it stays blank.
+    return str(value) if value > 0 else REGISTER_CHECK_CODES.get(value, "")
 
 
 def _read_qdb_register_check_numbers(source: Path) -> dict[int, str]:
