@@ -377,6 +377,10 @@ def _type4_date_bounds(
         return component.custom_start_date.isoformat(), component.custom_end_date.isoformat()
 
     end = _type4_extract_date(connection, component)
+    if component.date_range == "Custom to date":
+        if component.custom_start_date is None:
+            raise UnsupportedReportError(f"{component.name!r}: invalid custom start date")
+        return component.custom_start_date.isoformat(), end.isoformat()
     if component.date_range == "Last 12 months":
         # Quicken's twelve months end today and start the day after a year ago.
         try:
@@ -895,6 +899,34 @@ def _balance_points(component: QdbReportDefinition, start: str, end: str) -> lis
     return points
 
 
+def _balance_exclusions(
+    connection: sqlite3.Connection, component: QdbReportDefinition, end: str
+) -> dict[str, list[tuple[str, Decimal]]]:
+    """Dated register amounts a balance report's category filter leaves out, per account."""
+    category_filter = _report_category_filter(connection, component)
+    if category_filter.mode == "all":
+        return {}
+    result: dict[str, list[tuple[str, Decimal]]] = {}
+    rows = connection.execute(
+        """
+        SELECT a.name, t.transaction_date, COALESCE(s.category, t.category, ''),
+               COALESCE(s.amount, t.amount),
+               COALESCE(s.transfer_account, t.transfer_account, '')
+        FROM transactions AS t
+        JOIN accounts AS a ON a.id = t.account_id
+        LEFT JOIN transaction_splits AS s ON s.transaction_id = t.id
+        WHERE t.transaction_date <= ?
+        ORDER BY t.transaction_date
+        """,
+        (end,),
+    )
+    for account, date_value, category, amount, transfer in rows:
+        if transfer or not category or category_filter.matches(category, None):
+            continue
+        result.setdefault(account, []).append((date_value, _decimal(amount)))
+    return result
+
+
 def _render_balance_report(
     connection: sqlite3.Connection, component: QdbReportDefinition
 ) -> ReportTable:
@@ -925,16 +957,23 @@ def _render_balance_report(
                 continue
             balance = Decimal(amount) / Decimal(100) if cents else _decimal(amount)
             history.setdefault(account, (account_type, []))[1].append((balance_date, balance))
+    excluded = _balance_exclusions(connection, component, end)
     balances: list[tuple[str, str, str, Decimal]] = []
     for account, (account_type, changes) in sorted(history.items()):
         position = 0
         current = Decimal(0)
+        removed = excluded.get(account, [])
+        removed_position = 0
+        removed_total = Decimal(0)
         for point in points:
             label = point.isoformat()
             while position < len(changes) and changes[position][0] <= label:
                 current = changes[position][1]
                 position += 1
-            balances.append((label, account, account_type, current))
+            while removed_position < len(removed) and removed[removed_position][0] <= label:
+                removed_total += removed[removed_position][1]
+                removed_position += 1
+            balances.append((label, account, account_type, current - removed_total))
     if component.report_type == 1:
         totals: dict[str, Decimal] = {}
         for label, _, _, balance in balances:

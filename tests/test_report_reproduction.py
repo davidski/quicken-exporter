@@ -491,3 +491,16 @@ def test_last_12_months_starts_the_day_after_a_year_ago(tmp_path):
     with sqlite3.connect(_database(tmp_path)) as connection:
         component = SimpleNamespace(name="r", date_range="Last 12 months")
         assert _type4_date_bounds(connection, component) == ("2023-01-05", "2024-01-04")
+
+
+def test_custom_to_date_ends_on_the_extract_date(tmp_path):
+    from datetime import date
+    from types import SimpleNamespace
+
+    from qdf_tools.report_reproduction import _type4_date_bounds
+
+    with sqlite3.connect(_database(tmp_path)) as connection:
+        component = SimpleNamespace(
+            name="r", date_range="Custom to date", custom_start_date=date(2020, 1, 1)
+        )
+        assert _type4_date_bounds(connection, component) == ("2020-01-01", "2024-01-04")

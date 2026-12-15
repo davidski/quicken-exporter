@@ -198,6 +198,10 @@ class QdbReportComponent:
     @property
     def date_range(self) -> str | None:
         """Return a recognized date-range label, if one is known."""
+        # Bit 0x0004 of the option word turns a custom range into "Custom to
+        # date": the stored end date is stale and the range ends today.
+        if self.date_range_code == 0xFFFF and self._setting_word(0x4E) & 0x0004:
+            return "Custom to date"
         return REPORT_DATE_RANGE_NAMES.get(self.date_range_code)
 
     @property
@@ -491,8 +495,8 @@ class QdbReportComponent:
 
     @property
     def custom_end_date(self) -> date | None:
-        """Decode the custom-range end date when this report uses one."""
-        if self.date_range_code != 0xFFFF:
+        """Decode the custom-range end date; a Custom to date range has none."""
+        if self.date_range != "Custom range":
             return None
         return _decode_custom_date(
             self.settings,

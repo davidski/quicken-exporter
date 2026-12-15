@@ -441,3 +441,16 @@ def test_next_record_qid_comes_from_report_header(tmp_path):
     source.write_bytes(data)
 
     assert parse_qdb_reports(source)[0].next_record_qid == 12850
+
+
+def test_custom_to_date_ignores_the_stored_end_date(tmp_path):
+    component = _component(
+        tmp_path,
+        {0x5A: 0x0101, 0x5C: 0x0078, 0x5E: 0x0312, 0x60: 0x007D},
+        date_range=0xFFFF,
+        report_option=0x020F,
+    )
+
+    assert component.date_range == "Custom to date"
+    assert component.custom_start_date.isoformat() == "2020-01-01"
+    assert component.custom_end_date is None

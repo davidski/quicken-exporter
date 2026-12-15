@@ -535,7 +535,7 @@ Quicken's saved reports, mainly for reproducing them.
 | `reports` | One row per report: `name`, `report_type` and `report_type_name`, `component_count`, Quicken's `qdb_index` and `qdb_qid`, and `next_record_qid`, the next record ID Quicken would have assigned when the report was saved. Accounts whose `record_qid` is at or above it were created later, and Quicken leaves them out when the report is viewed as saved. |
 | `report_components` | Each component's settings (date range, interval, grouping, rounding, sorting, filters), each as a raw `*_code` and a decoded text column. `status_filter_all` is 1 when every cleared status is included. |
 | `report_filter_groups` | Filter lists per component. `semantic_kind` is `account`, `category` or `tag`. |
-| `report_filter_values` | Entries in each list, with `entity_name`. `report_components.account_filter_mode` says whether the account list holds the ticked accounts (`Only selected accounts`) or the unticked ones (`All accounts except selected`). A populated category list holds the unticked categories (`All categories except selected`). |
+| `report_filter_values` | Entries in each list, with `entity_name`. `report_components.account_filter_mode` says whether the account list holds the ticked accounts (`Only selected accounts`) or the unticked ones (`All accounts except selected`). A populated category list holds the unticked categories (`All categories except selected`). `date_range` `Custom to date` runs from `custom_start_date` to the export date, and `custom_end_date` is NULL. |
 
 ## Views
 
