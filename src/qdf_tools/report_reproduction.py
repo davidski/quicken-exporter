@@ -1011,6 +1011,26 @@ def _render_balance_report(
                 continue
             balance = Decimal(amount) / Decimal(100) if cents else _decimal(amount)
             history.setdefault(account, (account_type, []))[1].append((balance_date, balance))
+    # Accounts without a period table: the balance is the running register sum.
+    rows = connection.execute(
+        """
+        SELECT a.name, a.account_type, t.transaction_date,
+               SUM(SUM(t.amount_cents)) OVER (PARTITION BY a.id ORDER BY t.transaction_date),
+               a.qdb_handle
+        FROM transactions AS t
+        JOIN accounts AS a ON a.id = t.account_id
+        WHERE a.account_type IN ('Loan', 'Asset', 'House', 'Vehicle')
+          AND t.transaction_date <= ?
+        GROUP BY a.id, t.transaction_date
+        ORDER BY t.transaction_date
+        """,
+        (end,),
+    )
+    for account, account_type, balance_date, cents, handle in rows:
+        if account_filter.matches(account, handle):
+            history.setdefault(account, (account_type, []))[1].append(
+                (balance_date, Decimal(cents) / Decimal(100))
+            )
     excluded = _balance_exclusions(connection, component, end)
     balances: list[tuple[str, str, str, Decimal]] = []
     for account, (account_type, changes) in sorted(history.items()):
@@ -1033,6 +1053,9 @@ def _render_balance_report(
         for label, _, _, balance in balances:
             totals[label] = totals.get(label, Decimal(0)) + balance
         return ReportTable(("Date", "Net Worth"), tuple(sorted(totals.items())))
+    # Quicken omits an account that is exactly zero in every column.
+    shown = {account for _, account, _, balance in balances if balance != 0}
+    balances = [row for row in balances if row[1] in shown]
     return ReportTable(("Date", "Account", "Account Type", "Balance"), tuple(sorted(balances)))
 
 

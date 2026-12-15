@@ -545,3 +545,40 @@ def test_budget_months_prorate_by_day():
     assert _budget_periods(SimpleNamespace(interval=None), date(2026, 1, 1), date(2026, 6, 30)) == [
         ("Total", date(2026, 1, 1), date(2026, 6, 30))
     ]
+
+
+def test_balance_report_sums_loan_registers_and_drops_all_zero_accounts(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    from qdf_tools import report_reproduction as rr
+    from qdf_tools.sqlite_export import write_transactions
+
+    database = tmp_path / "export.sqlite"
+    write_transactions(database, [], accounts=[("Car Loan", "Loan"), ("Old Loan", "Loan")])
+    with sqlite3.connect(database) as db:
+        for account, day, cents in (
+            ("Car Loan", "2020-06-01", -100000),  # opening balance row
+            ("Car Loan", "2021-03-01", 40000),  # principal payment
+            ("Car Loan", "2022-03-01", 60000),  # payoff
+            ("Old Loan", "2019-01-01", -5000),
+            ("Old Loan", "2019-02-01", 5000),
+        ):
+            db.execute(
+                "INSERT INTO transactions(account_id, transaction_date, amount) "
+                "SELECT id, ?, ? FROM accounts WHERE name = ?",
+                (day, f"{cents / 100:.2f}", account),
+            )
+        component = SimpleNamespace(interval="Year", header_setting=None, report_type=2)
+        everything = SimpleNamespace(matches=lambda *_: True, mode="all")
+        monkeypatch.setattr(rr, "_type4_date_bounds", lambda *_: ("2020-01-01", "2022-12-31"))
+        monkeypatch.setattr(rr, "_report_account_filter", lambda *_: everything)
+        monkeypatch.setattr(rr, "_report_category_filter", lambda *_: everything)
+
+        table = rr._render_balance_report(db, component)
+
+    assert [(day, account, str(balance)) for day, account, _, balance in table.rows] == [
+        ("2019-12-31", "Car Loan", "0"),
+        ("2020-12-31", "Car Loan", "-1000"),
+        ("2021-12-31", "Car Loan", "-600"),
+        ("2022-12-31", "Car Loan", "0"),
+    ]

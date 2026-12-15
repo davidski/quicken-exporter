@@ -558,8 +558,11 @@ saved payment template (line 0 principal → loan account, line 1 interest
 category, line 2 extra principal, then other amounts); it is not the next
 payment's split. `scheduled_transactions.loan_id` marks the loan's payment
 schedule; its `next_date` is the next due date. Balances are not stored: use
-the loan account's register balance, and label any amortization you compute
-as your own.
+the loan account's register balance (see Other non-investment accounts), which
+matches Quicken's balance reports. `original_balance_cents` is already in the
+register as the opening row or rows, so never add it again. Payments post only
+principal to the loan register; interest is a category line on the paying
+account. Label any amortization you compute as your own.
 
 ## Saved reports
 
