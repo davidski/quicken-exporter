@@ -5,7 +5,7 @@ from __future__ import annotations
 import csv
 import re
 import sqlite3
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date
 from decimal import Decimal
 from pathlib import Path
@@ -249,13 +249,16 @@ def reproduce_saved_report(
     report_name: str,
     destination: str | Path,
     output_format: str = "tsv",
+    as_saved: bool = False,
 ) -> int:
     """Dispatch a saved report from the SQLite export by its report type.
 
     ``output_format`` is one of ``OUTPUT_FORMATS``; ``xlsx`` needs openpyxl.
+    ``as_saved`` leaves out accounts and categories created after the report was
+    saved, as Quicken does when "View the report as I saved it" is chosen.
     """
     with sqlite3.connect(database) as connection:
-        component = _find_component(connection, report_name)
+        component = replace(_find_component(connection, report_name), as_saved=as_saved)
         renderer = get_report_renderer(component.report_type, component.name)
         return renderer.write(connection, component, destination, output_format)
 
@@ -377,11 +380,17 @@ def _type4_date_bounds(
         return component.custom_start_date.isoformat(), component.custom_end_date.isoformat()
 
     end = _type4_extract_date(connection, component)
+    if component.date_range == "Custom to date":
+        if component.custom_start_date is None:
+            raise UnsupportedReportError(f"{component.name!r}: invalid custom start date")
+        return component.custom_start_date.isoformat(), end.isoformat()
     if component.date_range == "Last 12 months":
+        # Quicken's twelve months end today and start the day after a year ago.
         try:
-            start = end.replace(year=end.year - 1)
+            year_ago = end.replace(year=end.year - 1)
         except ValueError:
-            start = date(end.year - 1, 2, 28)
+            year_ago = date(end.year - 1, 2, 28)
+        start = date.fromordinal(year_ago.toordinal() + 1)
         return start.isoformat(), end.isoformat()
     if component.date_range == "Year to date":
         return date(end.year, 1, 1).isoformat(), end.isoformat()
@@ -457,41 +466,8 @@ def compile_type4_report(
         raise UnsupportedReportError(
             f"{component.name!r}: unknown rounding code {component.rounding_code}"
         )
-    if component.category_filter_mode not in (
-        "Include values with any categories",
-        "Include only selected categories",
-    ):
-        raise UnsupportedReportError(
-            f"{component.name!r}: unsupported category filter mode "
-            f"{component.category_filter_mode!r}"
-        )
-
-    category_values = component.filter_group(7).values
-    account_names, account_handles = _resolve_type4_entities(connection, component, 6, "account")
-    if category_values:
-        category_names, category_handles = _resolve_type4_entities(
-            connection, component, 7, "category"
-        )
-        category_filter = EntityFilter(
-            "include",
-            _type4_category_names(connection) - category_names,
-            category_handles,
-        )
-    else:
-        category_filter = EntityFilter("all", frozenset(), frozenset())
-
-    if category_values:
-        # For the observed type-4 family, populated group 6 is the account
-        # complement paired with the populated category complement.
-        account_filter = EntityFilter("exclude", account_names, account_handles)
-    elif component.account_filter_mode == "Only selected accounts":
-        account_filter = EntityFilter("include", account_names, account_handles)
-    elif component.account_filter_mode in ("All accounts", "Include all accounts"):
-        account_filter = EntityFilter("all", frozenset(), frozenset())
-    else:
-        raise UnsupportedReportError(
-            f"{component.name!r}: unsupported account filter mode {component.account_filter_mode!r}"
-        )
+    account_filter = _report_account_filter(connection, component, strict=True)
+    category_filter = _report_category_filter(connection, component, strict=True)
     return TransactionReportSpec(
         report_name=component.name,
         start_date=start,
@@ -711,39 +687,85 @@ def _table_exists(connection: sqlite3.Connection, name: str) -> bool:
     )
 
 
-def _report_account_filter(
+def _new_accounts(
     connection: sqlite3.Connection, component: QdbReportDefinition
-) -> EntityFilter:
-    if component.account_filter_mode in ("All accounts", "Include all accounts"):
-        return EntityFilter("all", frozenset(), frozenset())
-    if component.account_filter_mode != "Only selected accounts":
-        raise UnsupportedReportError(
-            f"{component.name!r}: unsupported account filter mode {component.account_filter_mode!r}"
+) -> tuple[frozenset[str], frozenset[int]]:
+    """Accounts created after the report was saved."""
+    if component.next_record_qid is None:
+        return frozenset(), frozenset()
+    rows = connection.execute(
+        "SELECT name, qdb_handle FROM accounts WHERE record_qid >= ?",
+        (component.next_record_qid,),
+    ).fetchall()
+    return (
+        frozenset(name for name, _ in rows),
+        frozenset(handle for _, handle in rows if handle is not None),
+    )
+
+
+def _new_category_names(
+    connection: sqlite3.Connection, component: QdbReportDefinition
+) -> frozenset[str]:
+    """Categories created after the report was saved."""
+    if component.next_catalog_handle is None:
+        return frozenset()
+    return frozenset(
+        name
+        for (name,) in connection.execute(
+            "SELECT name FROM categories WHERE qdb_handle >= ?",
+            (component.next_catalog_handle,),
         )
-    names, handles = _resolve_type4_entities(connection, component, 6, "account", strict=False)
-    return EntityFilter("include", names, handles)
+    )
+
+
+def _report_account_filter(
+    connection: sqlite3.Connection, component: QdbReportDefinition, strict: bool = False
+) -> EntityFilter:
+    mode = component.account_filter_mode
+    new_names, new_handles = _new_accounts(connection, component)
+    if mode in ("All accounts", "Include all accounts"):
+        if new_names and component.as_saved:
+            return EntityFilter("exclude", new_names, new_handles)
+        return EntityFilter("all", frozenset(), frozenset())
+    if mode not in ("Only selected accounts", "All accounts except selected"):
+        raise UnsupportedReportError(
+            f"{component.name!r}: unsupported account filter mode {mode!r}"
+        )
+    names, handles = _resolve_type4_entities(connection, component, 6, "account", strict=strict)
+    if mode == "Only selected accounts":
+        return EntityFilter("include", names, handles)
+    # Quicken never ticks accounts created after saving in an except-selected
+    # list, with or without the Saved Report Alert.
+    return EntityFilter("exclude", names | new_names, handles | new_handles)
 
 
 def _report_category_filter(
-    connection: sqlite3.Connection, component: QdbReportDefinition
+    connection: sqlite3.Connection, component: QdbReportDefinition, strict: bool = False
 ) -> EntityFilter:
-    values = component.filter_group(7).values
     mode = component.category_filter_mode
-    if not values or mode in ("Include all categories", "Include values with any categories"):
-        return EntityFilter("all", frozenset(), frozenset())
-    names, handles = _resolve_type4_entities(connection, component, 7, "category", strict=False)
-    if mode in ("All categories except selected",):
-        return EntityFilter("exclude", names, handles)
-    if mode in (
-        "Include only selected categories",
-        "Include only transactions with selected categories",
-        "Selected categories only",
+    new = _new_category_names(connection, component)
+    if not component.filter_group(7).values or mode in (
+        "Include all categories",
+        "Include values with any categories",
     ):
-        return EntityFilter("include", names, handles)
+        # An all-categories filter only leaves new categories out when
+        # Quicken's Saved Report Alert is answered "View the report as I saved it".
+        if new and component.as_saved:
+            return EntityFilter("exclude", new, frozenset())
+        return EntityFilter("all", frozenset(), frozenset())
+    names, handles = _resolve_type4_entities(connection, component, 7, "category", strict=strict)
+    if mode == "All categories except selected":
+        # Quicken lists every ticked category, so the complement is an include
+        # list: uncategorized entries are never ticked.
+        return EntityFilter("include", _type4_category_names(connection) - names - new, frozenset())
+    if mode == "Include only selected categories":
+        return EntityFilter("include", names - new, handles)
     raise UnsupportedReportError(f"{component.name!r}: unsupported category filter mode {mode!r}")
 
 
 def _report_period(component: QdbReportDefinition, date_value: str) -> str:
+    if getattr(component, "heading_column", None) == "Don't subtotal":
+        return "Total"
     if component.interval == "Month":
         return date_value[:7]
     if component.interval == "Year" or component.header_setting == "Year":
@@ -755,6 +777,15 @@ def _report_category_name(category: str, component: QdbReportDefinition) -> str:
     if component.subcategory_mode == "Hide all" and ":" in category:
         return category.split(":", 1)[0]
     return category or "(Uncategorized)"
+
+
+def _separate_accounts(connection: sqlite3.Connection) -> frozenset[str]:
+    columns = {row[1] for row in connection.execute("PRAGMA table_info(accounts)")}
+    if "is_separate" not in columns:
+        return frozenset()
+    return frozenset(
+        name for (name,) in connection.execute("SELECT name FROM accounts WHERE is_separate = 1")
+    )
 
 
 def _report_entries(
@@ -777,6 +808,8 @@ def _report_entries(
         raise UnsupportedReportError(
             f"{component.name!r}: unsupported transfer setting {component.transfer_mode!r}"
         )
+    transfer_handles = dict(connection.execute("SELECT name, qdb_handle FROM accounts"))
+    separate = _separate_accounts(connection)
     result: list[tuple[str, str, str, str, Decimal]] = []
     transactions = connection.execute(
         """
@@ -818,24 +851,25 @@ def _report_entries(
         ).fetchall()
         entries = splits or [(category, memo, amount, transfer)]
         for entry_category, entry_memo, entry_amount, entry_transfer in entries:
-            if component.transfer_mode != "Include all" and entry_transfer:
-                if component.transfer_mode in (
-                    "Exclude self-transfers",
-                    "Exclude internal",
-                    "Exclude all",
-                ):
+            value = _decimal(entry_amount)
+            if entry_transfer:
+                # Quicken drops transfers between accounts in the report and
+                # shows the rest as FROM/TO lines, outside the category filter.
+                if component.transfer_mode == "Exclude all":
                     continue
-            if not category_filter.matches(entry_category, None):
-                continue
-            result.append(
-                (
-                    date_value,
-                    account,
-                    payee,
-                    _report_category_name(entry_category, component),
-                    _decimal(entry_amount),
-                )
-            )
+                if component.transfer_mode != "Include all" and (
+                    account_filter.matches(entry_transfer, transfer_handles.get(entry_transfer))
+                    or entry_transfer in separate
+                ):
+                    # One observation (Cash flows with a separate savings
+                    # account) shows transfers to separate accounts hidden too.
+                    continue
+                label = f"{'FROM' if value > 0 else 'TO'} {entry_transfer}"
+            else:
+                if not category_filter.matches(entry_category, None):
+                    continue
+                label = _report_category_name(entry_category, component)
+            result.append((date_value, account, payee, label, value))
     return result
 
 
@@ -847,6 +881,9 @@ def _render_itemized(
     totals: dict[tuple[str, str], tuple[Decimal, int]] = {}
     for date_value, _, payee, category, amount in _report_entries(connection, component):
         label = payee or "(No payee)" if field == "payee" else category
+        if field != "payee" and label.startswith(("FROM ", "TO ")):
+            # Itemized reports net each account's transfers into one line.
+            label = f"[{label.split(' ', 1)[1]}]"
         key = (_report_period(component, date_value), label)
         previous_amount, previous_count = totals.get(key, (Decimal(0), 0))
         totals[key] = (previous_amount + amount, previous_count + 1)
@@ -891,59 +928,112 @@ def _render_expense_summary(
     return ReportTable(("Period", "Category", "Amount", "Transaction Count"), rows)
 
 
+def _balance_points(component: QdbReportDefinition, start: str, end: str) -> list[date]:
+    """Return Quicken's balance columns: the day before the range, each interval end, the end."""
+    first = date.fromisoformat(start)
+    last = date.fromisoformat(end)
+    points = [date.fromordinal(first.toordinal() - 1)]
+    year, month = first.year, first.month
+    while True:
+        if component.interval == "Month":
+            month += 1
+            if month == 13:
+                year, month = year + 1, 1
+        elif component.interval == "Year" or component.header_setting == "Year":
+            year, month = year + 1, 1
+        else:
+            break
+        boundary = date.fromordinal(date(year, month, 1).toordinal() - 1)
+        if boundary >= last:
+            break
+        if boundary > points[-1]:
+            points.append(boundary)
+    if last > points[-1]:
+        points.append(last)
+    return points
+
+
+def _balance_exclusions(
+    connection: sqlite3.Connection, component: QdbReportDefinition, end: str
+) -> dict[str, list[tuple[str, Decimal]]]:
+    """Dated register amounts a balance report's category filter leaves out, per account."""
+    category_filter = _report_category_filter(connection, component)
+    if category_filter.mode == "all":
+        return {}
+    result: dict[str, list[tuple[str, Decimal]]] = {}
+    rows = connection.execute(
+        """
+        SELECT a.name, t.transaction_date, COALESCE(s.category, t.category, ''),
+               COALESCE(s.amount, t.amount),
+               COALESCE(s.transfer_account, t.transfer_account, '')
+        FROM transactions AS t
+        JOIN accounts AS a ON a.id = t.account_id
+        LEFT JOIN transaction_splits AS s ON s.transaction_id = t.id
+        WHERE t.transaction_date <= ?
+        ORDER BY t.transaction_date
+        """,
+        (end,),
+    )
+    for account, date_value, category, amount, transfer in rows:
+        if transfer or not category or category_filter.matches(category, None):
+            continue
+        result.setdefault(account, []).append((date_value, _decimal(amount)))
+    return result
+
+
 def _render_balance_report(
     connection: sqlite3.Connection, component: QdbReportDefinition
 ) -> ReportTable:
     start, end = _type4_date_bounds(connection, component)
     account_filter = _report_account_filter(connection, component)
-    latest: dict[tuple[str, str], tuple[str, str, Decimal]] = {}
-    if _table_exists(connection, "banking_account_balance_periods"):
+    points = _balance_points(component, start, end)
+    history: dict[str, tuple[str, list[tuple[str, Decimal]]]] = {}
+    sources = (
+        ("banking_account_balance_periods", True),
+        ("investment_account_balance_periods", False),
+    )
+    for table, cents in sources:
+        if not _table_exists(connection, table):
+            continue
+        column = "p.balance_cents" if cents else "p.total_value"
         rows = connection.execute(
-            """
-            SELECT a.name, COALESCE(a.account_type, ''), p.balance_date,
-                   p.balance_cents, a.qdb_handle
-            FROM banking_account_balance_periods AS p
+            f"""
+            SELECT a.name, COALESCE(a.account_type, ''), p.balance_date, {column}, a.qdb_handle
+            FROM {table} AS p
             JOIN accounts AS a ON a.id = p.account_id
-            WHERE p.balance_date BETWEEN ? AND ?
+            WHERE p.balance_date <= ?
+            ORDER BY p.balance_date
             """,
-            (start, end),
+            (end,),
         )
-        for account, account_type, balance_date, cents, handle in rows:
-            if account_filter.matches(account, handle):
-                key = (_report_period(component, balance_date), account)
-                if key not in latest or balance_date > latest[key][0]:
-                    latest[key] = (balance_date, account_type, Decimal(cents) / Decimal(100))
-    if _table_exists(connection, "investment_account_balance_periods"):
-        rows = connection.execute(
-            """
-            SELECT a.name, COALESCE(a.account_type, ''), p.balance_date,
-                   p.total_value, a.qdb_handle
-            FROM investment_account_balance_periods AS p
-            JOIN accounts AS a ON a.id = p.account_id
-            WHERE p.balance_date BETWEEN ? AND ?
-            """,
-            (start, end),
-        )
-        for account, account_type, balance_date, total_value, handle in rows:
-            if account_filter.matches(account, handle):
-                key = (_report_period(component, balance_date), account)
-                if key not in latest or balance_date > latest[key][0]:
-                    latest[key] = (balance_date, account_type, _decimal(total_value))
+        for account, account_type, balance_date, amount, handle in rows:
+            if not account_filter.matches(account, handle):
+                continue
+            balance = Decimal(amount) / Decimal(100) if cents else _decimal(amount)
+            history.setdefault(account, (account_type, []))[1].append((balance_date, balance))
+    excluded = _balance_exclusions(connection, component, end)
+    balances: list[tuple[str, str, str, Decimal]] = []
+    for account, (account_type, changes) in sorted(history.items()):
+        position = 0
+        current = Decimal(0)
+        removed = excluded.get(account, [])
+        removed_position = 0
+        removed_total = Decimal(0)
+        for point in points:
+            label = point.isoformat()
+            while position < len(changes) and changes[position][0] <= label:
+                current = changes[position][1]
+                position += 1
+            while removed_position < len(removed) and removed[removed_position][0] <= label:
+                removed_total += removed[removed_position][1]
+                removed_position += 1
+            balances.append((label, account, account_type, current - removed_total))
     if component.report_type == 1:
         totals: dict[str, Decimal] = {}
-        for (period, _), (_, _, balance) in latest.items():
-            totals[period] = totals.get(period, Decimal(0)) + balance
-        return ReportTable(
-            ("Period", "Net Worth"),
-            tuple((period, balance) for period, balance in sorted(totals.items())),
-        )
-    return ReportTable(
-        ("Period", "Account", "Account Type", "Balance"),
-        tuple(
-            (period, account, account_type, balance)
-            for (period, account), (_, account_type, balance) in sorted(latest.items())
-        ),
-    )
+        for label, _, _, balance in balances:
+            totals[label] = totals.get(label, Decimal(0)) + balance
+        return ReportTable(("Date", "Net Worth"), tuple(sorted(totals.items())))
+    return ReportTable(("Date", "Account", "Account Type", "Balance"), tuple(sorted(balances)))
 
 
 # Budget item target kind (+0xE0) -> the one table its handle belongs to.
@@ -977,67 +1067,217 @@ def _budget_entity(
     return (kind, row[0]) if row else ("unknown", f"#{entity_qid}")
 
 
+_BUDGET_SELECTED = 0x0010
+_BUDGET_PARENT = 0x0020
+_BUDGET_INCOME = 0x1000
+_BUDGET_REMAINDER = 0x8000
+
+
+def _month_overlap(year: int, month: int, start: date, end: date) -> Decimal:
+    """Fraction of a calendar month inside [start, end], by days."""
+    first = date(year, month, 1)
+    following = date(year + month // 12, month % 12 + 1, 1)
+    last = date.fromordinal(following.toordinal() - 1)
+    low, high = max(first, start), min(last, end)
+    if low > high:
+        return Decimal(0)
+    return Decimal((high - low).days + 1) / Decimal((last - first).days + 1)
+
+
+def _budget_periods(component: QdbReportDefinition, start: date, end: date) -> list:
+    """Return (label, first, last) budget columns: one per month, or the whole range."""
+    if component.interval != "Month":
+        return [("Total", start, end)]
+    periods = []
+    year, month = start.year, start.month
+    while date(year, month, 1) <= end:
+        following = date(year + month // 12, month % 12 + 1, 1)
+        first = max(date(year, month, 1), start)
+        last = min(date.fromordinal(following.toordinal() - 1), end)
+        periods.append((f"{year:04d}-{month:02d}", first, last))
+        year, month = following.year, following.month
+    return periods
+
+
 def _render_budget(connection: sqlite3.Connection, component: QdbReportDefinition) -> ReportTable:
-    """Render budget rows without inventing unavailable budget calculations."""
-    start, end = _type4_date_bounds(connection, component)
-    query = """
-        SELECT b.budget_qid, b.year, b.month, b.budget_name, b.item_index,
-               b.target_qdb_handle, b.flags, b.target_kind, b.budget_amount,
-               b.secondary_amount
-        FROM budgets AS b
-        WHERE date(b.year || '-' || printf('%02d', b.month) || '-01')
-              BETWEEN date(?) AND date(?)
+    """Render Quicken's budget status: actual, budget and difference per budget line.
+
+    Lines follow the selected budget's items marked as budgeted. Parent rows
+    roll up their child lines, and a parent's own remainder is "Everything
+    Else". Partial months are prorated by day. Paycheck actuals need the
+    register-to-paycheck link, which the export does not carry, so they are
+    left empty.
     """
-    parameters: tuple[object, ...] = (start, end)
-    if component.budget is not None:
-        query += " AND b.budget_name = ?"
-        parameters += (component.budget,)
-    query += " ORDER BY b.year, b.month, b.budget_name, b.item_index"
-    rows = []
+    start_text, end_text = _type4_date_bounds(connection, component)
+    start, end = date.fromisoformat(start_text), date.fromisoformat(end_text)
+    budget = connection.execute(
+        "SELECT budget_name FROM budgets WHERE budget_qid = ? LIMIT 1", (component.budget_qid,)
+    ).fetchone()
+    if budget is None:
+        raise UnsupportedReportError(f"{component.name!r}: selected budget is not in the export")
+    periods = _budget_periods(component, start, end)
+    monthly = component.interval == "Month"
+
+    def budget_share(year: int, month: int, first: date, last: date) -> Decimal:
+        # A single-column report budgets the whole budget year of its start date.
+        if not monthly:
+            return Decimal(1) if year == start.year else Decimal(0)
+        return _month_overlap(year, month, first, last)
+
+    lines: dict[int, dict] = {}
     for (
-        budget_qid,
+        item_index,
         year,
         month,
-        budget_name,
-        item_index,
-        entity_qid,
         flags,
-        target_kind,
-        budget_amount,
-        secondary_amount,
-    ) in connection.execute(query, parameters):
-        entity_kind, entity_name = _budget_entity(connection, entity_qid, target_kind, flags)
-        rows.append(
-            (
-                f"{year:04d}-{month:02d}",
-                budget_qid,
-                budget_name,
-                entity_qid,
-                entity_kind,
-                entity_name,
-                item_index,
-                flags,
-                _decimal(budget_amount),
-                _decimal(secondary_amount),
-                bool(flags & 0x0800),
+        kind,
+        category,
+        account,
+        paycheck,
+        cents,
+    ) in connection.execute(
+        """
+        SELECT l.item_index, l.year, l.month, b.flags, l.target_kind, l.category_name,
+               l.account_name, l.paycheck_name, l.budget_amount_cents
+        FROM budget_lines AS l
+        JOIN budgets AS b USING (budget_qid, year, month, item_index)
+        WHERE l.budget_qid = ?
+        ORDER BY l.item_index, l.year, l.month
+        """,
+        (component.budget_qid,),
+    ):
+        shares = [budget_share(year, month, first, last) for _, first, last in periods]
+        if not any(shares):
+            continue
+        line = lines.get(item_index)
+        if line is None:
+            if kind == 0 and category:
+                label = "Everything Else" if flags & _BUDGET_REMAINDER else category
+            elif kind == 1 and account:
+                label = f"FROM {account}"
+            elif kind == 2 and account:
+                label = f"TO {account}"
+            elif kind == 0x11 and account:
+                label = account
+            elif kind == 0x10 and paycheck:
+                label = paycheck
+            else:
+                continue
+            line = lines[item_index] = {
+                "label": label,
+                "category": category,
+                "kind": kind,
+                "account": account,
+                "parent": bool(flags & _BUDGET_PARENT),
+                "remainder": bool(flags & _BUDGET_REMAINDER),
+                "income": bool(flags & _BUDGET_INCOME),
+                "selected": False,
+                "budget": [Decimal(0)] * len(periods),
+            }
+        line["selected"] |= bool(flags & _BUDGET_SELECTED)
+        for position, share in enumerate(shares):
+            if share:
+                line["budget"][position] += abs(Decimal(cents) / 100) * share
+
+    actual: dict[tuple[int, str], Decimal] = {}
+    # Budget transfer and loan lines count every transfer with their account,
+    # including transfers between accounts the report covers.
+    entries = _report_entries(connection, replace(component, transfer_mode="Include all"))
+    for date_value, _, _, label, amount in entries:
+        day = date.fromisoformat(date_value)
+        for position, (_, first, last) in enumerate(periods):
+            if first <= day <= last:
+                actual[(position, label)] = actual.get((position, label), Decimal(0)) + amount
+
+    def line_actual(line: dict, position: int) -> Decimal | None:
+        if line["kind"] == 0x10:
+            return None
+        if line["kind"] == 0x11:
+            key = f"TO {line['account']}"
+        elif line["kind"] == 0 and line["parent"]:
+            prefix = line["category"] + ":"
+            # A budgeted parent covers all spending under it. An unbudgeted
+            # parent only sums its budgeted lines.
+            covered = None
+            if not line["selected"]:
+                covered = {
+                    other["category"]
+                    for other in lines.values()
+                    if other["kind"] == 0 and other["selected"] and not other["parent"]
+                }
+            amount = sum(
+                (
+                    value
+                    for (index, label), value in actual.items()
+                    if index == position
+                    and (label == line["category"] or label.startswith(prefix))
+                    and (covered is None or label in covered)
+                ),
+                Decimal(0),
             )
+            return amount if line["income"] else -amount
+        elif line["kind"] == 0:
+            key = line["category"]
+        else:
+            key = line["label"]
+        amount = actual.get((position, key), Decimal(0))
+        return amount if line["income"] else -amount
+
+    # A parent row's budget is the sum of the lines under it.
+    for line in lines.values():
+        if line["kind"] == 0 and line["parent"]:
+            prefix = line["category"] + ":"
+            line["budget"] = [
+                sum(
+                    (
+                        other["budget"][position]
+                        for other in lines.values()
+                        if other["kind"] == 0
+                        and not other["parent"]
+                        and (
+                            other["category"] == line["category"]
+                            or other["category"].startswith(prefix)
+                        )
+                    ),
+                    Decimal(0),
+                )
+                for position in range(len(periods))
+            ]
+
+    # Show budgeted lines, and parents with a budgeted line under them.
+    def shown(line: dict) -> bool:
+        if line["selected"]:
+            return True
+        if line["kind"] != 0 or not line["parent"]:
+            return False
+        prefix = line["category"] + ":"
+        return any(
+            other["selected"] and other["kind"] == 0 and other["category"].startswith(prefix)
+            for other in lines.values()
         )
-    return ReportTable(
-        (
-            "Period",
-            "Budget QID",
-            "Budget",
-            "Entity QID",
-            "Entity Kind",
-            "Entity Name",
-            "Item Index",
-            "Flags",
-            "Budget Amount",
-            "Secondary Amount",
-            "Rollover Enabled",
-        ),
-        tuple(rows),
-    )
+
+    rows = []
+    for line in lines.values():
+        if not shown(line):
+            continue
+        for position, (label, _, _) in enumerate(periods):
+            spent = line_actual(line, position)
+            planned = line["budget"][position].quantize(Decimal("0.01"))
+            if spent is None:
+                difference = None
+            else:
+                difference = spent - planned if line["income"] else planned - spent
+            rows.append(
+                (
+                    label,
+                    "Income" if line["income"] else "Expense",
+                    line["label"],
+                    spent,
+                    planned,
+                    difference,
+                )
+            )
+    return ReportTable(("Period", "Section", "Line", "Actual", "Budget", "Difference"), tuple(rows))
 
 
 def _render_tag_report(

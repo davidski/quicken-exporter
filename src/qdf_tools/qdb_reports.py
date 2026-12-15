@@ -28,6 +28,8 @@ REPORT_ROUNDING_OFFSET = 0x9E
 REPORT_TRANSFER_MODE_OFFSET = 0x96
 REPORT_SUBCATEGORY_MODE_OFFSET = 0x9A
 REPORT_STATUS_HEADER_WORD_OFFSET = 0x0C
+REPORT_NEXT_RECORD_QID_OFFSET = 0x3C
+REPORT_NEXT_CATALOG_HANDLE_OFFSET = 0x04
 REPORT_STATUS_SELECTION_WORD_OFFSET = 0x10
 REPORT_CUSTOM_START_MONTH_DAY_OFFSET = 0x5A
 REPORT_CUSTOM_START_YEAR_OFFSET = 0x5C
@@ -197,6 +199,10 @@ class QdbReportComponent:
     @property
     def date_range(self) -> str | None:
         """Return a recognized date-range label, if one is known."""
+        # Bit 0x0004 of the option word turns a custom range into "Custom to
+        # date": the stored end date is stale and the range ends today.
+        if self.date_range_code == 0xFFFF and self._setting_word(0x4E) & 0x0004:
+            return "Custom to date"
         return REPORT_DATE_RANGE_NAMES.get(self.date_range_code)
 
     @property
@@ -207,6 +213,10 @@ class QdbReportComponent:
     @property
     def interval(self) -> str | None:
         """Return a recognized report interval label, if one is known."""
+        if self.report_type == 20:
+            # Budget reports with settings word +0xAE = 2 have a column per
+            # month; the others cover the whole range in one column.
+            return "Month" if self._setting_word(0xAE) == 2 else None
         if (
             self.report_type in (1, 2)
             and self.interval_code == 0xFFFF
@@ -217,12 +227,19 @@ class QdbReportComponent:
 
     @property
     def budget(self) -> str | None:
-        """Return the report's selected budget name, when decoded.
-
-        The selected budget is not yet located in the report settings, so budget
-        reports cover every budget and label each row with its budget name.
-        """
+        """Return the report's selected budget name; see ``budget_qid``."""
         return None
+
+    @property
+    def budget_qid(self) -> int | None:
+        """Return the selected budget's ID for budget reports (settings word +0xB6).
+
+        All three observed budget reports select budget 12 and hold 12 there,
+        while other report types hold unrelated values.
+        """
+        if self.report_type != 20:
+            return None
+        return self._setting_word(0xB6)
 
     @property
     def transfer_mode_code(self) -> int:
@@ -390,7 +407,9 @@ class QdbReportComponent:
     @property
     def status_filter_all(self) -> bool:
         """Return whether the status filter admits every cleared state."""
-        return self.status_filter_words in ((0xFFFF, 0xFFFF), (0, 0))
+        # Bit 0 of the header word belongs to the account filter, not status.
+        header, selection = self.status_filter_words
+        return (header | 0x0001, selection) == (0xFFFF, 0xFFFF) or (header, selection) == (0, 0)
 
     @property
     def status_not_cleared(self) -> bool | None:
@@ -488,8 +507,8 @@ class QdbReportComponent:
 
     @property
     def custom_end_date(self) -> date | None:
-        """Decode the custom-range end date when this report uses one."""
-        if self.date_range_code != 0xFFFF:
+        """Decode the custom-range end date; a Custom to date range has none."""
+        if self.date_range != "Custom range":
             return None
         return _decode_custom_date(
             self.settings,
@@ -504,30 +523,30 @@ class QdbReportComponent:
 
     @property
     def category_filter_mode(self) -> str | None:
-        """Interpret category values using the confirmed report controls."""
-        category_values = self.report_filter.groups[7].values
-        if not category_values:
+        """Interpret category values from filter-header word +0x0C bit 1.
+
+        A set bit means the stored categories are the unticked ones. Every
+        observed populated category group has it set; a clear bit is unobserved,
+        so its mode stays unknown.
+        """
+        if not self.report_filter.groups[7].values:
             return "Include values with any categories"
-        if self.report_type == 4:
-            return "Include only selected categories"
-        if self.report_type == 7:
-            return "Include all categories"
-        if self.report_type == 32:
-            return "Include only transactions with selected categories"
-        if self.report_type == 29:
+        if self._filter_header_word(REPORT_STATUS_HEADER_WORD_OFFSET) & 0x0002:
             return "All categories except selected"
-        if self.report_type == 14:
-            return "Include only selected categories"
-        if self.report_type == 13:
-            return "Selected categories only"
         return None
 
     @property
     def account_filter_mode(self) -> str:
-        """Interpret the account filter from the confirmed report controls."""
-        if self.report_type == 7 or (self.report_type == 4 and self.report_filter.groups[7].values):
-            return "Include all accounts"
-        return "Only selected accounts" if self.report_filter.groups[6].values else "All accounts"
+        """Interpret the account filter from filter-header word +0x0C bit 0.
+
+        A set bit means the stored accounts are the unticked ones; a clear bit
+        means they are the ticked ones.
+        """
+        if not self.report_filter.groups[6].values:
+            return "All accounts"
+        if self._filter_header_word(REPORT_STATUS_HEADER_WORD_OFFSET) & 0x0001:
+            return "All accounts except selected"
+        return "Only selected accounts"
 
 
 @dataclass(frozen=True)
@@ -546,6 +565,28 @@ class QdbSavedReport:
     def name(self) -> str:
         """Return the first component name, or an empty string if absent."""
         return self.components[0].name if self.components else ""
+
+    @property
+    def next_catalog_handle(self) -> int | None:
+        """Return the next account/category catalog handle when the report was saved.
+
+        Categories with a handle at or above it were created later.
+        """
+        if len(self.header) < REPORT_NEXT_CATALOG_HANDLE_OFFSET + 4:
+            return None
+        value = struct.unpack_from("<I", self.header, REPORT_NEXT_CATALOG_HANDLE_OFFSET)[0]
+        return value or None
+
+    @property
+    def next_record_qid(self) -> int | None:
+        """Return the next record ID Quicken would assign when the report was saved.
+
+        Records with an ID at or above it were created later, and Quicken leaves
+        them out when the report is viewed as saved.
+        """
+        if len(self.header) < REPORT_NEXT_RECORD_QID_OFFSET + 4:
+            return None
+        return struct.unpack_from("<I", self.header, REPORT_NEXT_RECORD_QID_OFFSET)[0] or None
 
     @property
     def report_type(self) -> int | None:
@@ -705,7 +746,9 @@ CREATE TABLE reports (
     name TEXT NOT NULL,
     report_type INTEGER,
     report_type_name TEXT,
-    component_count INTEGER NOT NULL
+    component_count INTEGER NOT NULL,
+    next_record_qid INTEGER,
+    next_catalog_handle INTEGER
 ) STRICT;
 CREATE TABLE report_components (
     id INTEGER PRIMARY KEY,
@@ -745,6 +788,7 @@ CREATE TABLE report_components (
     category_filter_mode_code INTEGER,
     category_filter_mode TEXT,
     tag_filter_mode TEXT,
+    budget_qid INTEGER,
     UNIQUE(report_id, component_index)
 ) STRICT;
 CREATE TABLE report_filter_groups (
@@ -808,6 +852,7 @@ SELECT
     component.category_filter_mode_code,
     component.category_filter_mode,
     component.tag_filter_mode,
+    component.budget_qid,
     (
         SELECT COUNT(*)
         FROM report_filter_values AS value
@@ -898,8 +943,8 @@ def write_qdb_reports_to_sqlite(
             report_cursor = connection.execute(
                 """INSERT INTO reports(
                     qdb_index, qdb_qid, name, report_type, report_type_name,
-                    component_count
-                ) VALUES (?, ?, ?, ?, ?, ?)""",
+                    component_count, next_record_qid, next_catalog_handle
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
                 (
                     report.qdb_index,
                     report.qdb_qid,
@@ -911,6 +956,8 @@ def write_qdb_reports_to_sqlite(
                         else None
                     ),
                     len(report.components),
+                    report.next_record_qid,
+                    report.next_catalog_handle,
                 ),
             )
             for component in report.components:
@@ -931,8 +978,8 @@ def write_qdb_reports_to_sqlite(
                         status_reconciled, status_filter_all,
                         account_filter_mode,
                         category_filter_mode_code, category_filter_mode,
-                        tag_filter_mode
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                        tag_filter_mode, budget_qid
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                     (
                         report_cursor.lastrowid,
                         component.index,
@@ -974,6 +1021,7 @@ def write_qdb_reports_to_sqlite(
                         component.category_filter_mode_code,
                         component.category_filter_mode,
                         component.tag_filter_mode,
+                        component.budget_qid,
                     ),
                 )
                 for group in component.report_filter.groups:
@@ -1044,6 +1092,11 @@ class QdbReportDefinition:
     category_filter_mode: str | None
     filter_groups: dict[int, QdbReportFilterGroup]
     budget: str | None = None
+    next_record_qid: int | None = None
+    next_catalog_handle: int | None = None
+    as_saved: bool = False
+    heading_column: str | None = None
+    budget_qid: int | None = None
 
     def filter_group(self, index: int) -> QdbReportFilterGroup:
         """Return one decoded filter group; absent groups are empty."""
@@ -1078,7 +1131,9 @@ def load_qdb_report_component(
                    component.status_not_cleared, component.status_newly_cleared,
                    component.status_newly_reconciled, component.status_reconciled,
                    component.status_filter_all, component.account_filter_mode,
-                   component.category_filter_mode
+                   component.category_filter_mode, definition.next_record_qid,
+                   definition.next_catalog_handle, component.heading_column,
+                   component.budget_qid
             FROM report_components AS component
             JOIN reports AS definition
               ON definition.id = component.report_id
@@ -1153,6 +1208,10 @@ def load_qdb_report_component(
         status_filter_all,
         account_filter_mode,
         category_filter_mode,
+        next_record_qid,
+        next_catalog_handle,
+        heading_column,
+        budget_qid,
     ) = row
     return QdbReportDefinition(
         index=index,
@@ -1179,4 +1238,8 @@ def load_qdb_report_component(
         account_filter_mode=account_filter_mode,
         category_filter_mode=category_filter_mode,
         filter_groups=groups,
+        next_record_qid=next_record_qid,
+        next_catalog_handle=next_catalog_handle,
+        heading_column=heading_column,
+        budget_qid=budget_qid,
     )

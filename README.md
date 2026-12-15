@@ -220,7 +220,9 @@ Export-QdfReport `
   -Report 'Grocery expenses'
 ```
 
-You can also run the Python script directly:
+You can also run the Python script directly. Add `--as-saved` to match a
+report Quicken opens with "View the report as I saved it": categories created
+after the report was saved are then left out.
 
 ```sh
 uv run --script scripts/reproduce_qdb_report.py quicken.sqlite --list

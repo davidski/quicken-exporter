@@ -18,7 +18,7 @@ def _report_extract(
     report_type: int = 13,
     category_ref: int | None = None,
     report_option: int = 0,
-    status_words: tuple[int, int] | None = None,
+    status_words: tuple[int, int] = (0xFFFE, 0xFFFF),
     group9_ref: int | None = None,
 ) -> bytes:
     filter_size = (
@@ -34,9 +34,8 @@ def _report_extract(
         struct.pack_into("<H", report_filter, 0x18 + 9 * 2, 1)
         group9_offset = 0x118 + (2 if category_ref is not None else 0)
         struct.pack_into("<H", report_filter, group9_offset, group9_ref)
-    if status_words is not None:
-        struct.pack_into("<H", report_filter, 0x0C, status_words[0])
-        struct.pack_into("<H", report_filter, 0x10, status_words[1])
+    struct.pack_into("<H", report_filter, 0x0C, status_words[0])
+    struct.pack_into("<H", report_filter, 0x10, status_words[1])
 
     record = bytearray(466 + len(report_filter))
     struct.pack_into("<IIIIII", record, 0, 66, 6381, 12, 124, 1, len(record))
@@ -225,7 +224,10 @@ DISPLAY_CONTROL_CASES = [
     pytest.param(
         {"category_ref": 14},
         {},
-        {"category_filter_mode_code": None, "category_filter_mode": "Selected categories only"},
+        {
+            "category_filter_mode_code": None,
+            "category_filter_mode": "All categories except selected",
+        },
         id="selected-categories",
     ),
     pytest.param(
@@ -245,8 +247,8 @@ DISPLAY_CONTROL_CASES = [
         {
             "header_setting": "Sort by: Account/Date",
             "sort_by": "Account/Date",
-            "account_filter_mode": "Include all accounts",
-            "category_filter_mode": "Include all categories",
+            "account_filter_mode": "Only selected accounts",
+            "category_filter_mode": "All categories except selected",
             "transfer_mode": "Exclude internal",
             "subcategory_mode": "Show all",
             **ALL_STATUSES,
@@ -260,13 +262,14 @@ DISPLAY_CONTROL_CASES = [
             "report_type": 4,
             "category_ref": 14,
             "report_option": 0x020B,
+            "status_words": (0xFFFF, 0xFFFF),
         },
         {0x96: 1, 0x9A: 3},
         {
             "subtotal": "Don't subtotal",
             "sort_by": "Date/Account",
-            "account_filter_mode": "Include all accounts",
-            "category_filter_mode": "Include only selected categories",
+            "account_filter_mode": "All accounts except selected",
+            "category_filter_mode": "All categories except selected",
             "transfer_mode": "Include all",
             "subcategory_mode": "Show all",
         },
@@ -321,7 +324,7 @@ DISPLAY_CONTROL_CASES = [
             "heading_row": "Category",
             "heading_column": "Don't subtotal",
             "subtotal": "Don't subtotal",
-            "category_filter_mode": "Include only selected categories",
+            "category_filter_mode": "All categories except selected",
             "transfer_mode": "Exclude all",
             "subcategory_mode": "Show all",
             "status_not_cleared": None,
@@ -412,3 +415,42 @@ def test_parse_qdb_reports_decodes_display_controls(tmp_path, extract, settings,
     component = _component(tmp_path, settings, **extract)
 
     assert {name: getattr(component, name) for name in expected} == expected
+
+
+@pytest.mark.parametrize(
+    ("header_word", "mode"),
+    [(0xFFFE, "Only selected accounts"), (0xFFFF, "All accounts except selected")],
+)
+def test_account_filter_direction_comes_from_header_bit_0(tmp_path, header_word, mode):
+    component = _component(tmp_path, status_words=(header_word, 0xFFFF))
+
+    assert component.account_filter_mode == mode
+    assert component.status_filter_all
+
+
+def test_category_filter_with_bit_1_clear_is_unknown(tmp_path):
+    component = _component(tmp_path, category_ref=14, status_words=(0xFFFC, 0xFFFF))
+
+    assert component.category_filter_mode is None
+
+
+def test_next_record_qid_comes_from_report_header(tmp_path):
+    data = bytearray(_report_extract())
+    struct.pack_into("<I", data, 16 + 8 + 0x3C, 12850)
+    source = tmp_path / "qdb-reports.bin"
+    source.write_bytes(data)
+
+    assert parse_qdb_reports(source)[0].next_record_qid == 12850
+
+
+def test_custom_to_date_ignores_the_stored_end_date(tmp_path):
+    component = _component(
+        tmp_path,
+        {0x5A: 0x0101, 0x5C: 0x0078, 0x5E: 0x0312, 0x60: 0x007D},
+        date_range=0xFFFF,
+        report_option=0x020F,
+    )
+
+    assert component.date_range == "Custom to date"
+    assert component.custom_start_date.isoformat() == "2020-01-01"
+    assert component.custom_end_date is None

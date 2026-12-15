@@ -96,7 +96,7 @@ timestamp as a substitute.
 `source_as_of` is the source QDF's modification time: use it to say
 how fresh the data is, and report it as unavailable when absent.
 
-`schema_version` identifies the export; this reference describes 73. Tables
+`schema_version` identifies the export; this reference describes 74. Tables
 are `STRICT`; a `malformed database schema` error means the reader's SQLite is
 older than 3.37. The saved-report tables always exist (empty without
 reports). Native account handles appear only when the QDF
@@ -581,10 +581,23 @@ Then inspect `report_components`, `report_filter_groups`, and
 `semantic_kind` `account`, `category` or `tag`. Filter
 values use native `entity_ref` handles; resolve accounts through
 `accounts.qdb_handle` and categories through `categories.qdb_handle`.
+A stored list is not always the selection. `account_filter_mode` is
+`Only selected accounts` when the list holds the ticked accounts and
+`All accounts except selected` when it holds the unticked ones. A populated
+category list holds the unticked categories. For an except-selected account
+list, also leave out accounts with `record_qid >= reports.next_record_qid`:
+they were created after the report was saved. Categories with
+`qdb_handle >= reports.next_catalog_handle` are also newer than the report;
+Quicken leaves them out only when its Saved Report Alert is answered with
+"View the report as I saved it".
 When reproducing report totals, exclude resolved accounts where
 `accounts.is_closed = 1` or `accounts.is_separate = 1` unless the user
 explicitly requests those accounts. This is a result filter only; never modify
 the saved report definition.
+Budget reports select one budget through `report_components.budget_qid`. Their
+budget lines are the items flagged `0x10` in the months the report covers. A
+one-column budget report uses the whole budget year of its start date; a
+monthly one prorates partial months by day.
 `report_settings` is a decoded convenience view, not a complete renderer:
 date ranges, columns, grouping, subtotals, and some filter semantics may not
 be fully decoded. Reproduce a report from ledger data only after confirming
