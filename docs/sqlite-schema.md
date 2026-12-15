@@ -6,7 +6,7 @@ What the export database contains. The source of truth is `SCHEMA` in
 The home inventory export is a separate database; see
 [qhi-sqlite-schema.md](qhi-sqlite-schema.md).
 
-Current `schema_version`: **74**. Every export has the same tables; the
+Current `schema_version`: **75**. Every export has the same tables; the
 saved-report tables are empty when the source has no saved reports. Schema
 changes in each release are listed in the [changelog](../CHANGELOG.md).
 
@@ -399,7 +399,6 @@ Saved paycheck definitions and their lines. Decoded from Quicken 27.1 only.
 | `account_id`, `category_id` | The resolved target. |
 | `target_qdb_handle` | Quicken's handle for the target. |
 | `line_type` | Quicken's line type. 1 counts toward gross; 2 and 6 are 401(k) lines. Other values are unknown. |
-| `flags` | Quicken's raw line flags. |
 | `amount` | Line amount. |
 
 ### `scheduled_transactions`
@@ -487,7 +486,13 @@ Monthly budget amounts. Primary key `(budget_qid, year, month, item_index)`.
 | `target_qdb_handle` | Handle of the target, in the table that `target_kind` names. |
 | `group_id` | Budget group: the row's own ID on a group row, otherwise its group. 0 for no group. |
 | `group_name` | Group name: `category_groups.name`, or `Paychecks`, `Loan Payments` or `Savings Goals`. |
-| `flags` | Quicken's line flags; see below. |
+| `is_group_row` | 1 for a budget group row. |
+| `is_budgeted` | 1 when the line is in the budget. |
+| `is_parent_rollup` | 1 for a parent category's rollup line. |
+| `is_everything_else` | 1 for a parent's own remainder line (Quicken's "Everything Else"). |
+| `is_whole_parent` | 1 for a budgeted rollup line whose remainder is not budgeted: its own amount is the budget for the whole subtree. |
+| `is_income` | 1 for an income line. |
+| `rollover_enabled` | 1 when rollover is enabled. |
 | `budget_amount` | Budgeted amount. |
 | `secondary_amount` | Manual rollover amount, if set. |
 
@@ -499,15 +504,10 @@ Monthly budget amounts. Primary key `(budget_qid, year, month, item_index)`.
 | 17 | Loan payment | `accounts.record_qid` |
 | 18 | Savings goal | `accounts.qdb_handle` |
 
-| Flag | Meaning |
-|---|---|
-| `0x0001` | Budget group row. |
-| `0x0010` | Category is in the budget. |
-| `0x0020` | Rollup line for a parent category. |
-| `0x0800` | Rollover enabled. |
-
-- **Rollup lines** (`0x0020`) show what Quicken shows: the parent's own lines
-  plus the lines of its in-budget descendants. Leave them out before summing.
+- **Rollup lines** (`is_parent_rollup = 1`) show what Quicken shows: the
+  parent's own lines plus the lines of its in-budget descendants. Leave them
+  out before summing, except whole-parent lines (`is_whole_parent = 1`): their
+  amount is the parent's budget and nothing under them is budgeted.
 - **Group membership is per year**, so a line can sit in a different group
   than its category's current `group_id`.
 - **Budget years** have 12 months from the budget's start month. Only
@@ -552,7 +552,8 @@ Quicken's saved reports, mainly for reproducing them.
 names. It adds `category_id` and `category_name` (the parent's, for a
 `:ZZZZZ` line), `account_id` and `account_name` (for transfer, loan and
 savings-goal lines; an orphaned account has a name but no id), `paycheck_name`, `is_parent_remainder` (1 for a `:ZZZZZ`
-line), `rollover_enabled` and `has_manual_rollover_amount`. Every budget line
+line), the `is_*` line columns except `is_group_row`, `rollover_enabled`
+and `has_manual_rollover_amount`. Every budget line
 is kept. `category_status` says what the line resolved to:
 
 | `category_status` | Meaning |

@@ -27,7 +27,7 @@ description: Query user-selected SQLite databases containing Quicken extracts fo
    - `export_date` is the date the database was
      written. `source_as_of` is the source QDF's modification time. Neither is
      the end of the data's date coverage.
-   - If `schema_version` is not 74, say that this skill's table and column
+   - If `schema_version` is not 75, say that this skill's table and column
      names may not match, and check the actual schema before every query.
 4. **Use the right ledger.** Use `transactions` as the register-first surface
    for ordinary analysis and `transactions.payee` for displayed payees. Use
@@ -52,7 +52,7 @@ description: Query user-selected SQLite databases containing Quicken extracts fo
      reported positions; share and cost figures computed from their
      transactions may not match Quicken. `fi_bid` groups accounts by institution.
    - Flags: treat `is_*` and `is_backfill_cash` as booleans, and `NULL` as
-     unknown. Decode budget `flags` as a bitmask.
+     unknown.
    - Splits: aggregate split rows and exclude the `--Split--` parent. For
      unsplit transactions, use the transaction row.
    - Categories: join through `category_id` and roll up through
@@ -73,10 +73,11 @@ description: Query user-selected SQLite databases containing Quicken extracts fo
 8. **Disambiguate budgets and limit report claims.** Enumerate budget coverage
    before reading amounts; if multiple budgets overlap the requested range, ask
    the user to choose. Preserve category hierarchy: parent categories carry
-   a rollup row (`flags & 0x0020`) alongside their own-amount row. The rollup
-   is computed from the parent's rows and those of its in-budget descendants
-   and is not additive with them, so exclude rollup rows before summing (see the
-   reference). Saved reports may lack
+   a rollup row (`is_parent_rollup = 1`) alongside their own-amount row. The
+   rollup is computed from the parent's rows and those of its in-budget
+   descendants and is not additive with them, so exclude rollup rows before
+   summing, but keep whole-parent rows (`is_whole_parent = 1`), which carry the
+   parent's only budget (see the reference). Saved reports may lack
    date, grouping, subtotal, or filter semantics; reproduce them only when the
    requested semantics are confirmed.
 9. **Preserve precision and unknowns.** Prefer integer cents (`*_cents`, e.g.
@@ -114,7 +115,7 @@ before using them and report deliberate differences:
   residue of historical or zero-amount rows, so compare against a prior extract
   rather than expecting zero)
 
-**This skill describes `schema_version` 74.** The saved-report tables always
+**This skill describes `schema_version` 75.** The saved-report tables always
 exist and are empty when the source has none. Rows have no guaranteed order,
 so always use `ORDER BY`. Tables are `STRICT` and need SQLite 3.37 or later. Native exports fill `transactions.tag` and
 `transaction_splits.tag` from the `tags` catalog. The catalog includes `qdb_handle`,

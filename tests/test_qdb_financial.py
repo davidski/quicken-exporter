@@ -435,9 +435,11 @@ def test_export_keeps_catalog_accounts_missing_from_the_native_list(tmp_path):
         assert db.execute("SELECT * FROM account_orphans").fetchall() == [(6, "ACCT_9", "Banking")]
         db.executemany(
             "INSERT INTO budgets(budget_qid, budget_name, budget_date, fiscal_year, year, "
-            "month, item_count, item_index, target_qdb_handle, flags, target_kind, "
-            "group_id, budget_amount, secondary_amount) "
-            "VALUES (1, 'Plan', '2026-01-01', 2026, 2026, 1, 3, ?, ?, 0, ?, 0, '0', '0')",
+            "month, item_count, item_index, target_qdb_handle, is_group_row, is_budgeted, "
+            "is_parent_rollup, is_everything_else, is_whole_parent, is_income, "
+            "rollover_enabled, target_kind, group_id, budget_amount, secondary_amount) "
+            "VALUES (1, 'Plan', '2026-01-01', 2026, 2026, 1, 3, ?, ?, 0, 0, 0, 0, 0, 0, 0, ?, 0, "
+            "'0', '0')",
             [(0, 5, 2), (1, 6, 2), (2, 6, 0)],
         )
         assert db.execute(

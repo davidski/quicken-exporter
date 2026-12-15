@@ -62,7 +62,6 @@ def parse_qdb_paychecks(path: str | Path) -> list[dict[str, object]]:
                     "target_qdb_handle": target_qdb_handle,
                     "amount_cents": amount_cents,
                     "line_type": (flags >> 6) & 0xF,
-                    "flags": flags,
                 }
             )
         gross_cents = (
@@ -102,7 +101,6 @@ def write_qdb_paychecks_to_sqlite(source: str | Path, destination: str | Path) -
                     line["line_number"],
                     line["target_qdb_handle"],
                     line["line_type"],
-                    line["flags"],
                     _dollars(line["amount_cents"]),
                 )
             )
@@ -139,9 +137,9 @@ def write_qdb_paychecks_to_sqlite(source: str | Path, destination: str | Path) -
         )
         connection.executemany(
             "INSERT INTO paycheck_splits("
-            "paycheck_qdb_handle, line_number, target_qdb_handle, line_type, flags, amount, "
+            "paycheck_qdb_handle, line_number, target_qdb_handle, line_type, amount, "
             "target_kind, category_id, account_id) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
             (
                 (
                     (*row, "account", None, account_ids[row[2]])
