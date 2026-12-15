@@ -1304,6 +1304,54 @@ def test_investment_value_is_the_sum_of_rounded_positions(tmp_path):
         ).fetchone() == (10, 200, 210)
 
 
+def test_cash_only_register_rows_move_investment_cash(tmp_path):
+    destination = tmp_path / "export.sqlite"
+    write_transactions(destination, [], accounts=[("Brokerage", None)])
+    investment_rows = [
+        # date, register key, type, amount, native cash balance after the row
+        ("2024-01-02", 1, "XIn", "100", "100"),
+        ("2024-01-03", 2, "XOut", "-60", "40"),
+        # Same day as a cash-only +25 that the native balance already includes.
+        ("2024-01-05", 3, "ReinvDiv", "0", "25"),
+        # Same day as a cash-only -10 that the native balance does not include yet.
+        ("2024-01-06", 4, "XIn", "10", "35"),
+    ]
+    cash_only_rows = [
+        ("2024-01-04", "-40"),  # after the last native row before it: Quicken ends at zero
+        ("2024-01-05", "25"),
+        ("2024-01-06", "-10"),
+    ]
+    with sqlite3.connect(destination) as db:
+        for date, key, transaction_type, amount, native in investment_rows:
+            db.execute(
+                "INSERT INTO investment_transactions(account_id, register_key, transaction_date, "
+                "transaction_type, shares, price, investment_amount, transaction_amount, "
+                "native_cash_balance) "
+                "SELECT id, ?, ?, ?, '0', '0', ?, ?, ? FROM accounts",
+                (key, date, transaction_type, amount, amount, native),
+            )
+        for date, amount in cash_only_rows:
+            db.execute(
+                "INSERT INTO transactions(account_id, transaction_date, amount, payee, memo) "
+                "SELECT id, ?, ?, 'Balance Offset Tx', 'Closing Account' FROM accounts",
+                (date, amount),
+            )
+
+    write_qdb_investment_balance_periods_to_sqlite(None, destination)
+
+    with sqlite3.connect(destination) as db:
+        assert db.execute(
+            "SELECT balance_date, cash_balance_cents FROM investment_account_balance_periods "
+            "ORDER BY balance_date"
+        ).fetchall() == [
+            ("2024-01-02", 10000),
+            ("2024-01-03", 4000),
+            ("2024-01-04", 0),
+            ("2024-01-05", 2500),
+            ("2024-01-06", 2500),
+        ]
+
+
 def test_investment_leg_links_to_split_parent_named_only_by_sidecar(tmp_path, monkeypatch):
     source = tmp_path / "extract"
     source.mkdir()
