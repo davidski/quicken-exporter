@@ -296,7 +296,7 @@ def test_renderer_registry_exposes_type4_renderer():
     renderer = get_report_renderer(4)
 
     assert renderer.report_type == 4
-    assert supported_report_types() == (1, 2, 4, 7, 11, 13, 14, 20, 29, 32, 47, 55)
+    assert supported_report_types() == (1, 2, 4, 7, 9, 11, 13, 14, 20, 29, 32, 47, 55)
 
 
 def _capital_gains_database(tmp_path):
@@ -497,6 +497,132 @@ def test_capital_gains_rejects_unmodelled_basis_history(tmp_path):
 
     with pytest.raises(UnsupportedReportError, match="RtrnCap"):
         reproduce_saved_report(database, "Capital gains test", tmp_path / "out.tsv")
+
+
+def _investment_transactions_database(tmp_path):
+    """A saved Investment Transactions report (type 9) over one selected account."""
+    database = _capital_gains_database(tmp_path)
+    with sqlite3.connect(database) as connection:
+        connection.executescript(
+            """
+            UPDATE report_components SET name = 'Investment test', report_type = 9;
+            DROP TABLE investment_transactions;
+            ALTER TABLE accounts ADD COLUMN account_type TEXT;
+            UPDATE accounts SET account_type = 'Investing';
+            INSERT INTO accounts VALUES (3, 'Checking', 12, 1, 'Banking');
+            CREATE TABLE transactions(id INTEGER PRIMARY KEY, account_id INTEGER,
+                transaction_date TEXT, amount TEXT, category TEXT, memo TEXT,
+                commission TEXT, transfer_account TEXT);
+            CREATE TABLE investment_transactions(transaction_id INTEGER, transaction_type TEXT,
+                security_id INTEGER, shares TEXT, price TEXT, transaction_amount TEXT,
+                cost_basis_amount TEXT, transfer_account_qdb_handle INTEGER);
+            CREATE TABLE investment_account_balance_periods(account_id INTEGER,
+                balance_date TEXT, next_balance_date TEXT, cash_balance TEXT,
+                investment_value TEXT);
+            INSERT INTO investment_account_balance_periods VALUES
+                (1, '2024-06-01', '2025-03-01', '50.00', '200.00'),
+                (1, '2025-03-01', NULL, '70.00', '260.00'),
+                (2, '2024-06-01', NULL, '999.00', '999.00');
+            """
+        )
+        # (id, account, date, action, security, shares, price, amount, basis, memo,
+        #  commission, transfer account)
+        entries = [
+            (1, 1, "2025-01-05", "Bought", 1, "2", "10.4", "-20.80", "20.80", None, None, None),
+            (2, 1, "2025-01-05", None, None, None, None, "0.00", None, None, None, "Brokerage"),
+            (3, 1, "2025-02-01", "Sold", 1, "-1", "12", "11.90", "-10.40", "Trim", "0.10", None),
+            (4, 1, "2025-02-01", "Sold", 1, "-0.5", "12", "6.00", "6.00", None, None, None),
+            (5, 1, "2025-02-10", "ReinvDiv", 1, "0.25", "12", "3.00", "3.00", None, None, None),
+            (6, 1, "2025-03-01", "Added", 1, "5", "8", "-60.00", "40.00", "In", None, None),
+            (7, 1, "2025-03-01", "Removed", 1, "-1", "0", "9.00", "0.00", None, None, None),
+            (8, 1, "2025-03-02", "XIn", None, "0", "0", "100.00", "100.00", None, None, None),
+            (9, 1, "2025-03-03", "IntIncX", None, "0", "0", "1.50", "0.00", None, None, None),
+            (10, 1, "2025-03-04", "SoldX", 1, "-2", "15", "30.00", "-24.00", None, None, None),
+            (11, 1, "2025-03-05", "Bought", 1, "1", "10", "-10.05", "10.00", None, None, None),
+            (12, 1, "2024-12-31", "Bought", 1, "1", "10", "-10.00", "10.00", None, None, None),
+            (13, 2, "2025-03-05", "Bought", 1, "1", "10", "-10.00", "10.00", None, None, None),
+        ]
+        for (
+            ref,
+            account,
+            day,
+            action,
+            security,
+            shares,
+            price,
+            amount,
+            basis,
+            memo,
+            commission,
+            transfer,
+        ) in entries:
+            category = "Fees" if ref == 2 else "_IntInc" if action == "IntIncX" else None
+            connection.execute(
+                "INSERT INTO transactions VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                (ref, account, day, amount, category, memo, commission, transfer),
+            )
+            if action:
+                connection.execute(
+                    "INSERT INTO investment_transactions VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                    (
+                        ref,
+                        action,
+                        security,
+                        shares,
+                        price,
+                        amount,
+                        basis,
+                        None if action not in ("XIn", "IntIncX", "SoldX") else 12,
+                    ),
+                )
+    return database
+
+
+def test_investment_transactions_render_continuation_total_and_balance_rows(tmp_path):
+    database = _investment_transactions_database(tmp_path)
+    output = tmp_path / "investment.tsv"
+
+    assert reproduce_saved_report(database, "Investment test", output) == 22
+    with output.open(newline="", encoding="utf-8") as stream:
+        rows = ["|".join(row).rstrip("|") for row in csv.reader(stream, delimiter="\t")]
+
+    assert rows == [
+        "Date|Account|Action|Security|Symbol|Category|Memo|Quote/Price|Shares|Commission"
+        "|Cash|Amount Invested|Cash+Invest",
+        "BALANCE 2024-12-31|||||||||0.00|50.00|200.00|250.00",
+        "2025-01-05|Brokerage|Bought|Fund|FND|||10.400|2.000||-20.80|20.80",
+        # A zero-amount cash entry prints blank.
+        "2025-01-05|Brokerage|Cash|-Cash-||[Brokerage]",
+        "2025-02-01|Brokerage|Sold|Fund|FND||Trim|12.000|-1.000|0.10|10.40|-10.40",
+        "||||FND|_RlzdGain|Trim||||1.50|0.00|1.50",
+        # A positive basis on a sale means the lots had none.
+        "2025-02-01|Brokerage|Sold|Fund|FND|||12.000|-0.500||0.00|0.00",
+        "||||FND|_RlzdGain|||||6.00|0.00|6.00",
+        "2025-02-10|Brokerage|ReinvDiv|Fund|FND|||12.000|0.250||-3.00|3.00",
+        "||||FND|_DivInc|||||3.00||3.00",
+        "2025-03-01|Brokerage|Added|Fund|FND|[Brokerage]|In|8.000|5.000||-40.00|40.00",
+        "||||FND|[Brokerage]|In||||40.00||40.00",
+        "2025-03-01|Brokerage|Removed|Fund|FND|[Brokerage]|||-1.000",
+        "2025-03-02|Brokerage|XIn|-Cash-||[Checking]|||||100.00||100.00",
+        "2025-03-03|Brokerage|IntIncX|-Cash-||_IntInc|||||1.50||1.50",
+        "|||||[Checking]|||||-1.50||-1.50",
+        "2025-03-04|Brokerage|SoldX|Fund|FND|[Checking]||15.000|-2.000||24.00|-24.00",
+        "||||FND|_RlzdGain|||||6.00|0.00|6.00",
+        "||||FND|[Checking]|||||-30.00|0.00|-30.00",
+        "2025-03-05|Brokerage|Bought|Fund|FND|||10.000|1.000||-10.00|10.00",
+        "||||FND||||||0.00|0.00",
+        "TOTAL 2025-01-01 - 2025-12-31|||||||||0.10|87.10|39.40|126.50",
+        "BALANCE 2025-12-31|||||||||0.00|70.00|260.00|330.00",
+    ]
+
+
+def test_investment_transactions_reject_unmodelled_action(tmp_path):
+    database = _investment_transactions_database(tmp_path)
+    with sqlite3.connect(database) as connection:
+        connection.execute("UPDATE investment_transactions SET transaction_type = 'RtrnCap'")
+
+    with pytest.raises(UnsupportedReportError, match="RtrnCap"):
+        reproduce_saved_report(database, "Investment test", tmp_path / "out.tsv")
 
 
 def test_reproduce_saved_report_rejects_unregistered_report_type(tmp_path):

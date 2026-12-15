@@ -38,6 +38,7 @@ REPORT_TYPE_RULES = {
         supported_reports=(),
     ),
     7: ReportTypeRule(7, "itemized-category", ()),
+    9: ReportTypeRule(9, "investment-transactions", ()),
     11: ReportTypeRule(11, "capital-gains", ()),
     13: ReportTypeRule(13, "cash-flow", ()),
     14: ReportTypeRule(14, "expense-summary", ()),
@@ -1920,11 +1921,210 @@ class CapitalGainsRenderer:
         )
 
 
+INVESTMENT_TRANSACTION_COLUMNS = (
+    "Date",
+    "Account",
+    "Action",
+    "Security",
+    "Symbol",
+    "Category",
+    "Memo",
+    "Quote/Price",
+    "Shares",
+    "Commission",
+    "Cash",
+    "Amount Invested",
+    "Cash+Invest",
+)
+# Actions that move shares: Cash and Amount Invested carry the cost basis.
+_INVESTMENT_SHARE_ACTIONS = frozenset(
+    {"Added", "Bought", "ReinvDiv", "Removed", "ShtSell", "Sold", "SoldX"}
+)
+# Cash-only actions: the amount is cash, nothing is invested.
+_INVESTMENT_CASH_ACTIONS = frozenset({"ContribX", "Div", "IntIncX", "WithdrwX", "XIn", "XOut"})
+_INVESTMENT_INCOME_CATEGORIES = {"Div": "_DivInc", "ReinvDiv": "_DivInc", "IntIncX": "_IntInc"}
+
+
+def _price_text(value: str | None) -> str | None:
+    """Quote/Price and Shares print to three places, and blank when zero."""
+    number = _decimal(value)
+    return f"{number.quantize(Decimal('0.001'), rounding=ROUND_HALF_UP):f}" if number else None
+
+
+def _investment_transaction_rows(account: str, row: sqlite3.Row) -> list[tuple[object, ...]]:
+    """Render one register entry as its main line and any continuation lines."""
+    action = row["action"]
+    memo = row["memo"]
+    symbol = row["symbol"]
+    transfer = f"[{row['transfer_account']}]" if row["transfer_account"] else None
+    amount = _decimal(row["amount"])
+    lines: list[tuple[object, ...]] = []
+
+    def line(category, cash, invested, *, main=False):
+        total = (cash or 0) + (invested or 0)
+        main_cells = (
+            (
+                date.fromisoformat(row["transaction_date"]),
+                account,
+                action,
+                row["security"] or "-Cash-",
+            )
+            if main
+            else (None, None, None, None)
+        )
+        commission = _decimal(row["commission"]) if row["commission"] else None
+        price = (_price_text(row["price"]), _price_text(row["shares"]), commission)
+        lines.append(
+            (
+                *main_cells,
+                symbol,
+                category,
+                memo,
+                *(price if main else (None, None, None)),
+                cash,
+                invested,
+                total or None,
+            )
+        )
+
+    if action in _INVESTMENT_SHARE_ACTIONS:
+        basis = _decimal(row["cost_basis"])
+        if action in ("Added", "Removed"):
+            # A share transfer is booked to the account itself; zero basis prints blank.
+            own = f"[{account}]"
+            line(own, -basis or None, basis or None, main=True)
+            if basis:
+                line(own, basis, None)
+            return lines
+        if action in ("Sold", "SoldX") and basis > 0:
+            # A sale out of lots with no basis stores its proceeds here; Quicken prints 0.00.
+            basis = Decimal(0)
+        category = transfer if action == "SoldX" else None
+        line(category, -basis, basis, main=True)
+        if action == "ReinvDiv":
+            line("_DivInc", amount, None)
+        elif action in ("Sold", "SoldX"):
+            gain = amount + basis
+            if gain:
+                line("_RlzdGain", gain, Decimal(0))
+            if action == "SoldX":
+                line(transfer, -amount, Decimal(0))
+        elif action == "Bought" and abs(amount) != basis:
+            # ponytail: Quicken prints a 0.00 line when cost and basis differ; why is unknown.
+            line(None, Decimal(0), Decimal(0))
+        return lines
+    if action in _INVESTMENT_CASH_ACTIONS or action == "Cash":
+        category = _INVESTMENT_INCOME_CATEGORIES.get(action) or transfer or row["category"]
+        line(category, amount or None, None, main=True)
+        if action == "IntIncX":
+            line(transfer, -amount, None)
+        return lines
+    raise UnsupportedReportError(
+        f"investment transactions: {action} on {row['transaction_date']} is not modelled"
+    )
+
+
+def _investment_transactions_table(
+    connection: sqlite3.Connection, component: QdbReportDefinition
+) -> ReportTable:
+    """Build the account-then-date register listing with Quicken's total row."""
+    # ponytail: transfer and subcategory settings are not decoded for this type and
+    # are not checked; only one saved sample is known.
+    if not component.status_filter_all:
+        raise UnsupportedReportError(f"{component.name!r}: status filters are not implemented")
+    if any(component.filter_group(index).values for index in range(16) if index != 6):
+        raise UnsupportedReportError(f"{component.name!r}: only account filters are implemented")
+    start, end = _type4_date_bounds(connection, component)
+    account_filter = _report_account_filter(connection, component, strict=True)
+    connection.row_factory = sqlite3.Row
+    try:
+        # Register rows with no investment action are Quicken's "Cash" action.
+        entries = connection.execute(
+            """
+            SELECT a.name AS account, a.qdb_handle AS handle, t.transaction_date,
+                   COALESCE(it.transaction_type, 'Cash') AS action,
+                   s.name AS security, s.symbol, t.category, t.memo, it.price, it.shares,
+                   t.commission, COALESCE(it.transaction_amount, t.amount) AS amount,
+                   it.cost_basis_amount AS cost_basis,
+                   COALESCE(t.transfer_account, x.name) AS transfer_account
+            FROM transactions AS t
+            JOIN accounts AS a ON a.id = t.account_id
+            LEFT JOIN investment_transactions AS it ON it.transaction_id = t.id
+            LEFT JOIN securities AS s ON s.id = it.security_id
+            LEFT JOIN accounts AS x ON x.qdb_handle = it.transfer_account_qdb_handle
+            WHERE a.account_type = 'Investing' AND t.transaction_date BETWEEN ? AND ?
+            ORDER BY a.name, t.transaction_date, t.id
+            """,
+            (start, end),
+        ).fetchall()
+    finally:
+        connection.row_factory = None
+    rows: list[tuple[object, ...]] = []
+    for entry in entries:
+        if account_filter.matches(entry["account"], entry["handle"]):
+            rows.extend(_investment_transaction_rows(entry["account"], entry))
+    totals = [sum((row[i] or Decimal(0) for row in rows), Decimal(0)) for i in (9, 10, 11, 12)]
+    opening = date.fromordinal(date.fromisoformat(start).toordinal() - 1).isoformat()
+    return ReportTable(
+        INVESTMENT_TRANSACTION_COLUMNS,
+        (
+            _investment_balance_row(connection, account_filter, opening),
+            *rows,
+            (f"TOTAL {start} - {end}", *(None,) * 8, *totals),
+            _investment_balance_row(connection, account_filter, end),
+        ),
+    )
+
+
+def _investment_balance_row(
+    connection: sqlite3.Connection, account_filter: EntityFilter, day: str
+) -> tuple[object, ...]:
+    """Cash and market value of the selected investment accounts at the end of a day."""
+    # ponytail: Quicken's BALANCE rows differ from the export's cash and market value;
+    # Quicken's rule for them is not known yet.
+    cash = invested = Decimal(0)
+    for name, handle, account_cash, account_value in connection.execute(
+        """
+        SELECT a.name, a.qdb_handle, p.cash_balance, p.investment_value
+        FROM investment_account_balance_periods AS p
+        JOIN accounts AS a ON a.id = p.account_id
+        WHERE p.balance_date <= ? AND (p.next_balance_date IS NULL OR p.next_balance_date > ?)
+        """,
+        (day, day),
+    ):
+        if account_filter.matches(name, handle):
+            cash += _decimal(account_cash)
+            invested += _decimal(account_value)
+    return (f"BALANCE {day}", *(None,) * 8, Decimal(0), cash, invested, cash + invested)
+
+
+class InvestmentTransactionsRenderer:
+    """Render report type 9 as Quicken's investment register listing."""
+
+    report_type = 9
+
+    def write(
+        self,
+        connection: sqlite3.Connection,
+        component: QdbReportDefinition,
+        destination: str | Path,
+        output_format: str = "tsv",
+    ) -> int:
+        """Render the listing and return its row count, total and balances included."""
+        return _write_report_table(
+            _investment_transactions_table(connection, component),
+            destination,
+            output_format,
+            component.name,
+        )
+
+
 REPORT_RENDERERS: dict[int, ReportRenderer] = {
     1: BalanceRenderer(1),
     2: BalanceRenderer(2),
     4: TransactionDetailRenderer(),
     7: ItemizedCategoryRenderer(),
+    9: InvestmentTransactionsRenderer(),
     11: CapitalGainsRenderer(),
     13: CashFlowRenderer(13),
     14: ExpenseSummaryRenderer(),
@@ -1970,6 +2170,7 @@ __all__ = [
     "ItemizedCategoryRenderer",
     "ItemizedPayeeRenderer",
     "ItemizedTagRenderer",
+    "InvestmentTransactionsRenderer",
     "ReportRenderer",
     "ReportTable",
     "ReproducedTransactionRow",

@@ -237,6 +237,13 @@ DISPLAY_CONTROL_CASES = [
         id="unchecked-rounding-year-to-date",
     ),
     pytest.param(
+        # +0x9E is not the cents flag in an Investment Transactions report.
+        {"rounding_checked": 0, "date_range": 2, "report_type": 9},
+        {},
+        {"report_type_name": "Investment Transactions", "rounding_checked": None},
+        id="investment-transactions-no-cents-flag",
+    ),
+    pytest.param(
         {
             "header_setting": 10,
             "report_type": 7,
