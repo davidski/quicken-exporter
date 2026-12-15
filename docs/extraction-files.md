@@ -31,7 +31,8 @@ The export uses these when present.
 
 | File | Type | Contents |
 |---|---|---|
-| `qdb-type-0f7.bin` | 0xf7 | Native register rows. Source of displayed payees and register balances (`balance_source`). |
+| `qdb-type-0f7.bin` | 0xf7 | Native register rows. Source of displayed payees and register balances (`balance_source`). On investment rows, `int64` cents at +0x24 is the carried cost basis and bit 25 of the flags `uint32` at +0x5F marks shares transferred out. |
+| `qdb-type-0f8.bin` | 0xf8 | Register companion rows, 360 bytes, keyed by the register ref at offset 0: `uint32` scheduled-transaction or paycheck ID at +336; on `Added` rows, the Date Acquired as a QDB date at +0xE0 (zero when unset). |
 | `qdb-type-096.bin` | 0x96 | Identity links pairing a canonical 0x134 row with its 0xf7 register row. |
 | `qdb-type-086.bin` | 0x86 | Legacy transaction records. They carry the register reference and FITID, which bridges 0xf7 and 0x13c. |
 | `qdb-type-08e.bin` | 0x8e | Pending transactions, used for payee and category overrides. |

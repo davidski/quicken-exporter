@@ -27,7 +27,7 @@ description: Query user-selected SQLite databases containing Quicken extracts fo
    - `export_date` is the date the database was
      written. `source_as_of` is the source QDF's modification time. Neither is
      the end of the data's date coverage.
-   - If `schema_version` is not 76, say that this skill's table and column
+   - If `schema_version` is not 77, say that this skill's table and column
      names may not match, and check the actual schema before every query.
 4. **Use the right ledger.** Use `transactions` as the register-first surface
    for ordinary analysis and `transactions.payee` for displayed payees. Use
@@ -115,7 +115,7 @@ before using them and report deliberate differences:
   residue of historical or zero-amount rows, so compare against a prior extract
   rather than expecting zero)
 
-**This skill describes `schema_version` 76.** The saved-report tables always
+**This skill describes `schema_version` 77.** The saved-report tables always
 exist and are empty when the source has none. Rows have no guaranteed order,
 so always use `ORDER BY`. Tables are `STRICT` and need SQLite 3.37 or later. Native exports fill `transactions.tag` and
 `transaction_splits.tag` from the `tags` catalog. The catalog includes `qdb_handle`,
@@ -138,6 +138,11 @@ account/date. See the reference for the SQL pattern and position lookup.
 For cash effects, use `transactions.amount` on investment rows: in native exports,
 `Bought`, `SoldX`, and `Removed` are negative or zero. `investment_transactions.transaction_amount`
 is not the cash effect for `SoldX`, `Removed`, `Added`, or `BoughtX`.
+
+For lots, an `Added` row's acquired date is `COALESCE(acquired_date,
+transaction_date)` and its basis is `cost_basis_amount`. A `Removed` row with
+`is_shares_transfer_out = 1` is a share transfer, not a sale; other `Removed`
+rows are zero-gain disposals. See the reference's lot rules.
 
 `investment_transactions` may not contain every cash movement in an investment
 account. Income, fees and some transfers can exist only in `transactions`. For

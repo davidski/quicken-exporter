@@ -96,7 +96,7 @@ timestamp as a substitute.
 `source_as_of` is the source QDF's modification time: use it to say
 how fresh the data is, and report it as unavailable when absent.
 
-`schema_version` identifies the export; this reference describes 76. Tables
+`schema_version` identifies the export; this reference describes 77. Tables
 are `STRICT`; a `malformed database schema` error means the reader's SQLite is
 older than 3.37. The saved-report tables always exist (empty without
 reports). Native account handles appear only when the QDF
@@ -257,8 +257,24 @@ chose (specific ID): `acquisition_transaction_id` and `closing_transaction_id`
 splits) and `shares_in_close_terms` (the sell's terms; per sell they sum to
 its share count). Sells with no rows were matched FIFO, or at average cost
 when `securities.uses_average_cost` = 1 (probable meaning), at report time.
-Open lots, remaining shares and cost basis are not in the export; if asked,
-say so, and label anything derived from these rows as your own computation.
+Open lots and remaining shares are not in the export; if asked, say so, and
+label anything derived from these rows as your own computation.
+
+Lot rules for `investment_transactions`:
+
+- An `Added` lot's acquired date is `COALESCE(acquired_date,
+  transaction_date)`; use it for holding period. It can be earlier than the
+  row date. Its basis is `cost_basis_amount`, not `investment_amount`, which is
+  the market value on share transfers.
+- A share transfer writes one `Removed` row in the source account with
+  `is_shares_transfer_out = 1`, and one `Added` row per source lot in the
+  destination, carrying that lot's acquired date and basis. Nothing links the
+  two legs except memo text; do not pair them by shares.
+- A `Removed` row with `is_shares_transfer_out = 1` is a transfer, not a sale.
+  Any other `Removed` row is a disposal that a realized-gains report counts at
+  zero gain (proceeds equal basis).
+- Quicken may also leave positions-only accounts (`accounts.is_positions_only
+  = 1`) out of realized gains. This is not confirmed; say so if it matters.
 
 `securities` also has `is_watched`, `is_hidden`, `download_quotes`,
 `asset_class_code`/`asset_class` (US labels; the code is authoritative), and
@@ -392,7 +408,9 @@ Investment amounts and transfer names:
 - `transactions.transfer_account` names the other account on investment rows,
   from the linked leg or the transfer handle. It is never the row's own account.
 - `investment_transactions.transfer_account_qdb_handle` is a QDB account handle. Join
-  `accounts.qdb_handle`, not `accounts.id`.
+  `accounts.qdb_handle`, not `accounts.id`. It and `transfer_qdb_register_ref`
+  are the cash-transfer link and are `NULL` when the row has none; they never
+  link the legs of a share transfer.
 
 For FI/register reconciliation, join only through the recorded register link:
 
