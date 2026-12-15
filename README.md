@@ -42,6 +42,9 @@ should work for the following report types:
 - Net Worth, Account Balances, Transactions, Budget, and Spending.
 - Itemized Categories, Itemized Payees, and Itemized Tags.
 - Cash Flow (graph and table) and Expense Summary (graph).
+- Capital Gains and Investment Transactions. The opening and closing balance
+  rows of Investment Transactions show the export's cash and market value,
+  which can differ from Quicken's.
 
 You can also export data from the deprecated (but still working) Quicken
 Home Inventory into a standalone SQLite database.

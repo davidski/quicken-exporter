@@ -74,6 +74,7 @@ REPORT_TYPE_NAMES = {
     2: "Account Balances",
     4: "Transactions",
     7: "Itemized Categories",
+    9: "Investment Transactions",
     11: "Capital Gains",
     13: "Cash Flow (graph)",
     14: "Expense Summary (graph)",
@@ -183,7 +184,9 @@ class QdbReportComponent:
     @property
     def rounding_checked(self) -> bool | None:
         """Return whether the cents/no-rounding checkbox is checked."""
-        if self.rounding_code not in (0, 1):
+        # In an Investment Transactions report +0x9E belongs to a different settings
+        # layout, so it says nothing about cents.
+        if self.report_type == 9 or self.rounding_code not in (0, 1):
             return None
         return bool(self.rounding_code)
 
