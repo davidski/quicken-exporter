@@ -48,6 +48,15 @@ def test_parse_budget_header_and_variable_year(tmp_path):
     assert years[0].item_count == 1
 
 
+def test_budget_year_date_uses_the_full_u16_year(tmp_path):
+    # Year - 1900 = 400 sets the high byte of the year, which a one-byte read drops.
+    year = _budget_year(501, 40, dt.date(2300, 1, 1), 7101, [0] * 12)
+    path = tmp_path / "years.bin"
+    path.write_bytes(_variable_extract(512, [(501, year)]))
+
+    assert parse_qdb_budget_years(path)[0].date == dt.date(2300, 1, 1)
+
+
 def test_parse_budget_headers_accepts_variable_extract(tmp_path):
     header = bytearray(256)
     struct.pack_into("<I", header, 0, 15)

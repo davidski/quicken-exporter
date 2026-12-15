@@ -604,7 +604,8 @@ internal static class ExtractQdbAccountMap
     {
         try
         {
-            return new DateTime(row[8] + 1900, row[7], row[6]).ToString(
+            // Register date: day u8 at +6, month u8 at +7, year - 1900 u16 at +8.
+            return new DateTime(BitConverter.ToUInt16(row, 8) + 1900, row[7], row[6]).ToString(
                 "yyyy-MM-dd", CultureInfo.InvariantCulture
             );
         }
