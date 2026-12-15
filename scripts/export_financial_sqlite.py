@@ -8,7 +8,8 @@
 This script runs on macOS, Linux, and Windows.  Direct protected-QDF extraction
 is intentionally not implemented here: the current extraction boundary is
 Quicken's 32-bit Windows qdb.dll.  On macOS, provide the complete extraction
-directory produced by the Windows helper.
+directory produced by the Windows helper, or a QDF already decrypted by an
+internal tool with --decrypted-qdf (a partial export; see the warnings it prints).
 """
 
 # Purpose:
@@ -20,6 +21,7 @@ import argparse
 import datetime as dt
 import sqlite3
 import sys
+import tempfile
 from pathlib import Path
 
 QIF_REMOVED_MESSAGE = (
@@ -49,13 +51,24 @@ def _format_for(source: Path, requested: str) -> str:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("source", type=Path, help="complete Windows extraction directory")
+    parser.add_argument(
+        "source",
+        type=Path,
+        nargs="?",
+        help="complete Windows extraction directory (omit with --decrypted-qdf)",
+    )
     parser.add_argument("output", type=Path, help="destination SQLite database")
     parser.add_argument(
         "--format",
         choices=("auto", "qdb", "qdf"),
         default="auto",
         help="source format (default: infer from the source)",
+    )
+    parser.add_argument(
+        "--decrypted-qdf",
+        type=Path,
+        help="already-decrypted QDF to read directly instead of a Windows extraction; "
+        "tables that need Quicken's own APIs are left empty with a warning",
     )
     parser.add_argument("--start-date", type=dt.date.fromisoformat)
     parser.add_argument("--end-date", type=dt.date.fromisoformat)
@@ -82,22 +95,18 @@ def main() -> int:
     )
     args = parser.parse_args()
     _load_project()
-    source = args.source.expanduser().resolve()
     output = args.output.expanduser().resolve()
+    if args.decrypted_qdf is not None:
+        return _export_decrypted(parser, args, output)
+    if args.source is None:
+        parser.error("source is required unless --decrypted-qdf is given")
+    source = args.source.expanduser().resolve()
     if not source.exists():
         parser.error(f"source does not exist: {source}")
     qdf_path = args.qdf_path.expanduser().resolve() if args.qdf_path else None
     if qdf_path is not None and not qdf_path.is_file():
         parser.error(f"QDF path does not exist: {qdf_path}")
-    tax_schedule = None
-    if args.tax_schedule is not None:
-        from qdf_tools.tax_schedule import read_tax_schedule
-
-        tax_path = args.tax_schedule.expanduser().resolve()
-        try:
-            tax_schedule = read_tax_schedule(tax_path)
-        except (OSError, ValueError) as error:
-            parser.error(f"--tax-schedule {tax_path}: {error}")
+    tax_schedule = _tax_schedule(parser, args)
 
     if source.is_file() and source.suffix.lower() == ".qif":
         parser.error(QIF_REMOVED_MESSAGE)
@@ -136,6 +145,51 @@ def main() -> int:
     if missing:
         parser.error("incomplete QDB extraction directory; missing: " + ", ".join(missing))
 
+    return _export(source, output, args, qdf_path, tax_schedule)
+
+
+def _tax_schedule(parser: argparse.ArgumentParser, args: argparse.Namespace):
+    if args.tax_schedule is None:
+        return None
+    from qdf_tools.tax_schedule import read_tax_schedule
+
+    tax_path = args.tax_schedule.expanduser().resolve()
+    try:
+        return read_tax_schedule(tax_path)
+    except (OSError, ValueError) as error:
+        parser.error(f"--tax-schedule {tax_path}: {error}")
+
+
+def _export_decrypted(
+    parser: argparse.ArgumentParser, args: argparse.Namespace, output: Path
+) -> int:
+    if args.source is not None:
+        parser.error("give either a source directory or --decrypted-qdf, not both")
+    if args.export_attachments:
+        parser.error("--export-attachments is not supported with --decrypted-qdf")
+    decrypted = args.decrypted_qdf.expanduser().resolve()
+    if not decrypted.is_file():
+        parser.error(f"decrypted QDF does not exist: {decrypted}")
+    qdf_path = args.qdf_path.expanduser().resolve() if args.qdf_path else decrypted
+    tax_schedule = _tax_schedule(parser, args)
+    from qdf_tools.decrypted_qdf import write_extraction
+
+    with tempfile.TemporaryDirectory(prefix="qdb-financial-extract-") as directory:
+        try:
+            missing = write_extraction(decrypted, directory)
+        except ValueError as error:
+            parser.error(f"--decrypted-qdf {decrypted}: {error}")
+        for name, effect in missing.items():
+            print(f"WARNING: skipped {name} (needs Quicken on Windows): {effect}")
+        if args.source_as_of is None and args.qdf_path is None:
+            print(
+                "WARNING: metadata source_as_of is the decrypted file's mtime; pass "
+                "--source-as-of with the original QDF's modification time"
+            )
+        return _export(Path(directory), output, args, qdf_path, tax_schedule)
+
+
+def _export(source: Path, output: Path, args: argparse.Namespace, qdf_path, tax_schedule) -> int:
     from qdf_tools.qdb_financial import export_qdb_financial_to_sqlite
 
     count = export_qdb_financial_to_sqlite(
@@ -155,7 +209,7 @@ def main() -> int:
         attachments, exported = connection.execute(
             "SELECT COUNT(*), COUNT(exported_path) FROM transaction_attachments"
         ).fetchone()
-    if exported < attachments:
+    if exported < attachments and args.decrypted_qdf is None:
         hint = (
             "they could not be decrypted or the extraction was made without -ExportAttachments"
             if args.export_attachments

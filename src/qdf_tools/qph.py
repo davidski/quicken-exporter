@@ -13,8 +13,10 @@ Layout, as implemented by qdf-core's legacy price-history reader:
   u32 at 4 is the kind (1 = ticker text at 8..47, 2 = security handle u16 at 45);
   u32 at 47 is the offset of the first quote row of this series.
 - Quote row (54 bytes): u32 at 0 is the next quote offset (0 ends the chain);
-  date at 4..6 (day, month, year-1900); mode u16 at 16; close at 18, high at 26,
-  low at 34 (8-byte fixed point, high bit set in the upper dword); volume i32 at 42.
+  date at 4..6 (day, month, year-1900); u32 at 12 is 0 for a quote and 1 for a split;
+  u16 at 16 is a presence mask (1 close, 2 high, 4 low, 8 volume); close at 18, high at
+  26, low at 34 (8-byte fixed point, high bit set in the upper dword); volume is i32 at
+  42 times i32 at 46.
 
 Quotes belong to the series whose list they sit in. Series are not
 recognised by their position in the stream.
@@ -24,6 +26,7 @@ from __future__ import annotations
 
 import datetime as dt
 import struct
+from collections.abc import Iterable
 from dataclasses import dataclass
 from decimal import Decimal
 from pathlib import Path
@@ -34,6 +37,7 @@ QPH_PREFIX_SIZE = 32
 QPH_SERIES_SIZE = 51
 QPH_ROW_SIZE = 54
 QPH_SERIES_TICKER = 1
+QPH_SERIES_HANDLE = 2
 
 # Same-date precedence used by qdf-core: manual/transaction (1), manual (3),
 # downloaded (7, 15), close-volume (9), anything else.
@@ -150,6 +154,47 @@ def parse_qph_bytes(data: bytes, symbols: set[str]) -> list[QphQuote]:
             if key not in chosen or rank < chosen[key][0]:
                 chosen[key] = (rank, quote)
     return [quote for _, quote in chosen.values()]
+
+
+def handle_price_rows(data: bytes, refs: Iterable[int]) -> list[str]:
+    """``qdb-price-history.tsv`` rows from the handle-keyed series of each security ref.
+
+    Refs ascend and each ref's quotes ascend by date. Split rows are skipped and
+    fields missing from the presence mask are 0; a zero high, low or volume is blank.
+    """
+    series_rows: dict[int, list[bytes]] = {}
+    for series_offset in _chain(data, struct.unpack_from("<I", data, 4)[0], QPH_SERIES_SIZE, set()):
+        series = data[series_offset : series_offset + QPH_SERIES_SIZE]
+        if struct.unpack_from("<I", series, 4)[0] == QPH_SERIES_HANDLE:
+            series_rows.setdefault(
+                struct.unpack_from("<H", series, 45)[0],
+                [
+                    data[row : row + QPH_ROW_SIZE]
+                    for row in _chain(
+                        data, struct.unpack_from("<I", series, 47)[0], QPH_ROW_SIZE, set()
+                    )
+                ],
+            )
+    lines = []
+    for ref in sorted(set(refs)):
+        quotes: dict[dt.date, str] = {}
+        for row in series_rows.get(ref, ()):
+            price_date = _qph_date(struct.unpack_from("<I", row, 4)[0])
+            if price_date is None or struct.unpack_from("<I", row, 12)[0] != 0:
+                continue
+            mask = struct.unpack_from("<H", row, 16)[0]
+            close, high, low = (
+                _price_value(struct.unpack_from("<Q", row, offset)[0]) if mask & bit else None
+                for offset, bit in ((18, 1), (26, 2), (34, 4))
+            )
+            volume = struct.unpack_from("<ii", row, 42) if mask & 8 else (0, 0)
+            quotes[price_date] = (
+                f"{ref}\t{price_date.isoformat()}\t{_price_text(close) or '0'}\t"
+                f"{_price_text(high, optional=True) or ''}\t{_price_text(low, optional=True) or ''}\t"
+                f"{volume[0] * volume[1] or ''}\n"
+            )
+        lines += [quotes[day] for day in sorted(quotes)]
+    return lines
 
 
 def read_qph_stream(path: str | Path) -> bytes:
