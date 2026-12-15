@@ -779,6 +779,15 @@ def _report_category_name(category: str, component: QdbReportDefinition) -> str:
     return category or "(Uncategorized)"
 
 
+def _separate_accounts(connection: sqlite3.Connection) -> frozenset[str]:
+    columns = {row[1] for row in connection.execute("PRAGMA table_info(accounts)")}
+    if "is_separate" not in columns:
+        return frozenset()
+    return frozenset(
+        name for (name,) in connection.execute("SELECT name FROM accounts WHERE is_separate = 1")
+    )
+
+
 def _report_entries(
     connection: sqlite3.Connection, component: QdbReportDefinition
 ) -> list[tuple[str, str, str, str, Decimal]]:
@@ -800,6 +809,7 @@ def _report_entries(
             f"{component.name!r}: unsupported transfer setting {component.transfer_mode!r}"
         )
     transfer_handles = dict(connection.execute("SELECT name, qdb_handle FROM accounts"))
+    separate = _separate_accounts(connection)
     result: list[tuple[str, str, str, str, Decimal]] = []
     transactions = connection.execute(
         """
@@ -847,9 +857,12 @@ def _report_entries(
                 # shows the rest as FROM/TO lines, outside the category filter.
                 if component.transfer_mode == "Exclude all":
                     continue
-                if component.transfer_mode != "Include all" and account_filter.matches(
-                    entry_transfer, transfer_handles.get(entry_transfer)
+                if component.transfer_mode != "Include all" and (
+                    account_filter.matches(entry_transfer, transfer_handles.get(entry_transfer))
+                    or entry_transfer in separate
                 ):
+                    # One observation (Cash flows with a separate savings
+                    # account) shows transfers to separate accounts hidden too.
                     continue
                 label = f"{'FROM' if value > 0 else 'TO'} {entry_transfer}"
             else:
