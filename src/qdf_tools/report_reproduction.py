@@ -881,6 +881,9 @@ def _render_itemized(
     totals: dict[tuple[str, str], tuple[Decimal, int]] = {}
     for date_value, _, payee, category, amount in _report_entries(connection, component):
         label = payee or "(No payee)" if field == "payee" else category
+        if field != "payee" and label.startswith(("FROM ", "TO ")):
+            # Itemized reports net each account's transfers into one line.
+            label = f"[{label.split(' ', 1)[1]}]"
         key = (_report_period(component, date_value), label)
         previous_amount, previous_count = totals.get(key, (Decimal(0), 0))
         totals[key] = (previous_amount + amount, previous_count + 1)
