@@ -1304,6 +1304,105 @@ def test_investment_value_is_the_sum_of_rounded_positions(tmp_path):
         ).fetchone() == (10, 200, 210)
 
 
+def test_cash_only_register_rows_move_investment_cash(tmp_path):
+    destination = tmp_path / "export.sqlite"
+    write_transactions(destination, [], accounts=[("Brokerage", None)])
+    investment_rows = [
+        # date, register key, type, amount, native cash balance after the row
+        ("2024-01-02", 1, "XIn", "100", "100"),
+        ("2024-01-03", 2, "XOut", "-60", "40"),
+        # Same day as a cash-only +25 that the native balance already includes.
+        ("2024-01-05", 3, "ReinvDiv", "0", "25"),
+        # Same day as a cash-only -10 that the native balance does not include yet.
+        ("2024-01-06", 4, "XIn", "10", "35"),
+    ]
+    cash_only_rows = [
+        ("2024-01-04", "-40"),  # after the last native row before it: Quicken ends at zero
+        ("2024-01-05", "25"),
+        ("2024-01-06", "-10"),
+    ]
+    with sqlite3.connect(destination) as db:
+        for date, key, transaction_type, amount, native in investment_rows:
+            db.execute(
+                "INSERT INTO investment_transactions(account_id, register_key, transaction_date, "
+                "transaction_type, shares, price, investment_amount, transaction_amount, "
+                "native_cash_balance) "
+                "SELECT id, ?, ?, ?, '0', '0', ?, ?, ? FROM accounts",
+                (key, date, transaction_type, amount, amount, native),
+            )
+        for date, amount in cash_only_rows:
+            db.execute(
+                "INSERT INTO transactions(account_id, transaction_date, amount, payee, memo) "
+                "SELECT id, ?, ?, 'Balance Offset Tx', 'Closing Account' FROM accounts",
+                (date, amount),
+            )
+
+    write_qdb_investment_balance_periods_to_sqlite(None, destination)
+
+    with sqlite3.connect(destination) as db:
+        assert db.execute(
+            "SELECT balance_date, cash_balance_cents FROM investment_account_balance_periods "
+            "ORDER BY balance_date"
+        ).fetchall() == [
+            ("2024-01-02", 10000),
+            ("2024-01-03", 4000),
+            ("2024-01-04", 0),
+            ("2024-01-05", 2500),
+            ("2024-01-06", 2500),
+        ]
+
+
+def test_espp_shares_follow_splits_of_linked_underlying(tmp_path):
+    source = tmp_path / "extract"
+    source.mkdir()
+    records = []
+    # ref 1 underlying stock, ref 2 ESPP linked to it, ref 3 same-ticker stock not linked.
+    for ref, underlying in ((1, 0), (2, 1), (3, 0)):
+        record = bytearray(390)
+        struct.pack_into("<I", record, 0, ref)
+        struct.pack_into("<H", record, 0x109, underlying)
+        records.append(bytes(record))
+    (source / "qdb-type-0f2.bin").write_bytes(
+        struct.pack("<II", 390, len(records)) + b"".join(records)
+    )
+    destination = tmp_path / "export.sqlite"
+    write_transactions(destination, [], accounts=[("Brokerage", None)])
+    with sqlite3.connect(destination) as db:
+        for ref, security_type in ((1, "Stock"), (2, "ESPP"), (3, "Stock")):
+            db.execute(
+                "INSERT INTO securities(id, qdb_security_ref, name, security_type) "
+                "VALUES (?, ?, 'Fund', ?)",
+                (ref, ref, security_type),
+            )
+        for key, date, transaction_type, security, shares in (
+            (1, "2024-01-02", "Bought", 2, "50"),
+            (2, "2024-01-02", "Bought", 3, "10"),
+            (3, "2024-02-01", "StkSplit", 1, "2"),
+            (4, "2024-03-01", "Sold", 2, "-100"),
+        ):
+            db.execute(
+                "INSERT INTO investment_transactions(account_id, register_key, transaction_date, "
+                "transaction_type, security_id, shares, price, investment_amount, "
+                "transaction_amount, native_cash_balance) "
+                "SELECT id, ?, ?, ?, ?, ?, '0', '0', '0', '0' FROM accounts",
+                (key, date, transaction_type, security, shares),
+            )
+
+    write_qdb_investment_balance_periods_to_sqlite(source, destination)
+
+    with sqlite3.connect(destination) as db:
+        assert db.execute(
+            "SELECT balance_date, security_id, shares FROM investment_position_balance_periods "
+            "WHERE security_id IN (2, 3) ORDER BY balance_date, security_id"
+        ).fetchall() == [
+            ("2024-01-02", 2, "50.00000000"),
+            ("2024-01-02", 3, "10.00000000"),
+            ("2024-02-01", 2, "100.00000000"),
+            ("2024-02-01", 3, "10.00000000"),
+            ("2024-03-01", 3, "10.00000000"),
+        ]  # the sold-out ESPP position has no row; without the link it would be -50
+
+
 def test_investment_leg_links_to_split_parent_named_only_by_sidecar(tmp_path, monkeypatch):
     source = tmp_path / "extract"
     source.mkdir()

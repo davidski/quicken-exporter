@@ -877,6 +877,23 @@ def _security_record_columns(directory: Path, strings: dict[int, str]) -> list[d
     return rows
 
 
+def _security_underlying_refs(directory: Path) -> dict[int, int]:
+    """Map security ref to its underlying security ref (0xf2 ``0x109`` u16).
+
+    Set on employee stock options and ESPP securities; 0 means none.
+    """
+    path = directory / SECURITY_NAME_RECORD_NAME
+    if not path.is_file():
+        return {}
+    links = {}
+    for record in _read_fixed_records(path, SECURITY_NAME_RECORD_SIZE):
+        security_ref = struct.unpack_from("<I", record, 0)[0]
+        underlying_ref = struct.unpack_from("<H", record, 0x109)[0]
+        if security_ref and underlying_ref:
+            links[security_ref] = underlying_ref
+    return links
+
+
 def _security_name(name: str, full_names: dict[int, str], security_ref: int) -> str:
     """Prefer the full native name when the TSV name is a truncated prefix of it."""
     name = name.strip()
@@ -2004,6 +2021,8 @@ def _read_qdb_investment_register_balances(
 # types below.  ``BoughtX``/``SoldX`` and ``Added``/``Removed`` are security
 # or inter-account transfer legs; treating their amount as cash is what made
 # the old balance materialization produce large, spurious negative balances.
+# Not a native type: marks register rows that have no investment record.
+_CASH_ONLY_REGISTER_TYPE = "CashOnly"
 _INVESTMENT_DIRECT_CASH_TYPES = frozenset(
     {
         "Bought",
@@ -2014,6 +2033,7 @@ _INVESTMENT_DIRECT_CASH_TYPES = frozenset(
         "CGShort",
         "RtrnCap",
         "ShtSell",
+        _CASH_ONLY_REGISTER_TYPE,
     }
 )
 _INVESTMENT_CASH_TRANSFER_TYPES = frozenset(
@@ -2106,8 +2126,9 @@ def write_qdb_investment_balance_periods_to_sqlite(
 ) -> int:
     """Materialize effective-dated investment cash, share, and value balances.
 
-    A period begins on each investment transaction date and on each quoted price
-    date for securities held by that account. Shares and prices are taken from
+    A period begins on each investment transaction date, on each cash-only
+    register row date in an investment account, and on each quoted price date
+    for securities held by that account. Shares and prices are taken from
     the native investment transaction object. Cash is derived from the native
     transaction type; the generic 0xf7 account-register amount
     is deliberately not used because it mixes security and cash legs for
@@ -2191,6 +2212,45 @@ def write_qdb_investment_balance_periods_to_sqlite(
                     ),
                 )
             )
+        # An ESPP security's shares also follow the StkSplit rows of its underlying
+        # security (0xf2 0x109) in the same account; Quicken applies no other
+        # underlying action to it. Maps underlying security id to ESPP security ids.
+        espp_by_underlying: dict[int, list[int]] = defaultdict(list)
+        if source:
+            security_ids = {
+                int(ref): (int(security_id), security_type)
+                for security_id, ref, security_type in connection.execute(
+                    "SELECT id, qdb_security_ref, security_type FROM securities"
+                )
+            }
+            for ref, underlying_ref in _security_underlying_refs(Path(source)).items():
+                espp_id, security_type = security_ids.get(ref, (None, None))
+                underlying_id, _ = security_ids.get(underlying_ref, (None, None))
+                if security_type == "ESPP" and underlying_id is not None:
+                    espp_by_underlying[underlying_id].append(espp_id)
+        # Register rows with no investment record carry only a cash leg; how they
+        # combine with same-day native balances is settled per date below.
+        cash_only_transactions = defaultdict(list)
+        for account_id, transaction_date, amount in connection.execute(
+            "SELECT account_id, transaction_date, amount FROM transactions "
+            "WHERE account_id IN (SELECT account_id FROM investment_transactions) "
+            "AND id NOT IN (SELECT transaction_id FROM investment_transactions "
+            "WHERE transaction_id IS NOT NULL)"
+        ):
+            cash_amount = Decimal(amount)
+            cash_only_transactions[int(account_id)].append(
+                (
+                    transaction_date,
+                    0,
+                    None,
+                    Decimal(0),
+                    Decimal(0),
+                    cash_amount,
+                    cash_amount,
+                    _CASH_ONLY_REGISTER_TYPE,
+                    None,
+                )
+            )
 
         price_dates_by_security = {
             security_id: [price_date for price_date, _ in history]
@@ -2200,6 +2260,10 @@ def write_qdb_investment_balance_periods_to_sqlite(
         position_rows: list[tuple[object, ...]] = []
         for account_id, account_transactions in transactions.items():
             first_transaction_type = account_transactions[0][7].strip()
+            account_transactions = [
+                *account_transactions,
+                *cash_only_transactions.get(account_id, ()),
+            ]
             has_native_cash_series = any(
                 transaction[8] is not None for transaction in account_transactions
             )
@@ -2242,6 +2306,10 @@ def write_qdb_investment_balance_periods_to_sqlite(
             account_values: list[tuple[str, Decimal, Decimal, Decimal]] = []
             position_values: list[tuple[str, int, Decimal, Decimal | None, Decimal]] = []
             for balance_date in ordered_dates:
+                day_start_cash = cash
+                day_delta = Decimal(0)
+                day_cash_only = Decimal(0)
+                day_native_cash: Decimal | None = None
                 for (
                     _,
                     register_key,
@@ -2256,17 +2324,22 @@ def write_qdb_investment_balance_periods_to_sqlite(
                     native_cash_flag = native_cash_flags.get(
                         (account_handles.get(account_id, 0), register_key)
                     )
-                    if native_cash_balance is not None:
-                        cash = native_cash_balance
+                    if transaction_type == _CASH_ONLY_REGISTER_TYPE:
+                        day_cash_only += transaction_amount
                     else:
-                        cash += _investment_cash_delta(
+                        day_delta += _investment_cash_delta(
                             transaction_type, transaction_amount, native_cash_flag
                         )
+                        if native_cash_balance is not None:
+                            day_native_cash = native_cash_balance
                     if security_id is not None:
                         if transaction_type.strip() == "StkSplit":
                             # qaccess exposes the split ratio in GetShares,
                             # not a signed share delta (e.g. 3 means 3-for-1).
                             shares_by_security[security_id] *= share_delta
+                            for espp_id in espp_by_underlying.get(security_id, ()):
+                                if espp_id in shares_by_security:
+                                    shares_by_security[espp_id] *= share_delta
                         else:
                             shares_by_security[security_id] += share_delta
                         if transaction_price > 0:
@@ -2274,6 +2347,17 @@ def write_qdb_investment_balance_periods_to_sqlite(
                                 balance_date,
                                 transaction_price,
                             )
+                # Same-day cash-only rows are missing from the day's native balance when the
+                # day's investment deltas alone reach it; otherwise the native balance already
+                # includes them. Quicken's same-day register order is not stored, so this is
+                # inferred from the balance. ponytail: no further check; a day that matches
+                # neither case trusts the native balance as is.
+                if day_native_cash is None:
+                    cash = day_start_cash + day_delta + day_cash_only
+                elif day_start_cash + day_delta == day_native_cash:
+                    cash = day_native_cash + day_cash_only
+                else:
+                    cash = day_native_cash
                 investment_value = Decimal(0)
                 for security_id in securities:
                     share_balance = shares_by_security[security_id]
