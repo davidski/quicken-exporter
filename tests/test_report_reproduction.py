@@ -255,6 +255,10 @@ def test_budget_renderer_compares_actual_with_budget(tmp_path):
             UPDATE budgets SET budget_amount_cents = CAST(ROUND(budget_amount * 100) AS INTEGER);
             CREATE VIEW budget_lines AS
             SELECT b.budget_qid, b.year, b.month, b.item_index, b.target_kind,
+                   (b.flags & 0x0010) <> 0 AS is_budgeted,
+                   (b.flags & 0x0020) <> 0 AS is_parent_rollup,
+                   (b.flags & 0x8000) <> 0 AS is_everything_else,
+                   (b.flags & 0x1000) <> 0 AS is_income, 0 AS is_whole_parent,
                    c.name AS category_name, NULL AS account_name, NULL AS paycheck_name,
                    b.budget_amount_cents
             FROM budgets AS b LEFT JOIN categories AS c ON c.qdb_handle = b.target_qdb_handle;

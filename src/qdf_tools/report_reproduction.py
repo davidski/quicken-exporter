@@ -1090,12 +1090,6 @@ def _budget_entity(
     return (kind, row[0]) if row else ("unknown", f"#{entity_qid}")
 
 
-_BUDGET_SELECTED = 0x0010
-_BUDGET_PARENT = 0x0020
-_BUDGET_INCOME = 0x1000
-_BUDGET_REMAINDER = 0x8000
-
-
 def _month_overlap(year: int, month: int, start: date, end: date) -> Decimal:
     """Fraction of a calendar month inside [start, end], by days."""
     first = date(year, month, 1)
@@ -1152,7 +1146,11 @@ def _render_budget(connection: sqlite3.Connection, component: QdbReportDefinitio
         item_index,
         year,
         month,
-        flags,
+        selected,
+        parent,
+        remainder,
+        income,
+        whole_parent,
         kind,
         category,
         account,
@@ -1160,10 +1158,10 @@ def _render_budget(connection: sqlite3.Connection, component: QdbReportDefinitio
         cents,
     ) in connection.execute(
         """
-        SELECT l.item_index, l.year, l.month, b.flags, l.target_kind, l.category_name,
-               l.account_name, l.paycheck_name, l.budget_amount_cents
+        SELECT l.item_index, l.year, l.month, l.is_budgeted, l.is_parent_rollup,
+               l.is_everything_else, l.is_income, l.is_whole_parent, l.target_kind,
+               l.category_name, l.account_name, l.paycheck_name, l.budget_amount_cents
         FROM budget_lines AS l
-        JOIN budgets AS b USING (budget_qid, year, month, item_index)
         WHERE l.budget_qid = ?
         ORDER BY l.item_index, l.year, l.month
         """,
@@ -1175,7 +1173,7 @@ def _render_budget(connection: sqlite3.Connection, component: QdbReportDefinitio
         line = lines.get(item_index)
         if line is None:
             if kind == 0 and category:
-                label = "Everything Else" if flags & _BUDGET_REMAINDER else category
+                label = "Everything Else" if remainder else category
             elif kind == 1 and account:
                 label = f"FROM {account}"
             elif kind == 2 and account:
@@ -1191,13 +1189,14 @@ def _render_budget(connection: sqlite3.Connection, component: QdbReportDefinitio
                 "category": category,
                 "kind": kind,
                 "account": account,
-                "parent": bool(flags & _BUDGET_PARENT),
-                "remainder": bool(flags & _BUDGET_REMAINDER),
-                "income": bool(flags & _BUDGET_INCOME),
+                "parent": bool(parent),
+                "whole": bool(whole_parent),
+                "remainder": bool(remainder),
+                "income": bool(income),
                 "selected": False,
                 "budget": [Decimal(0)] * len(periods),
             }
-        line["selected"] |= bool(flags & _BUDGET_SELECTED)
+        line["selected"] |= bool(selected)
         for position, share in enumerate(shares):
             if share:
                 line["budget"][position] += abs(Decimal(cents) / 100) * share
@@ -1246,9 +1245,10 @@ def _render_budget(connection: sqlite3.Connection, component: QdbReportDefinitio
         amount = actual.get((position, key), Decimal(0))
         return amount if line["income"] else -amount
 
-    # A parent row's budget is the sum of the lines under it.
+    # A parent row's budget is the sum of the lines under it, unless it is a
+    # whole-parent budget, whose own amount covers its subtree.
     for line in lines.values():
-        if line["kind"] == 0 and line["parent"]:
+        if line["kind"] == 0 and line["parent"] and not line["whole"]:
             prefix = line["category"] + ":"
             line["budget"] = [
                 sum(
@@ -1256,7 +1256,8 @@ def _render_budget(connection: sqlite3.Connection, component: QdbReportDefinitio
                         other["budget"][position]
                         for other in lines.values()
                         if other["kind"] == 0
-                        and not other["parent"]
+                        and (not other["parent"] or other["whole"])
+                        and other is not line
                         and (
                             other["category"] == line["category"]
                             or other["category"].startswith(prefix)

@@ -85,7 +85,6 @@ CREATE TABLE paycheck_splits (
     line_number INTEGER NOT NULL,
     target_qdb_handle INTEGER NOT NULL,
     line_type INTEGER NOT NULL,
-    flags INTEGER NOT NULL,
     amount TEXT NOT NULL,
     target_kind TEXT NOT NULL CHECK (
         target_kind IN ('category', 'account', 'unresolved')
@@ -113,10 +112,16 @@ CREATE TABLE budgets (
     item_count INTEGER NOT NULL,
     item_index INTEGER NOT NULL,
     target_qdb_handle INTEGER NOT NULL,
-    flags INTEGER NOT NULL,
     target_kind INTEGER NOT NULL,
     group_id INTEGER NOT NULL,
     group_name TEXT,
+    is_group_row INTEGER NOT NULL CHECK (is_group_row IN (0, 1)),
+    is_budgeted INTEGER NOT NULL CHECK (is_budgeted IN (0, 1)),
+    is_parent_rollup INTEGER NOT NULL CHECK (is_parent_rollup IN (0, 1)),
+    is_everything_else INTEGER NOT NULL CHECK (is_everything_else IN (0, 1)),
+    is_whole_parent INTEGER NOT NULL CHECK (is_whole_parent IN (0, 1)),
+    is_income INTEGER NOT NULL CHECK (is_income IN (0, 1)),
+    rollover_enabled INTEGER NOT NULL CHECK (rollover_enabled IN (0, 1)),
     budget_amount TEXT NOT NULL,
     secondary_amount TEXT NOT NULL,
     budget_amount_numeric REAL GENERATED ALWAYS AS (CAST(budget_amount AS REAL)) VIRTUAL,
@@ -510,15 +515,19 @@ SELECT
     budgets.secondary_amount_numeric,
     budgets.budget_amount_cents,
     budgets.secondary_amount_cents,
-    CASE WHEN (budgets.flags & 0x0800) <> 0 THEN 1 ELSE 0 END
-        AS rollover_enabled,
+    budgets.is_budgeted,
+    budgets.is_parent_rollup,
+    budgets.is_everything_else,
+    budgets.is_whole_parent,
+    budgets.is_income,
+    budgets.rollover_enabled,
     CASE WHEN budgets.secondary_amount_cents <> 0 THEN 1 ELSE 0 END
         AS has_manual_rollover_amount,
     -- Every budget row is kept; this says how its target_qdb_handle resolved.
     -- Handles collide across tables, so each row looks only in the table its
-    -- target_kind names (joins below); group rows (flag 0x0001) resolve nowhere.
+    -- target_kind names (joins below); group rows resolve nowhere.
     CASE
-        WHEN (budgets.flags & 0x0001) <> 0 THEN 'budget_group'
+        WHEN budgets.is_group_row = 1 THEN 'budget_group'
         WHEN sentinels.qdb_handle IS NOT NULL THEN 'group'
         WHEN categories.id IS NOT NULL THEN 'category'
         WHEN accounts.id IS NOT NULL OR loans.id IS NOT NULL THEN 'account'
@@ -529,23 +538,23 @@ SELECT
 FROM budgets
 LEFT JOIN categories
     ON categories.qdb_handle = budgets.target_qdb_handle
-    AND budgets.target_kind = 0 AND (budgets.flags & 0x0001) = 0
+    AND budgets.target_kind = 0 AND budgets.is_group_row = 0
 LEFT JOIN budget_category_remainders AS sentinels
     ON sentinels.qdb_handle = budgets.target_qdb_handle
-    AND budgets.target_kind = 0 AND (budgets.flags & 0x0001) = 0
+    AND budgets.target_kind = 0 AND budgets.is_group_row = 0
 -- Loan targets store the account record ID, which can equal another account handle.
 LEFT JOIN accounts
     ON accounts.qdb_handle = budgets.target_qdb_handle
-    AND budgets.target_kind IN (0x01, 0x02, 0x12) AND (budgets.flags & 0x0001) = 0
+    AND budgets.target_kind IN (0x01, 0x02, 0x12) AND budgets.is_group_row = 0
 LEFT JOIN accounts AS loans
     ON loans.record_qid = budgets.target_qdb_handle
-    AND budgets.target_kind = 0x11 AND (budgets.flags & 0x0001) = 0
+    AND budgets.target_kind = 0x11 AND budgets.is_group_row = 0
 LEFT JOIN account_orphans
     ON account_orphans.qdb_handle = budgets.target_qdb_handle
-    AND budgets.target_kind IN (0x01, 0x02, 0x12) AND (budgets.flags & 0x0001) = 0
+    AND budgets.target_kind IN (0x01, 0x02, 0x12) AND budgets.is_group_row = 0
 LEFT JOIN paychecks
     ON paychecks.qdb_handle = budgets.target_qdb_handle
-    AND budgets.target_kind = 0x10 AND (budgets.flags & 0x0001) = 0
+    AND budgets.target_kind = 0x10 AND budgets.is_group_row = 0
 LEFT JOIN categories AS parents
     ON parents.name = sentinels.parent_name;
 """
@@ -743,7 +752,7 @@ def write_transactions(
         connection.executemany(
             "INSERT INTO metadata(key, value) VALUES (?, ?)",
             [
-                ("schema_version", "74"),
+                ("schema_version", "75"),
                 ("export_date", dt.date.today().isoformat()),
             ]
             + ([("source_name", source_name)] if source_name else [])

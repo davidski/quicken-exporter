@@ -157,6 +157,11 @@ def test_write_qdb_budgets_materializes_all_budgets_and_preserves_category_join(
             "secondary_amount_numeric",
             "budget_amount_cents",
             "secondary_amount_cents",
+            "is_budgeted",
+            "is_parent_rollup",
+            "is_everything_else",
+            "is_whole_parent",
+            "is_income",
             "rollover_enabled",
             "has_manual_rollover_amount",
             "category_status",
@@ -205,7 +210,7 @@ def test_rollup_lines_store_the_sum_of_their_lines_not_the_stored_amount(tmp_pat
     with sqlite3.connect(destination) as connection:
         assert connection.execute(
             "SELECT target_qdb_handle, budget_amount, secondary_amount FROM budgets "
-            "WHERE month = 1 AND flags & 0x0020 ORDER BY item_index"
+            "WHERE month = 1 AND is_parent_rollup = 1 ORDER BY item_index"
         ).fetchall() == [(10, "-18.00", "0.50"), (11, "-15.00", "0.50"), (13, "-9.00", "0.00")]
 
 
@@ -256,9 +261,10 @@ def test_budget_only_nested_category_gets_parent_and_resolves_in_budget_lines(tm
     with sqlite3.connect(destination) as connection:
         connection.execute(
             "INSERT INTO budgets(budget_qid, budget_name, budget_date, fiscal_year, year, month, "
-            "item_count, item_index, target_qdb_handle, flags, target_kind, group_id, "
+            "item_count, item_index, target_qdb_handle, is_group_row, is_budgeted, is_parent_rollup, is_everything_else, "
+            "is_whole_parent, is_income, rollover_enabled, target_kind, group_id, "
             "budget_amount, secondary_amount) "
-            "VALUES (1, 'Plan', '2026-01-01', 2026, 2026, 1, 1, 0, 11, 0, 0, 0, '100', '0')"
+            "VALUES (1, 'Plan', '2026-01-01', 2026, 2026, 1, 1, 0, 11, 0, 0, 0, 0, 0, 0, 0, 0, 0, '100', '0')"
         )
         assert connection.execute(
             "SELECT name, depth, parent_id IS NOT NULL FROM categories ORDER BY depth"
@@ -289,9 +295,10 @@ def test_group_sentinel_budget_lines_resolve_to_parent_category(tmp_path):
     with sqlite3.connect(destination) as connection:
         connection.executemany(
             "INSERT INTO budgets(budget_qid, budget_name, budget_date, fiscal_year, year, month, "
-            "item_count, item_index, target_qdb_handle, flags, target_kind, group_id, "
+            "item_count, item_index, target_qdb_handle, is_group_row, is_budgeted, is_parent_rollup, is_everything_else, "
+            "is_whole_parent, is_income, rollover_enabled, target_kind, group_id, "
             "budget_amount, secondary_amount) "
-            "VALUES (1, 'Plan', '2026-01-01', 2026, 2026, 1, 4, ?, ?, 0, 0, 0, ?, '0')",
+            "VALUES (1, 'Plan', '2026-01-01', 2026, 2026, 1, 4, ?, ?, 0, 0, 0, 0, 0, 0, 0, 0, 0, ?, '0')",
             [(0, 33, "250.00"), (1, 32, "40.00"), (2, 36, "10.00"), (3, 35, "75.00")],
         )
         category_ids = dict(connection.execute("SELECT name, id FROM categories"))
@@ -335,9 +342,10 @@ def test_budget_lines_category_status_keeps_every_budget_row(tmp_path):
     with sqlite3.connect(destination) as connection:
         connection.executemany(
             "INSERT INTO budgets(budget_qid, budget_name, budget_date, fiscal_year, year, month, "
-            "item_count, item_index, target_qdb_handle, flags, target_kind, group_id, "
+            "item_count, item_index, target_qdb_handle, is_group_row, is_budgeted, is_parent_rollup, is_everything_else, "
+            "is_whole_parent, is_income, rollover_enabled, target_kind, group_id, "
             "budget_amount, secondary_amount) "
-            "VALUES (1, 'Plan', '2026-01-01', 2026, 2026, 1, 5, ?, ?, 0, ?, 0, ?, '0')",
+            "VALUES (1, 'Plan', '2026-01-01', 2026, 2026, 1, 5, ?, ?, 0, 0, 0, 0, 0, 0, 0, ?, 0, ?, '0')",
             [
                 (0, 22, 0, "40.00"),
                 (1, 23, 0, "250.00"),
@@ -584,3 +592,42 @@ def test_loan_budget_uses_account_record_id_even_when_it_matches_another_handle(
             ("unresolved",)
         ]
         assert _budget_entity(db, 9001, 0x11, 0) == ("unknown", "#9001")
+
+
+def test_whole_parent_budget_keeps_its_stored_amount(tmp_path):
+    header = bytearray(256)
+    struct.pack_into("<I", header, 0, 15)
+    (tmp_path / "qdb-type-144.bin").write_bytes(_variable_extract(256, [(2, header)]))
+    # (handle, flags, January cents); all category lines in group 0.
+    lines = [
+        (20, 0x130, -9000),  # Wardrobe parent, budgeted, stores the subtree budget
+        (20, 0x300, 0),
+        (20, 0x8100, 0),  # its remainder is not budgeted: a whole-parent budget
+        (21, 0x0, -500),  # Wardrobe:Shoes, unbudgeted stale amount, covered by the parent
+        (30, 0x130, -7777),  # Garden parent with a budgeted remainder: sum of its lines
+        (30, 0x8110, -200),
+        (31, 0x10, -300),
+    ]
+    year = bytearray(256 * (len(lines) + 1))
+    struct.pack_into("<IIIH", year, 0, 101, 15, 0x00710101, len(lines))
+    for index, (handle, flags, amount) in enumerate(lines, start=1):
+        struct.pack_into("<II", year, 256 * index, handle, flags)
+        struct.pack_into("<q", year, 256 * index + 32, amount)
+    (tmp_path / "qdb-type-14b-full.bin").write_bytes(_variable_extract(512, [(101, bytes(year))]))
+    write_catalog(
+        tmp_path,
+        (20, 1, "Wardrobe"),
+        (21, 1, "Wardrobe:Shoes"),
+        (30, 1, "Garden"),
+        (31, 1, "Garden:Seeds"),
+    )
+    destination = tmp_path / "budgets.sqlite"
+    write_transactions(destination, [])
+    write_qdb_category_catalog_to_sqlite(tmp_path, destination)
+    write_qdb_budgets_to_sqlite(tmp_path, destination)
+
+    with sqlite3.connect(destination) as connection:
+        assert connection.execute(
+            "SELECT category_name, budget_amount, is_whole_parent FROM budget_lines "
+            "WHERE month = 1 AND is_parent_rollup = 1 ORDER BY item_index"
+        ).fetchall() == [("Wardrobe", "-90.00", 1), ("Garden", "-5.00", 0)]

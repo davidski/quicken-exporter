@@ -26,6 +26,23 @@ def _is_category_line(row: tuple, names: dict[int, str]) -> bool:
     return row[10] == 0 and not row[9] & 0x0001 and row[8] in names
 
 
+def _row_key(row: tuple) -> tuple:
+    # budget, calendar year and month, target handle, group ID
+    return (row[0], row[4], row[5], row[8], row[11])
+
+
+def _whole_parent_keys(rows: list[tuple]) -> set[tuple]:
+    """Keys of budgeted parent lines (0x0030) whose remainder (0x8000) is not budgeted."""
+    unbudgeted_remainders = {
+        _row_key(row) for row in rows if row[10] == 0 and row[9] & 0x8000 and not row[9] & 0x0010
+    }
+    return {
+        _row_key(row)
+        for row in rows
+        if row[10] == 0 and row[9] & 0x0030 == 0x0030 and _row_key(row) in unbudgeted_remainders
+    }
+
+
 def _with_computed_rollups(rows: list[tuple], names: dict[int, str]) -> list[tuple]:
     """Replace each rollup line's amounts with the totals Quicken displays; format money.
 
@@ -35,8 +52,31 @@ def _with_computed_rollups(rows: list[tuple], names: dict[int, str]) -> list[tup
     the parent. A category is in the budget for a budget year when any of its
     non-rollup lines has flag 0x0010; one that is not hides its whole subtree.
     The rollover (secondary) amount is summed the same way.
+
+    Exception: a budgeted parent whose own remainder line (0x8000, same handle
+    and group) is not budgeted is a whole-parent budget. Its stored amount is
+    the budget for the whole subtree, so it is kept and credited to its
+    ancestors like an ordinary line.
     """
-    lines = [row for row in rows if _is_category_line(row, names) and not row[9] & 0x0020]
+    whole = _whole_parent_keys(rows)
+    lines = [
+        row
+        for row in rows
+        if _is_category_line(row, names) and (not row[9] & 0x0020 or _row_key(row) in whole)
+    ]
+    # Lines under a whole parent are covered by its amount, not added to it.
+    covered = {
+        (row[0], row[4], row[5], names[row[8]] + ":") for row in lines if _row_key(row) in whole
+    }
+    lines = [
+        row
+        for row in lines
+        if not any(
+            names[row[8]].startswith(prefix)
+            for budget, year, month, prefix in covered
+            if (budget, year, month) == (row[0], row[4], row[5])
+        )
+    ]
     # row[0] budget, row[2] budget-year start date, row[4]/row[5] calendar month.
     listed = {(row[0], row[2], names[row[8]]) for row in lines if row[9] & 0x0010}
     totals: dict[tuple, list[int]] = defaultdict(lambda: [0, 0])
@@ -56,7 +96,7 @@ def _with_computed_rollups(rows: list[tuple], names: dict[int, str]) -> list[tup
             *map(
                 _dollars,
                 totals[(row[0], row[4], row[5], names[row[8]])]
-                if _is_category_line(row, names) and row[9] & 0x0020
+                if _is_category_line(row, names) and row[9] & 0x0020 and _row_key(row) not in whole
                 else row[12:14],
             ),
             *row[14:],
@@ -256,15 +296,27 @@ def write_qdb_budgets_to_sqlite(
             )
             for row in amount_rows
         ]
+        whole = _whole_parent_keys(amount_rows)
         amount_rows = _with_computed_rollups(amount_rows, names)
         connection.execute("DELETE FROM budgets")
         connection.executemany(
             "INSERT INTO budgets("
             "budget_qid, budget_name, budget_date, fiscal_year, year, month, item_count, "
-            "item_index, target_qdb_handle, flags, target_kind, group_id, "
-            "budget_amount, secondary_amount, group_name) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-            amount_rows,
+            "item_index, target_qdb_handle, target_kind, group_id, "
+            "budget_amount, secondary_amount, group_name, is_group_row, is_budgeted, "
+            "is_parent_rollup, is_everything_else, is_whole_parent, is_income, "
+            "rollover_enabled) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (
+                (
+                    *row[:9],
+                    *row[10:15],
+                    *(int(bool(row[9] & bit)) for bit in (0x0001, 0x0010, 0x0020, 0x8000)),
+                    int(_row_key(row) in whole),
+                    *(int(bool(row[9] & bit)) for bit in (0x1000, 0x0800)),
+                )
+                for row in amount_rows
+            ),
         )
         connection.executemany(
             "INSERT INTO metadata(key, value) VALUES (?, ?) "

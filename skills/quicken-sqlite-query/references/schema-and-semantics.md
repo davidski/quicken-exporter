@@ -96,7 +96,7 @@ timestamp as a substitute.
 `source_as_of` is the source QDF's modification time: use it to say
 how fresh the data is, and report it as unavailable when absent.
 
-`schema_version` identifies the export; this reference describes 74. Tables
+`schema_version` identifies the export; this reference describes 75. Tables
 are `STRICT`; a `malformed database schema` error means the reader's SQLite is
 older than 3.37. The saved-report tables always exist (empty without
 reports). Native account handles appear only when the QDF
@@ -452,34 +452,37 @@ ORDER BY budget_name, budget_qid;
 ```
 
 If this returns more than one `budget_qid`, ask the user which budget to use
-before reading amounts. A budget's `flags` is a bitmask; in the project,
-`flags & 0x0800` indicates rollover enabled. `secondary_amount` can hold a
-manual rollover amount.
+before reading amounts. `rollover_enabled` marks rollover lines, and
+`secondary_amount` can hold a manual rollover amount.
 
-A parent category with children has three rows per month, distinguished by
-`flags` (observed on native QDF extracts):
+A parent category with children has three rows per month:
 
-- `flags & 0x0020` set: rollup row. Its `budget_amount` is
+- `is_parent_rollup = 1`: rollup row. Its `budget_amount` is
   computed, as Quicken displays it: the parent's own rows plus the rows of
   each descendant category that is in the budget, along with every category
   between it and the parent.
-- `flags & 0x8000` set: the parent's own amount (Quicken's "Everything else"
-  line under that parent).
+- `is_everything_else = 1`: the parent's own amount (Quicken's "Everything
+  Else" line under that parent).
 - A third row that has carried zero.
 
-A category is in the budget (listed in Quicken's budget view) for a budget year
-when any of its non-rollup rows has `flags & 0x0010`. A category that is not
-hides its whole subtree from the parent's rollup, even children with `0x0010`.
+Exception: a rollup row with `is_whole_parent = 1` is a budget for the whole
+parent. Its `budget_amount` is the parent's stored budget, its subcategories
+and Everything Else row are not budgeted, and all spending under the parent
+counts against it.
 
-Child and childless rows have neither bit. Rollups are not additive with their
+A category is in the budget (listed in Quicken's budget view) for a budget year
+when any of its non-rollup rows has `is_budgeted = 1`. A category that is not
+hides its whole subtree from the parent's rollup, even budgeted children.
+
+Child and childless rows are neither rollup nor Everything Else rows. Rollups are not additive with their
 rows: summing every row counts the parent and each child twice. For a total or a per-top-level rollup,
-exclude the rollup rows and sum the rest:
+exclude the rollup rows except whole-parent rows, and sum the rest:
 
 ```sql
 SELECT target_kind, target_qdb_handle, SUM(budget_amount_cents) / 100.0 AS planned
 FROM budgets
 WHERE budget_qid = :budget_qid AND year = :year
-  AND (flags & 0x0020) = 0
+  AND (is_parent_rollup = 0 OR is_whole_parent = 1)
 GROUP BY target_kind, target_qdb_handle;
 ```
 
@@ -495,7 +498,7 @@ that budget rows reference (`record_qid` is the record's own QDB ID, a different
 number; don't join on it). `gross_amount`
 is computed from line type 1 amounts, falling back to Quicken's stored gross
 when the definition has no lines. `paycheck_splits` preserves every ordered
-line, its raw target handle, `line_type`, flags, and signed amount. Resolve
+line, its raw target handle, `line_type` and signed amount. Resolve
 `category_id` or `account_id` to the target name (`target_kind` is `category`
 or `account`). `target_kind = 'unresolved'` retains a target not present in
 either catalog. The meanings of line types other than 1, 2, and 6 remain
@@ -529,8 +532,8 @@ is its parent), `account` (a transfer, loan, or savings-goal account),
 `orphaned_account` (a transfer or savings goal whose handle is only in
 `account_orphans`, an account Quicken no longer lists, likely deleted, with
 no `accounts` row),
-`paycheck` (`paycheck_name` is set), `budget_group` (a group row, flag
-`0x0001`; its handle is a group ID, not a target), or `unresolved` (the handle
+`paycheck` (`paycheck_name` is set), `budget_group` (a group row,
+`budgets.is_group_row = 1`; its handle is a group ID, not a target), or `unresolved` (the handle
 is missing from the table its kind names, or the kind is unknown).
 `category_name` is NULL for every status except `category` and `group`. What a
 group row's amounts mean is not decoded; leave `budget_group` rows out of
