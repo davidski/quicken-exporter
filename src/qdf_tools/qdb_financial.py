@@ -877,6 +877,23 @@ def _security_record_columns(directory: Path, strings: dict[int, str]) -> list[d
     return rows
 
 
+def _security_underlying_refs(directory: Path) -> dict[int, int]:
+    """Map security ref to its underlying security ref (0xf2 ``0x109`` u16).
+
+    Set on employee stock options and ESPP securities; 0 means none.
+    """
+    path = directory / SECURITY_NAME_RECORD_NAME
+    if not path.is_file():
+        return {}
+    links = {}
+    for record in _read_fixed_records(path, SECURITY_NAME_RECORD_SIZE):
+        security_ref = struct.unpack_from("<I", record, 0)[0]
+        underlying_ref = struct.unpack_from("<H", record, 0x109)[0]
+        if security_ref and underlying_ref:
+            links[security_ref] = underlying_ref
+    return links
+
+
 def _security_name(name: str, full_names: dict[int, str], security_ref: int) -> str:
     """Prefer the full native name when the TSV name is a truncated prefix of it."""
     name = name.strip()
@@ -2195,9 +2212,24 @@ def write_qdb_investment_balance_periods_to_sqlite(
                     ),
                 )
             )
-        # Register rows with no investment record carry only a cash leg. Later
-        # investment rows' native balances already include them and reset the
-        # running cash, so adding them here cannot double count.
+        # An ESPP security's shares also follow the StkSplit rows of its underlying
+        # security (0xf2 0x109) in the same account; Quicken applies no other
+        # underlying action to it. Maps underlying security id to ESPP security ids.
+        espp_by_underlying: dict[int, list[int]] = defaultdict(list)
+        if source:
+            security_ids = {
+                int(ref): (int(security_id), security_type)
+                for security_id, ref, security_type in connection.execute(
+                    "SELECT id, qdb_security_ref, security_type FROM securities"
+                )
+            }
+            for ref, underlying_ref in _security_underlying_refs(Path(source)).items():
+                espp_id, security_type = security_ids.get(ref, (None, None))
+                underlying_id, _ = security_ids.get(underlying_ref, (None, None))
+                if security_type == "ESPP" and underlying_id is not None:
+                    espp_by_underlying[underlying_id].append(espp_id)
+        # Register rows with no investment record carry only a cash leg; how they
+        # combine with same-day native balances is settled per date below.
         cash_only_transactions = defaultdict(list)
         for account_id, transaction_date, amount in connection.execute(
             "SELECT account_id, transaction_date, amount FROM transactions "
@@ -2305,6 +2337,9 @@ def write_qdb_investment_balance_periods_to_sqlite(
                             # qaccess exposes the split ratio in GetShares,
                             # not a signed share delta (e.g. 3 means 3-for-1).
                             shares_by_security[security_id] *= share_delta
+                            for espp_id in espp_by_underlying.get(security_id, ()):
+                                if espp_id in shares_by_security:
+                                    shares_by_security[espp_id] *= share_delta
                         else:
                             shares_by_security[security_id] += share_delta
                         if transaction_price > 0:

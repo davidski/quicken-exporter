@@ -1352,6 +1352,57 @@ def test_cash_only_register_rows_move_investment_cash(tmp_path):
         ]
 
 
+def test_espp_shares_follow_splits_of_linked_underlying(tmp_path):
+    source = tmp_path / "extract"
+    source.mkdir()
+    records = []
+    # ref 1 underlying stock, ref 2 ESPP linked to it, ref 3 same-ticker stock not linked.
+    for ref, underlying in ((1, 0), (2, 1), (3, 0)):
+        record = bytearray(390)
+        struct.pack_into("<I", record, 0, ref)
+        struct.pack_into("<H", record, 0x109, underlying)
+        records.append(bytes(record))
+    (source / "qdb-type-0f2.bin").write_bytes(
+        struct.pack("<II", 390, len(records)) + b"".join(records)
+    )
+    destination = tmp_path / "export.sqlite"
+    write_transactions(destination, [], accounts=[("Brokerage", None)])
+    with sqlite3.connect(destination) as db:
+        for ref, security_type in ((1, "Stock"), (2, "ESPP"), (3, "Stock")):
+            db.execute(
+                "INSERT INTO securities(id, qdb_security_ref, name, security_type) "
+                "VALUES (?, ?, 'Fund', ?)",
+                (ref, ref, security_type),
+            )
+        for key, date, transaction_type, security, shares in (
+            (1, "2024-01-02", "Bought", 2, "50"),
+            (2, "2024-01-02", "Bought", 3, "10"),
+            (3, "2024-02-01", "StkSplit", 1, "2"),
+            (4, "2024-03-01", "Sold", 2, "-100"),
+        ):
+            db.execute(
+                "INSERT INTO investment_transactions(account_id, register_key, transaction_date, "
+                "transaction_type, security_id, shares, price, investment_amount, "
+                "transaction_amount, native_cash_balance) "
+                "SELECT id, ?, ?, ?, ?, ?, '0', '0', '0', '0' FROM accounts",
+                (key, date, transaction_type, security, shares),
+            )
+
+    write_qdb_investment_balance_periods_to_sqlite(source, destination)
+
+    with sqlite3.connect(destination) as db:
+        assert db.execute(
+            "SELECT balance_date, security_id, shares FROM investment_position_balance_periods "
+            "WHERE security_id IN (2, 3) ORDER BY balance_date, security_id"
+        ).fetchall() == [
+            ("2024-01-02", 2, "50.00000000"),
+            ("2024-01-02", 3, "10.00000000"),
+            ("2024-02-01", 2, "100.00000000"),
+            ("2024-02-01", 3, "10.00000000"),
+            ("2024-03-01", 3, "10.00000000"),
+        ]  # the sold-out ESPP position has no row; without the link it would be -50
+
+
 def test_investment_leg_links_to_split_parent_named_only_by_sidecar(tmp_path, monkeypatch):
     source = tmp_path / "extract"
     source.mkdir()
