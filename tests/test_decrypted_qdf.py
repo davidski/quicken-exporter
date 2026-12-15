@@ -27,7 +27,7 @@ def _stream(records: list[tuple[int, int, int, bytes]], *, damaged: bool = False
         entries += struct.pack("<IIIH", pointer, len(body), key, seq)
     leaf = struct.pack("<IH", 14, len(records)) + entries
     # A damaged page does not carry its own index, so its records are ignored.
-    return bytes(page0) + _page(1, 9, 0, bytes(slots)) + _page(99 if damaged else 2, 8, 1, leaf)
+    return bytes(page0) + _page(1, 6, 0, bytes(slots)) + _page(99 if damaged else 2, 8, 1, leaf)
 
 
 def _record(size: int, *fields: tuple[str, int, object]) -> bytes:
@@ -48,9 +48,51 @@ def _split(ref: int, seq: int, cents: list[int]) -> bytes:
     return bytes(record)
 
 
+def _share(whole: int) -> int:
+    return 1 << 63 | whole  # flagged share/price form, no fraction
+
+
 def _invented_qdf() -> list[tuple[int, int, int, bytes]]:
-    checking, groceries, ref = 1, 2, 500
+    checking, groceries, brokerage, fund, ref, buy = 1, 2, 3, 40, 500, 501
     return [
+        # File header: investment-type entry 1 is code 6 (Mutual Fund).
+        (1, 1, 0, _record(0x100, ("<IBB", 0x36, (99, 1, 6)))),
+        (
+            0x080,
+            brokerage,
+            0,
+            _record(850, ("<I", 0, (brokerage,)), ("B", 4, (8,)), ("", 5, b"Brokerage")),
+        ),
+        (
+            0x0F2,
+            fund,
+            0,
+            _record(390, ("<I", 0, (fund,)), ("", 4, b"Invented Fund"), ("B", 0xB3, (1,))),
+        ),
+        (0, 2, 0, _record(30, ("<I", 0, (2,)), ("<H", 8, (1,)), ("", 10, b"Invented\tmemo "))),
+        # Bought 10 shares at 50 for 500.00.
+        (
+            0x0F7,
+            buy,
+            0,
+            _record(
+                211,
+                ("<I", 0, (buy,)),
+                ("<H", 4, (brokerage,)),
+                ("<BBH", 6, (15, 3, 125)),
+                ("<q", 0x24, (-50000,)),
+                ("<I", 0x85, (fund,)),
+                ("<Q", 0x89, (_share(10),)),
+                ("<H", 0x91, (1,)),
+                ("<q", 0x93, (50000,)),
+            ),
+        ),
+        (
+            0x0F8,
+            buy,
+            0,
+            _record(360, ("<I", 0, (buy,)), ("<Q", 0xB8, (_share(50),)), ("<q", 310, (-50000,))),
+        ),
         (
             0x080,
             checking,
@@ -72,6 +114,7 @@ def _invented_qdf() -> list[tuple[int, int, int, bytes]]:
                 ("<BBH", 6, (14, 3, 125)),
                 ("<q", 0x24, (-1234,)),
                 ("<I", 0x63, (1,)),
+                ("<I", 0x67, (2,)),
             ),
         ),
         (0x134, 900, 0, _record(211, ("<I", 0, (900,)), ("<H", 4, (checking,)))),
@@ -81,21 +124,50 @@ def _invented_qdf() -> list[tuple[int, int, int, bytes]]:
     ]
 
 
-def test_decrypted_qdf_exports_register_splits_and_account_status(tmp_path, monkeypatch):
+def test_decrypted_qdf_exports_register_memos_splits_investments(tmp_path, monkeypatch):
     monkeypatch.setattr(decrypted_qdf, "read_stream", lambda path: _stream(_invented_qdf()))
     extract = tmp_path / "extract"
     missing = decrypted_qdf.write_extraction("invented.QDF", extract)
     assert "qdb-reports.bin" in missing
+    assert "qdb-investment-transactions.tsv" not in missing
 
     output = tmp_path / "out.sqlite"
-    assert export_qdb_financial_to_sqlite(extract, output) == 1
+    assert export_qdb_financial_to_sqlite(extract, output) == 2
     with sqlite3.connect(output) as connection:
         assert connection.execute(
             "SELECT a.name, a.account_type, a.is_hidden_in_list, t.transaction_date, "
-            "t.payee, t.amount_cents, t.category FROM transactions t "
-            "JOIN accounts a ON a.id = t.account_id"
+            "t.payee, t.amount_cents, t.category, t.memo FROM transactions t "
+            "JOIN accounts a ON a.id = t.account_id WHERE a.name = 'Checking'"
         ).fetchall() == [
-            ("Checking", "Banking", 1, "2025-03-14", "Corner Market", -1234, "--Split--")
+            (
+                "Checking",
+                "Banking",
+                1,
+                "2025-03-14",
+                "Corner Market",
+                -1234,
+                "--Split--",
+                "Invented memo",
+            )
+        ]
+        assert connection.execute(
+            "SELECT a.name, i.register_key, i.transaction_date, i.transaction_type, s.name, "
+            "s.security_type, i.shares, i.price, i.investment_amount, i.native_cash_balance "
+            "FROM investment_transactions i JOIN accounts a ON a.id = i.account_id "
+            "JOIN securities s ON s.id = i.security_id"
+        ).fetchall() == [
+            (
+                "Brokerage",
+                1,
+                "2025-03-15",
+                "Bought",
+                "Invented Fund",
+                "Mutual Fund",
+                "10.00000000",
+                "50.00000000",
+                "500.00",
+                "-500.00",
+            )
         ]
         assert connection.execute(
             "SELECT line_number, category, amount_cents FROM transaction_splits ORDER BY line_number"

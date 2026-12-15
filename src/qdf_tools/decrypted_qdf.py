@@ -13,9 +13,12 @@ from __future__ import annotations
 
 import struct
 from collections import defaultdict
+from decimal import Decimal
 from pathlib import Path
 
 import olefile
+
+from .qdb_financial import _register_date
 
 MARKER = b"Q09PLAIN"
 MARKER_OFFSET = 608
@@ -59,15 +62,25 @@ NATIVE_ACCOUNT_TYPES = {3: 0, 4: 3, 5: 1, 6: 2, 7: 4, 8: 5}
 # Windows-1252 as Quicken reads it: the five unassigned bytes keep their code point.
 CP1252 = {i: bytes([i]).decode("cp1252", "ignore") or chr(i) for i in range(0x80, 0xA0)}
 
+REGISTER_MEMO = 0x67  # 0x0f7 u32 string ID, 0 = no memo
+INVESTMENT_FAMILY = 8  # 0x080 +4
+# 0x0f7 u16 +0x91 investment action codes 1..0x2D.
+ACTIONS = (
+    "Bought BoughtX CGLong CGLongX CGShort CGShortX Div DivX IntInc MargInt MiscExp ReinvDiv "
+    "ReinvLg ReinvSh Reminder RtrnCap Sold SoldX Added Removed StkSplit XIn XOut MiscInc "
+    "ReinvInt RtrnCapX IntIncX MiscExpX MiscIncX MargIntX CGMid CGMidX ReinvMd Grant Vest "
+    "Exercise Expire ExercisX ShtSell ShtSellX CvrShrt CvrShrtX Reprice ContribX WithdrwX"
+).split()
+# Actions whose amount is the 0x0f7 +0x93 investment amount rather than +0x24.
+AMOUNT_93 = {1, 2, 4, 6, 8, 0x11, 0x12, 0x13, 0x14, 0x1B, 0x1C, 0x1D, 0x1E, 0x20, 0x27, 0x28}
+INVESTMENT_AMOUNT_93 = AMOUNT_93 | {0x29, 0x2A}
+CASH_ACTIONS = {0x16, 0x17, 0x2C, 0x2D}  # XIn, XOut, ContribX, WithdrwX
+HEADER_TYPE = 1  # file header slot; its investment-type table starts at +0x36
+SECURITY_TYPE_TABLE = 0x36  # 32 six-byte entries: name string ID u32, flags u8, type code u8
+
 NOT_PRODUCED = {
-    "qdb-register-memo.tsv": "transactions.memo stays NULL; check numbers come only from "
-    "the register record",
-    "qdb-investment-transactions.tsv": "investment_transactions and investment balance "
-    "periods have no rows; investment register rows keep their stored amount and category "
-    "and have no security, quantity or price",
     "qdb-scheduled-transactions.tsv": "scheduled_transactions (and loan payment links) "
     "have no rows",
-    "qdb-security-types.tsv": "securities.security_type_code and security_type stay NULL",
     "qdb-price-history.tsv": "security_prices holds only quotes from the QDF's .QPH stream",
     "qdb-reports.bin": "saved reports and their filters have no rows",
     "attachment files": "transaction_attachments holds metadata only; exported_path stays NULL",
@@ -170,11 +183,119 @@ def _cstring(data: bytes) -> str:
     return data.split(b"\0", 1)[0].decode("latin-1").translate(CP1252)
 
 
+def share64(raw: int) -> Decimal:
+    """Decode a signed share or price value.
+
+    Bit 63 flags the form, bits 62-32 are the fraction x 1e8, bit 31 is the
+    sign and bits 30-0 the whole part.
+    """
+    if not raw:
+        return Decimal(0)
+    hi, lo = raw >> 32, raw & 0xFFFFFFFF
+    # ponytail: only the flagged form has been seen; others raise until one turns up
+    if not hi >> 31:
+        raise ValueError(f"unknown share encoding {raw:#018x}")
+    value = Decimal(lo & 0x7FFFFFFF) + Decimal(hi & 0x7FFFFFFF) / Decimal(10**8)
+    return -value if lo >> 31 else value
+
+
+def investment_rows(index: dict[int, dict[tuple[int, int], tuple[int, bytes]]]) -> list[str]:
+    """Return ``qdb-investment-transactions.tsv`` lines for every investment register row.
+
+    ``key`` is the row's 1-based position in its account's register, ordered by
+    date, i32 +0x0A and ref; ``native_cash_balance`` is the running sum of the
+    three 0x0f8 cash legs (+310, +318, +326) over that register.
+    """
+    investment = {
+        key
+        for key, (_, body) in _current(index.get(0x080, {})).items()
+        if len(body) > 4 and body[4] == INVESTMENT_FAMILY
+    }
+    companions = {
+        key: body.ljust(360, b"\0") for key, (_, body) in _current(index.get(0x0F8, {})).items()
+    }
+    registers: dict[int, list[tuple[tuple, bytes]]] = defaultdict(list)
+    for ref, (_, f7) in _current(index.get(0x0F7, {})).items():
+        f7 = f7.ljust(211, b"\0")
+        account = struct.unpack_from("<H", f7, 4)[0]
+        if account not in investment:
+            continue
+        try:
+            date = _register_date(f7)
+        except ValueError:
+            continue
+        registers[account].append(((date, struct.unpack_from("<i", f7, 0x0A)[0], ref), f7))
+    lines = []
+    for account in sorted(registers):
+        balance = 0
+        for key, ((date, _, ref), f7) in enumerate(sorted(registers[account]), start=1):
+            f8 = companions.get(ref)
+            if f8 is None:
+                continue
+            balance += sum(struct.unpack_from("<3q", f8, 310))
+            action = struct.unpack_from("<H", f7, 0x91)[0]
+            if not action:
+                continue
+            amount, amount_93 = (
+                struct.unpack_from("<q", f7, 0x24)[0],
+                struct.unpack_from("<q", f7, 0x93)[0],
+            )
+            transaction_amount = amount_93 if action in AMOUNT_93 else amount
+            if not transaction_amount:  # an empty +0x93 falls back to the register amount
+                transaction_amount = -amount if action in (1, 2, 0x13) and amount > 0 else amount
+            xfer_account = struct.unpack_from("<H", f8, 300)[0]
+            fields = (
+                ref,
+                account,
+                key,
+                struct.unpack_from("<I", f7, 0x85)[0],
+                share64(struct.unpack_from("<Q", f7, 0x89)[0]),  # split ratio on StkSplit
+                share64(struct.unpack_from("<Q", f8, 0xB8)[0]),
+                amount_93 if action in INVESTMENT_AMOUNT_93 else amount,
+                transaction_amount,
+                struct.unpack_from("<I", f8, 296)[0],
+                int(bool(struct.unpack_from("<I", f7, 0x5F)[0] & 1 << 20)),
+                struct.unpack_from("<I", f7, 0x56)[0],
+                0 if xfer_account == 0xFFFF else xfer_account,
+                "",  # start and destination locations are not decoded
+                "",
+                balance,
+                action,
+                ACTIONS[action - 1] if action <= len(ACTIONS) else "",
+                int(action in CASH_ACTIONS),
+                date.isoformat(),
+            )
+            lines.append("\t".join(map(str, fields)) + "\n")
+    return lines
+
+
+def security_type_codes(pages: dict[int, bytes]) -> dict[int, int]:
+    """Map 1-based investment-type index to type code from the file header slot."""
+    # ponytail: the header slot is found by walking slots on kind-6 pages; read
+    # its pointer from the file header if a file keeps it elsewhere.
+    for page_index in sorted(pages):
+        payload = pages[page_index]
+        if page_index == 0 or struct.unpack_from("<H", payload, 4)[0] != 6:
+            continue
+        offset = 16
+        while offset + 8 <= len(payload):
+            tag, length = struct.unpack_from("<HH", payload, offset)
+            if not tag:
+                break
+            if tag & 0x7FFF == HEADER_TYPE:
+                table = payload[offset + 8 + SECURITY_TYPE_TABLE : offset + 8 + length]
+                return {n + 1: table[6 * n + 5] for n in range(min(32, len(table) // 6))}
+            offset += 8 + length
+            offset += -offset % 8
+    return {}
+
+
 def write_extraction(decrypted_qdf: str | Path, directory: str | Path) -> dict[str, str]:
     """Write an extraction directory from ``decrypted_qdf``; return ``NOT_PRODUCED``."""
     directory = Path(directory)
     directory.mkdir(parents=True, exist_ok=True)
-    index = index_records(read_pages(read_stream(decrypted_qdf)))
+    pages = read_pages(read_stream(decrypted_qdf))
+    index = index_records(pages)
 
     for record_type, (size, parent) in FIXED_TYPES.items():
         records = _current(index.get(record_type, {}))
@@ -199,6 +320,21 @@ def write_extraction(decrypted_qdf: str | Path, directory: str | Path) -> dict[s
     }
     (directory / "qdb-string-map.tsv").write_text(
         "".join(f"{key}\t{text}\n" for key, text in sorted(strings.items())), encoding="utf-8"
+    )
+
+    memos = ["register_ref\tmemo_ref\tmemo\n"]
+    for ref, (_, body) in sorted(_current(index.get(0x0F7, {})).items()):
+        memo_id = struct.unpack_from("<I", body.ljust(211, b"\0"), REGISTER_MEMO)[0]
+        memo = strings.get(memo_id, "").replace("\t", " ").strip() if memo_id else ""
+        if memo:
+            memos.append(f"{ref}\t{memo_id}\t{memo}\n")
+    (directory / "qdb-register-memo.tsv").write_text("".join(memos), encoding="utf-8-sig")
+    (directory / "qdb-investment-transactions.tsv").write_text(
+        "register_ref\taccount\tkey\tsecurity_ref\tshares\tprice\tinvestment_amount\t"
+        "transaction_amount\tbackfill_pair\tis_backfill_cash\ttransfer_qid\txfer_account\t"
+        "start_location\tdestination_location\tnative_cash_balance\tinv_txn_type\t"
+        "inv_txn_type_name\tis_cash\ttransaction_date\n" + "".join(investment_rows(index)),
+        encoding="utf-8",
     )
 
     # Account map: each 0x134 row with its account handle (u16 at +4) and its
@@ -268,6 +404,13 @@ def write_extraction(decrypted_qdf: str | Path, directory: str | Path) -> dict[s
     (directory / "qdb-securities.tsv").write_text(
         "qdb_security_ref\tname\tsymbol\n" + "".join(securities), encoding="utf-8"
     )
+    codes = security_type_codes(pages)
+    types = ["qdb_security_ref\tsecurity_type_index\tsecurity_type_code\n"]
+    for key, (_, body) in sorted(_current(index.get(0x0F2, {})).items()):
+        raw = body.ljust(390, b"\0")[0xB3]
+        if key:
+            types.append(f"{key}\t{raw}\t{codes.get(raw, '')}\n")
+    (directory / "qdb-security-types.tsv").write_text("".join(types), encoding="utf-8")
     (directory / "qdb-price-history.tsv").write_text(
         "qdb_security_ref\tprice_date\tprice\thigh\tlow\tvolume\n", encoding="utf-8"
     )
