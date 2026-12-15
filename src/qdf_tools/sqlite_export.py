@@ -181,12 +181,18 @@ CREATE TABLE investment_transactions (
     is_shares_transfer_out INTEGER NOT NULL DEFAULT 0 CHECK (is_shares_transfer_out IN (0, 1)),
     acquired_date TEXT CHECK (date(acquired_date) IS acquired_date),
     cost_basis_amount TEXT,
+    cash_basis_leg TEXT,
+    cash_remainder_leg TEXT,
+    cash_transfer_leg TEXT,
     native_cash_balance TEXT NOT NULL,
     native_cash_balance_numeric REAL GENERATED ALWAYS AS (CAST(native_cash_balance AS REAL)) VIRTUAL,
     investment_amount_cents INTEGER GENERATED ALWAYS AS (CAST(ROUND(CAST(investment_amount AS REAL) * 100) AS INTEGER)) VIRTUAL,
     transaction_amount_cents INTEGER GENERATED ALWAYS AS (CAST(ROUND(CAST(transaction_amount AS REAL) * 100) AS INTEGER)) VIRTUAL,
     native_cash_balance_cents INTEGER GENERATED ALWAYS AS (CAST(ROUND(CAST(native_cash_balance AS REAL) * 100) AS INTEGER)) VIRTUAL,
     cost_basis_amount_cents INTEGER GENERATED ALWAYS AS (CAST(ROUND(CAST(cost_basis_amount AS REAL) * 100) AS INTEGER)) VIRTUAL,
+    cash_basis_leg_cents INTEGER GENERATED ALWAYS AS (CAST(ROUND(CAST(cash_basis_leg AS REAL) * 100) AS INTEGER)) VIRTUAL,
+    cash_remainder_leg_cents INTEGER GENERATED ALWAYS AS (CAST(ROUND(CAST(cash_remainder_leg AS REAL) * 100) AS INTEGER)) VIRTUAL,
+    cash_transfer_leg_cents INTEGER GENERATED ALWAYS AS (CAST(ROUND(CAST(cash_transfer_leg AS REAL) * 100) AS INTEGER)) VIRTUAL,
     UNIQUE(account_id, register_key)
 ) STRICT;
 CREATE TABLE investment_account_balance_periods (
@@ -759,7 +765,7 @@ def write_transactions(
         connection.executemany(
             "INSERT INTO metadata(key, value) VALUES (?, ?)",
             [
-                ("schema_version", "77"),
+                ("schema_version", "78"),
                 ("export_date", dt.date.today().isoformat()),
             ]
             + ([("source_name", source_name)] if source_name else [])

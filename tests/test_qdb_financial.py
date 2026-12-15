@@ -760,6 +760,57 @@ def test_investment_transactions_decode_lot_and_transfer_fields(tmp_path):
     ]
 
 
+def test_investment_transactions_cash_legs_and_no_basis_sale(tmp_path):
+    destination = tmp_path / "export.sqlite"
+    write_transactions(destination, [])
+    write_catalog(tmp_path, (77, 8, "Brokerage"))
+
+    def register(ref, basis_cents):
+        record = bytearray(211)
+        struct.pack_into("<I", record, 0, ref)
+        struct.pack_into("<q", record, 0x24, basis_cents)
+        return record
+
+    def companion(ref, legs):
+        record = bytearray(360)
+        struct.pack_into("<I", record, 0, ref)
+        struct.pack_into("<3q", record, 310, *legs)
+        return record
+
+    registers = [register(901, -1040), register(902, 600)]  # 902: sold lots with no basis
+    companions = [companion(901, (1040, 150, 0)), companion(902, (0, 600, 0))]
+    (tmp_path / "qdb-type-0f7.bin").write_bytes(
+        struct.pack("<II", 211, len(registers)) + b"".join(registers)
+    )
+    (tmp_path / "qdb-type-0f8.bin").write_bytes(
+        struct.pack("<II", 360, len(companions)) + b"".join(companions)
+    )
+    (tmp_path / "qdb-investment-transactions.tsv").write_text(
+        "register_ref\taccount\tkey\tsecurity_ref\tshares\tprice\tinvestment_amount\t"
+        "transaction_amount\tbackfill_pair\tis_backfill_cash\ttransfer_qid\t"
+        "xfer_account\tstart_location\tdestination_location\tnative_cash_balance\t"
+        "inv_txn_type\tinv_txn_type_name\tis_cash\ttransaction_date\n"
+        "901\t77\t1\t0\t-1\t12\t1190\t1190\t0\t0\t901\t77\t\t\t1190\t0\tSold\t0\t2024-02-01\n"
+        "902\t77\t2\t0\t-1\t6\t600\t600\t0\t0\t902\t77\t\t\t1790\t0\tSold\t0\t2024-02-01\n"
+        "903\t77\t3\t0\t0\t0\t100\t100\t0\t0\t0\t0\t\t\t1890\t0\tXIn\t1\t2024-02-02\n",
+        encoding="utf-8",
+    )
+
+    assert write_qdb_investment_transactions_to_sqlite(tmp_path, destination) == (3, 0)
+    with sqlite3.connect(destination) as db:
+        rows = db.execute(
+            """SELECT register_key, cost_basis_amount, cash_basis_leg, cash_remainder_leg,
+                      cash_transfer_leg, cash_remainder_leg_cents
+               FROM investment_transactions ORDER BY register_key"""
+        ).fetchall()
+
+    assert rows == [
+        (1, "-10.40", "10.40", "1.50", "0.00", 150),
+        (2, "0.00", "0.00", "6.00", "0.00", 600),
+        (3, None, None, None, None, None),
+    ]
+
+
 def test_investment_rows_do_not_join_by_account_key_ordinal(tmp_path):
     destination = tmp_path / "export.sqlite"
     write_transactions(

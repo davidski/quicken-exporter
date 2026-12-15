@@ -1857,6 +1857,15 @@ def write_qdb_investment_transactions_to_sqlite(
                 else []
             )
         }
+        # 0x0f8 cash legs, i64 cents at +310 (basis), +318 (remainder) and +326 (transfer).
+        cash_legs = {
+            struct.unpack_from("<I", record)[0]: struct.unpack_from("<3q", record, 310)
+            for record in (
+                _read_fixed_records(directory / "qdb-type-0f8.bin", REGISTER_COMPANION_SIZE)
+                if (directory / "qdb-type-0f8.bin").is_file()
+                else []
+            )
+        }
         acquired_dates = {
             struct.unpack_from("<I", record)[0]: _qdb_date(record, COMPANION_ACQUIRED_DATE_OFFSET)
             for record in (
@@ -1943,8 +1952,17 @@ def write_qdb_investment_transactions_to_sqlite(
                     transfer_account = None
                 transaction_type = row["inv_txn_type_name"].strip()
                 is_shares_transfer_out, basis_cents = register_fields.get(register_ref, (0, None))
+                # A sale out of lots with no basis stores its proceeds (positive) there.
+                if transaction_type in ("Sold", "SoldX") and basis_cents and basis_cents > 0:
+                    basis_cents = 0
                 cost_basis = (
                     None if basis_cents is None else _money(Decimal(basis_cents) / Decimal(100))
+                )
+                legs = cash_legs.get(register_ref)
+                basis_leg, remainder_leg, transfer_leg = (
+                    (None, None, None)
+                    if legs is None
+                    else (_money(Decimal(leg) / Decimal(100)) for leg in legs)
                 )
                 # +0xE0 means Date Acquired only on Added rows.
                 acquired_date = (
@@ -1977,6 +1995,9 @@ def write_qdb_investment_transactions_to_sqlite(
                         is_shares_transfer_out,
                         acquired_date,
                         cost_basis,
+                        basis_leg,
+                        remainder_leg,
+                        transfer_leg,
                     )
                 )
             connection.executemany(
@@ -1985,8 +2006,9 @@ def write_qdb_investment_transactions_to_sqlite(
                     transaction_date, security_id, shares, price, investment_amount,
                     transaction_amount, backfill_pair_ref, is_backfill_cash,
                     transfer_qdb_register_ref, transfer_account_qdb_handle, native_cash_balance,
-                    transaction_type, is_shares_transfer_out, acquired_date, cost_basis_amount
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                    transaction_type, is_shares_transfer_out, acquired_date, cost_basis_amount,
+                    cash_basis_leg, cash_remainder_leg, cash_transfer_leg
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                 rows,
             )
             connection.execute(
