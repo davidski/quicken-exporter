@@ -126,6 +126,12 @@ def _cstring(record: bytes, start: int, end: int) -> str | None:
     return text or None
 
 
+def _register_date(record: bytes) -> dt.date:
+    """Register row date at +0x06: day u8, month u8, year - 1900 u16. Raises ValueError."""
+    day, month, years = struct.unpack_from("<BBH", record, 6)
+    return dt.date(1900 + years, month, day)
+
+
 def _date_word(word: int) -> dt.date | None:
     year = (word >> 24) + 1900
     month = (word >> 16) & 0xFF
@@ -529,50 +535,28 @@ def _qdb_native_split_overrides(
             register_ref = int(fields[0])
             split_index = int(fields[1])
             category_handle = int(fields[2])
-            transfer_handle = int(fields[3])
+            tag_handle = int(fields[3])
             memo_ref = int(fields[4])
             amount_cents = int(fields[5])
         except ValueError:
             continue
-        category_name = catalog_names.get(category_handle) if category_handle else None
-        # GetSplit returns two handle-sized references.  The first reference is
-        # the split's category-or-transfer value.  The second reference is also
-        # populated on ordinary categorized splits in the observed QDF (for
-        # example, the Springfield Food Co-op split has category handles for
-        # Groceries and Gifts & Donations:Gift but a nonzero second handle).
-        # Treating that second reference as authoritative changes valid
-        # categories into unrelated transfer accounts.  Use it only when the
-        # primary reference is absent or cannot resolve to a category/account.
+        # The legacy TSV calls +4 transfer_handle, but it belongs to the tag catalog.
+        category = catalog_names.get(category_handle) if category_handle else None
         if category_handle in account_catalog:
             category = f"[{catalog_names.get(category_handle, str(category_handle))}]"
-        elif category_name is not None:
-            category = category_name
-        elif transfer_handle in account_catalog:
-            # The second reference is usually the split's tag handle; only an
-            # account handle there is a transfer.
-            category = f"[{catalog_names.get(transfer_handle, str(transfer_handle))}]"
-        else:
-            category = None
-        memo = None
-        if memo_ref not in (0, 0xFFFFFFFF):
-            memo = strings.get(memo_ref)
-            if memo is None:
-                memo = catalog_names.get(memo_ref)
-        # GetSplit's second reference (the value read as transfer_handle above)
-        # is the split's tag handle (split tag reference).
-        # Unassigned values are not catalog handles, so the lookup misses.
+        memo = strings.get(memo_ref) if memo_ref not in (0, 0xFFFFFFFF) else None
         by_register.setdefault(register_ref, []).append(
             QifSplit(
                 category=category,
                 memo=memo,
                 amount=Decimal(amount_cents) / Decimal(100),
-                tag=tag_names.get(transfer_handle),
+                tag=tag_names.get(tag_handle),
                 raw={
                     "qdb_type": "native transaction split",
                     "qdb_register_ref": register_ref,
                     "qdb_split_index": split_index,
                     "qdb_category_handle": category_handle,
-                    "qdb_transfer_handle": transfer_handle,
+                    "qdb_tag_handle": tag_handle,
                     "qdb_memo_ref": memo_ref,
                     "raw_hex": fields[6],
                 },
@@ -645,7 +629,7 @@ def _qdb_native_split_overrides(
             ) or register_ref in used_register_refs:
                 continue
             try:
-                register_date = dt.date(record[8] + 1900, record[7], record[6])
+                register_date = _register_date(record)
             except ValueError:
                 continue
             account_handle = struct.unpack_from("<H", record, 4)[0]
@@ -672,15 +656,19 @@ def _qdb_native_split_overrides(
             clear_status = (record[0x5F] >> 2) & 3
             # The DLL check-number text only reaches the memo TSV for rows with
             # a memo, and never includes numeric checks.  The register body
-            # holds text codes inline at 0x2C (12 chars + NUL) and numeric
-            # checks as a u32 at 0x0A storing number + 1000 (values below 1000
-            # are reserved; investment rows reuse the word for other data).
-            number_text = record[0x2C:0x39].split(b"\0", 1)[0].decode("latin-1")
-            if not (number_text.isascii() and number_text.isprintable()):
+            # holds text codes inline at 0x2C (13 bytes, Windows-1252, NUL
+            # terminated) and numeric checks as a u32 at 0x0A storing number +
+            # 1000 (values below 1000 mean no number; investment rows reuse the
+            # word for other data).
+            try:
+                number_text = record[0x2C:0x39].split(b"\0", 1)[0].decode("cp1252")
+            except UnicodeDecodeError:
+                number_text = ""
+            if not number_text.isprintable():
                 number_text = ""
             number_text = number_text.strip()
             encoded_number = struct.unpack_from("<I", record, 0x0A)[0]
-            if not number_text and 1000 <= encoded_number <= 0xFFFF and account_type != "Investing":
+            if not number_text and encoded_number >= 1000 and account_type != "Investing":
                 number_text = str(encoded_number - 1000)
             check_number = native_check_numbers.get(register_ref) or number_text or None
             register_only.append(
@@ -1079,7 +1067,7 @@ def _qdb_register_memo_candidates(
         if not display_payee:
             continue
         try:
-            register_date = dt.date(record[8] + 1900, record[7], record[6])
+            register_date = _register_date(record)
         except ValueError:
             continue
         handle = struct.unpack_from("<H", record, 4)[0]
@@ -1251,7 +1239,7 @@ def _display_payee_overrides(
     for register in register_by_internal.values():
         payee = strings.get(struct.unpack_from("<I", register, 0x63)[0])
         try:
-            date = dt.date(register[8] + 1900, register[7], register[6])
+            date = _register_date(register)
         except ValueError:
             continue
         if not payee:
@@ -1360,7 +1348,7 @@ def _register_category_overrides(
         if not payee:
             continue
         try:
-            date = dt.date(register[8] + 1900, register[7], register[6])
+            date = _register_date(register)
         except ValueError:
             continue
         handle = struct.unpack_from("<H", register, 4)[0]
@@ -1999,7 +1987,7 @@ def _read_qdb_investment_register_balances(
         if account_id is None:
             continue
         try:
-            register_date = dt.date(record[8] + 1900, record[7], record[6]).isoformat()
+            register_date = _register_date(record).isoformat()
         except ValueError:
             continue
         amount = Decimal(struct.unpack_from("<q", record, 0x24)[0]) / Decimal(100)
@@ -2511,7 +2499,7 @@ def write_qdb_register_balance_periods_to_sqlite(
             if account_id is None:
                 continue
             try:
-                register_date = dt.date(record[8] + 1900, record[7], record[6])
+                register_date = _register_date(record)
             except ValueError:
                 continue
             amount_cents = struct.unpack_from("<q", record, 0x24)[0]

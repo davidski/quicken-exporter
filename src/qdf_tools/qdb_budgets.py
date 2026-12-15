@@ -341,7 +341,7 @@ def parse_qdb_budget_years(path: str | Path) -> list[QdbBudgetYear]:
             raise ValueError(f"budget year {key} size {len(record)} != expected {expected_size}")
         day = date_word & 0xFF
         month = (date_word >> 8) & 0xFF
-        year = ((date_word >> 16) & 0xFF) + 1900
+        year = ((date_word >> 16) & 0xFFFF) + 1900
         try:
             date = dt.date(year, month, day)
         except ValueError as error:

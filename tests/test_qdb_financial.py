@@ -92,8 +92,25 @@ def test_qdb_register_clear_status_is_decoded(tmp_path):
         ).fetchall() == [("R",), (None,), ("c",)]
 
 
+def test_qdb_register_date_uses_the_full_u16_year(tmp_path):
+    write_catalog(tmp_path, (42, 3, "Checking"))
+    record = bytearray(211)
+    struct.pack_into("<I", record, 0, 1001)
+    struct.pack_into("<H", record, 4, 42)
+    # 2300-03-04: year - 1900 = 400 = 0x0190, so the high byte sits at +0x09.
+    record[6:10] = bytes((4, 3, 0x90, 0x01))
+    (tmp_path / "qdb-type-0f7.bin").write_bytes(struct.pack("<II", 211, 1) + bytes(record))
+    (tmp_path / "qdb-register-splits.tsv").touch()
+
+    (transaction,) = parse_qdb_register_transactions(tmp_path)
+
+    assert transaction.date == dt.date(2300, 3, 4)
+
+
 def test_qdb_register_and_split_tags_are_exported(tmp_path):
-    write_catalog(tmp_path, (42, 3, "Checking"), (5, 0, "Groceries"))
+    # Tag 7 also names an account. Missing memo 5 also names a category.
+    write_catalog(tmp_path, (42, 3, "Checking"), (7, 3, "Savings"), (5, 0, "Groceries"))
+    (tmp_path / "qdb-string-map.tsv").write_text("9\tLunch\n", encoding="utf-8")
     tag = bytearray(135)
     struct.pack_into("<I", tag, 0, 7)
     tag[4 : 4 + len(b"Vacation\x00")] = b"Vacation\x00"
@@ -113,8 +130,8 @@ def test_qdb_register_and_split_tags_are_exported(tmp_path):
     )
     (tmp_path / "qdb-register-splits.tsv").write_text(
         "register_ref\tsplit_index\tcategory_handle\ttransfer_handle\tmemo_ref\tamount_cents\traw_hex\taccount\tkey\n"
-        "1002\t0\t5\t7\t0\t500\t00\t42\t2\n"
-        "1002\t1\t0\t7\t0\t300\t00\t42\t2\n",
+        "1002\t0\t5\t7\t9\t500\t00\t42\t2\n"
+        "1002\t1\t0\t7\t5\t300\t00\t42\t2\n",
         encoding="utf-8",
     )
 
@@ -127,8 +144,8 @@ def test_qdb_register_and_split_tags_are_exported(tmp_path):
         ).fetchall() == [(1001, "Vacation"), (1002, None)]
         # A tag handle in the second reference is not a transfer.
         assert connection.execute(
-            "SELECT category, transfer_account, tag FROM transaction_splits ORDER BY line_number"
-        ).fetchall() == [("Groceries", None, "Vacation"), (None, None, "Vacation")]
+            "SELECT category, transfer_account, tag, memo FROM transaction_splits ORDER BY line_number"
+        ).fetchall() == [("Groceries", None, "Vacation", "Lunch"), (None, None, "Vacation", None)]
 
 
 def test_qdb_register_commission_is_decoded(tmp_path):
@@ -215,6 +232,11 @@ def test_qdb_register_number_falls_back_to_register_body(tmp_path):
         (3004, 42, b"\x01\x02\x00", 0),  # non-text bytes are ignored
         (3005, 42, b"", 2059),  # numeric check stored as number + 1000
         (3006, 43, b"", 10000),  # investment rows reuse the word
+        (3007, 42, b"\x80\x00", 0),  # cp1252 euro sign is printable text
+        (3008, 42, b"\x81\x00", 1500),  # undefined cp1252 byte: fall back to number
+        (3009, 42, b"", 66536),  # numeric range is not capped at 0xFFFF
+        (3010, 42, b"", 0xFFFFFFFF),  # top of the u32 range
+        (3011, 42, b"", 1000),  # lowest encoded value that carries a number
     ):
         record = bytearray(211)
         struct.pack_into("<I", record, 0, register_ref)
@@ -238,7 +260,19 @@ def test_qdb_register_number_falls_back_to_register_body(tmp_path):
 
     transactions = parse_qdb_register_transactions(tmp_path)
 
-    assert [t.number for t in transactions] == ["EFT", "1234", None, None, "1059", None]
+    assert [t.number for t in transactions] == [
+        "EFT",
+        "1234",
+        None,
+        None,
+        "1059",
+        None,
+        "€",
+        "500",
+        "65536",
+        "4294966295",
+        "0",
+    ]
 
 
 def test_read_qdb_native_investment_balances(tmp_path):
@@ -970,7 +1004,7 @@ def test_parse_qdb_financial_extract_uses_native_register_splits(tmp_path):
         "register_ref\tsplit_index\tcategory_handle\ttransfer_handle\tmemo_ref\tamount_cents\traw_hex\taccount\tkey\n"
         "800002\t0\t7103\t42\t0\t12345\t00\t14\t5002\n"
         "800002\t1\t7104\t42\t0\t-678\t00\t14\t5002\n"
-        "800002\t2\t0\t42\t0\t0\t00\t14\t5002\n",
+        "800002\t2\t42\t0\t0\t0\t00\t14\t5002\n",
         encoding="utf-8",
     )
 
