@@ -29,6 +29,8 @@ def _grocery_report() -> bytes:
     report_filter = bytearray(155)
     struct.pack_into("<H", report_filter, 0x18 + 7 * 2, 1)
     struct.pack_into("<H", report_filter, 0x98, 101)
+    struct.pack_into("<H", report_filter, 0x0C, 0xFFFF)
+    struct.pack_into("<H", report_filter, 0x10, 0xFFFF)
 
     record = bytearray(466 + len(report_filter))
     struct.pack_into("<IIIIII", record, 0, 66, 6381, 12, 124, 1, len(record))
@@ -457,3 +459,35 @@ def test_xlsx_without_openpyxl_explains_how_to_install(tmp_path, monkeypatch):
 
     with pytest.raises(ImportError, match="needs openpyxl"):
         _write_report_table(table, tmp_path / "out.xlsx", "xlsx")
+
+
+def test_balance_columns_follow_quicken():
+    from datetime import date
+    from types import SimpleNamespace
+
+    from qdf_tools.report_reproduction import _balance_points
+
+    monthly = SimpleNamespace(interval="Month", header_setting=None)
+    yearly = SimpleNamespace(interval="Year", header_setting=None)
+
+    assert _balance_points(monthly, "2025-12-15", "2026-02-14") == [
+        date(2025, 12, 14),
+        date(2025, 12, 31),
+        date(2026, 1, 31),
+        date(2026, 2, 14),
+    ]
+    assert _balance_points(yearly, "2020-01-01", "2021-12-31") == [
+        date(2019, 12, 31),
+        date(2020, 12, 31),
+        date(2021, 12, 31),
+    ]
+
+
+def test_last_12_months_starts_the_day_after_a_year_ago(tmp_path):
+    from types import SimpleNamespace
+
+    from qdf_tools.report_reproduction import _type4_date_bounds
+
+    with sqlite3.connect(_database(tmp_path)) as connection:
+        component = SimpleNamespace(name="r", date_range="Last 12 months")
+        assert _type4_date_bounds(connection, component) == ("2023-01-05", "2024-01-04")

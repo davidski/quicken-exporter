@@ -96,7 +96,7 @@ timestamp as a substitute.
 `source_as_of` is the source QDF's modification time: use it to say
 how fresh the data is, and report it as unavailable when absent.
 
-`schema_version` identifies the export; this reference describes 73. Tables
+`schema_version` identifies the export; this reference describes 74. Tables
 are `STRICT`; a `malformed database schema` error means the reader's SQLite is
 older than 3.37. The saved-report tables always exist (empty without
 reports). Native account handles appear only when the QDF
@@ -581,6 +581,12 @@ Then inspect `report_components`, `report_filter_groups`, and
 `semantic_kind` `account`, `category` or `tag`. Filter
 values use native `entity_ref` handles; resolve accounts through
 `accounts.qdb_handle` and categories through `categories.qdb_handle`.
+A stored list is not always the selection. `account_filter_mode` is
+`Only selected accounts` when the list holds the ticked accounts and
+`All accounts except selected` when it holds the unticked ones. A populated
+category list holds the unticked categories. For an except-selected account
+list, also leave out accounts with `record_qid >= reports.next_record_qid`:
+they were created after the report was saved.
 When reproducing report totals, exclude resolved accounts where
 `accounts.is_closed = 1` or `accounts.is_separate = 1` unless the user
 explicitly requests those accounts. This is a result filter only; never modify

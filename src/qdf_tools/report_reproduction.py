@@ -378,10 +378,12 @@ def _type4_date_bounds(
 
     end = _type4_extract_date(connection, component)
     if component.date_range == "Last 12 months":
+        # Quicken's twelve months end today and start the day after a year ago.
         try:
-            start = end.replace(year=end.year - 1)
+            year_ago = end.replace(year=end.year - 1)
         except ValueError:
-            start = date(end.year - 1, 2, 28)
+            year_ago = date(end.year - 1, 2, 28)
+        start = date.fromordinal(year_ago.toordinal() + 1)
         return start.isoformat(), end.isoformat()
     if component.date_range == "Year to date":
         return date(end.year, 1, 1).isoformat(), end.isoformat()
@@ -457,41 +459,8 @@ def compile_type4_report(
         raise UnsupportedReportError(
             f"{component.name!r}: unknown rounding code {component.rounding_code}"
         )
-    if component.category_filter_mode not in (
-        "Include values with any categories",
-        "Include only selected categories",
-    ):
-        raise UnsupportedReportError(
-            f"{component.name!r}: unsupported category filter mode "
-            f"{component.category_filter_mode!r}"
-        )
-
-    category_values = component.filter_group(7).values
-    account_names, account_handles = _resolve_type4_entities(connection, component, 6, "account")
-    if category_values:
-        category_names, category_handles = _resolve_type4_entities(
-            connection, component, 7, "category"
-        )
-        category_filter = EntityFilter(
-            "include",
-            _type4_category_names(connection) - category_names,
-            category_handles,
-        )
-    else:
-        category_filter = EntityFilter("all", frozenset(), frozenset())
-
-    if category_values:
-        # For the observed type-4 family, populated group 6 is the account
-        # complement paired with the populated category complement.
-        account_filter = EntityFilter("exclude", account_names, account_handles)
-    elif component.account_filter_mode == "Only selected accounts":
-        account_filter = EntityFilter("include", account_names, account_handles)
-    elif component.account_filter_mode in ("All accounts", "Include all accounts"):
-        account_filter = EntityFilter("all", frozenset(), frozenset())
-    else:
-        raise UnsupportedReportError(
-            f"{component.name!r}: unsupported account filter mode {component.account_filter_mode!r}"
-        )
+    account_filter = _report_account_filter(connection, component, strict=True)
+    category_filter = _report_category_filter(connection, component, strict=True)
     return TransactionReportSpec(
         report_name=component.name,
         start_date=start,
@@ -712,33 +681,44 @@ def _table_exists(connection: sqlite3.Connection, name: str) -> bool:
 
 
 def _report_account_filter(
-    connection: sqlite3.Connection, component: QdbReportDefinition
+    connection: sqlite3.Connection, component: QdbReportDefinition, strict: bool = False
 ) -> EntityFilter:
-    if component.account_filter_mode in ("All accounts", "Include all accounts"):
+    mode = component.account_filter_mode
+    if mode in ("All accounts", "Include all accounts"):
         return EntityFilter("all", frozenset(), frozenset())
-    if component.account_filter_mode != "Only selected accounts":
+    if mode not in ("Only selected accounts", "All accounts except selected"):
         raise UnsupportedReportError(
-            f"{component.name!r}: unsupported account filter mode {component.account_filter_mode!r}"
+            f"{component.name!r}: unsupported account filter mode {mode!r}"
         )
-    names, handles = _resolve_type4_entities(connection, component, 6, "account", strict=False)
-    return EntityFilter("include", names, handles)
+    names, handles = _resolve_type4_entities(connection, component, 6, "account", strict=strict)
+    if mode == "Only selected accounts":
+        return EntityFilter("include", names, handles)
+    # Viewed as saved, accounts created after the report was saved are unticked.
+    if component.next_record_qid is not None:
+        new = connection.execute(
+            "SELECT name, qdb_handle FROM accounts WHERE record_qid >= ?",
+            (component.next_record_qid,),
+        ).fetchall()
+        names |= {name for name, _ in new}
+        handles |= {handle for _, handle in new if handle is not None}
+    return EntityFilter("exclude", names, handles)
 
 
 def _report_category_filter(
-    connection: sqlite3.Connection, component: QdbReportDefinition
+    connection: sqlite3.Connection, component: QdbReportDefinition, strict: bool = False
 ) -> EntityFilter:
-    values = component.filter_group(7).values
     mode = component.category_filter_mode
-    if not values or mode in ("Include all categories", "Include values with any categories"):
-        return EntityFilter("all", frozenset(), frozenset())
-    names, handles = _resolve_type4_entities(connection, component, 7, "category", strict=False)
-    if mode in ("All categories except selected",):
-        return EntityFilter("exclude", names, handles)
-    if mode in (
-        "Include only selected categories",
-        "Include only transactions with selected categories",
-        "Selected categories only",
+    if not component.filter_group(7).values or mode in (
+        "Include all categories",
+        "Include values with any categories",
     ):
+        return EntityFilter("all", frozenset(), frozenset())
+    names, handles = _resolve_type4_entities(connection, component, 7, "category", strict=strict)
+    if mode == "All categories except selected":
+        # Quicken lists every ticked category, so the complement is an include
+        # list: uncategorized entries are never ticked.
+        return EntityFilter("include", _type4_category_names(connection) - names, frozenset())
+    if mode == "Include only selected categories":
         return EntityFilter("include", names, handles)
     raise UnsupportedReportError(f"{component.name!r}: unsupported category filter mode {mode!r}")
 
@@ -891,59 +871,77 @@ def _render_expense_summary(
     return ReportTable(("Period", "Category", "Amount", "Transaction Count"), rows)
 
 
+def _balance_points(component: QdbReportDefinition, start: str, end: str) -> list[date]:
+    """Return Quicken's balance columns: the day before the range, each interval end, the end."""
+    first = date.fromisoformat(start)
+    last = date.fromisoformat(end)
+    points = [date.fromordinal(first.toordinal() - 1)]
+    year, month = first.year, first.month
+    while True:
+        if component.interval == "Month":
+            month += 1
+            if month == 13:
+                year, month = year + 1, 1
+        elif component.interval == "Year" or component.header_setting == "Year":
+            year, month = year + 1, 1
+        else:
+            break
+        boundary = date.fromordinal(date(year, month, 1).toordinal() - 1)
+        if boundary >= last:
+            break
+        if boundary > points[-1]:
+            points.append(boundary)
+    if last > points[-1]:
+        points.append(last)
+    return points
+
+
 def _render_balance_report(
     connection: sqlite3.Connection, component: QdbReportDefinition
 ) -> ReportTable:
     start, end = _type4_date_bounds(connection, component)
     account_filter = _report_account_filter(connection, component)
-    latest: dict[tuple[str, str], tuple[str, str, Decimal]] = {}
-    if _table_exists(connection, "banking_account_balance_periods"):
+    points = _balance_points(component, start, end)
+    history: dict[str, tuple[str, list[tuple[str, Decimal]]]] = {}
+    sources = (
+        ("banking_account_balance_periods", True),
+        ("investment_account_balance_periods", False),
+    )
+    for table, cents in sources:
+        if not _table_exists(connection, table):
+            continue
+        column = "p.balance_cents" if cents else "p.total_value"
         rows = connection.execute(
-            """
-            SELECT a.name, COALESCE(a.account_type, ''), p.balance_date,
-                   p.balance_cents, a.qdb_handle
-            FROM banking_account_balance_periods AS p
+            f"""
+            SELECT a.name, COALESCE(a.account_type, ''), p.balance_date, {column}, a.qdb_handle
+            FROM {table} AS p
             JOIN accounts AS a ON a.id = p.account_id
-            WHERE p.balance_date BETWEEN ? AND ?
+            WHERE p.balance_date <= ?
+            ORDER BY p.balance_date
             """,
-            (start, end),
+            (end,),
         )
-        for account, account_type, balance_date, cents, handle in rows:
-            if account_filter.matches(account, handle):
-                key = (_report_period(component, balance_date), account)
-                if key not in latest or balance_date > latest[key][0]:
-                    latest[key] = (balance_date, account_type, Decimal(cents) / Decimal(100))
-    if _table_exists(connection, "investment_account_balance_periods"):
-        rows = connection.execute(
-            """
-            SELECT a.name, COALESCE(a.account_type, ''), p.balance_date,
-                   p.total_value, a.qdb_handle
-            FROM investment_account_balance_periods AS p
-            JOIN accounts AS a ON a.id = p.account_id
-            WHERE p.balance_date BETWEEN ? AND ?
-            """,
-            (start, end),
-        )
-        for account, account_type, balance_date, total_value, handle in rows:
-            if account_filter.matches(account, handle):
-                key = (_report_period(component, balance_date), account)
-                if key not in latest or balance_date > latest[key][0]:
-                    latest[key] = (balance_date, account_type, _decimal(total_value))
+        for account, account_type, balance_date, amount, handle in rows:
+            if not account_filter.matches(account, handle):
+                continue
+            balance = Decimal(amount) / Decimal(100) if cents else _decimal(amount)
+            history.setdefault(account, (account_type, []))[1].append((balance_date, balance))
+    balances: list[tuple[str, str, str, Decimal]] = []
+    for account, (account_type, changes) in sorted(history.items()):
+        position = 0
+        current = Decimal(0)
+        for point in points:
+            label = point.isoformat()
+            while position < len(changes) and changes[position][0] <= label:
+                current = changes[position][1]
+                position += 1
+            balances.append((label, account, account_type, current))
     if component.report_type == 1:
         totals: dict[str, Decimal] = {}
-        for (period, _), (_, _, balance) in latest.items():
-            totals[period] = totals.get(period, Decimal(0)) + balance
-        return ReportTable(
-            ("Period", "Net Worth"),
-            tuple((period, balance) for period, balance in sorted(totals.items())),
-        )
-    return ReportTable(
-        ("Period", "Account", "Account Type", "Balance"),
-        tuple(
-            (period, account, account_type, balance)
-            for (period, account), (_, account_type, balance) in sorted(latest.items())
-        ),
-    )
+        for label, _, _, balance in balances:
+            totals[label] = totals.get(label, Decimal(0)) + balance
+        return ReportTable(("Date", "Net Worth"), tuple(sorted(totals.items())))
+    return ReportTable(("Date", "Account", "Account Type", "Balance"), tuple(sorted(balances)))
 
 
 # Budget item target kind (+0xE0) -> the one table its handle belongs to.
