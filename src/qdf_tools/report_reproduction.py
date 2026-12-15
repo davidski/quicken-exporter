@@ -1988,29 +1988,29 @@ def _investment_transaction_rows(account: str, row: sqlite3.Row) -> list[tuple[o
         )
 
     if action in _INVESTMENT_SHARE_ACTIONS:
-        basis = _decimal(row["cost_basis"])
+        # The 0x0f8 cash legs: basis on the main row, remainder as the income or
+        # gain line, transfer as the [account] line.
+        basis_cash = _decimal(row["basis_leg"])
+        remainder = _decimal(row["remainder_leg"])
+        transferred = _decimal(row["transfer_leg"])
         if action in ("Added", "Removed"):
             # A share transfer is booked to the account itself; zero basis prints blank.
             own = f"[{account}]"
-            line(own, -basis or None, basis or None, main=True)
-            if basis:
-                line(own, basis, None)
+            line(own, basis_cash or None, -basis_cash or None, main=True)
+            if transferred:
+                line(own, transferred, None)
             return lines
-        if action in ("Sold", "SoldX") and basis > 0:
-            # A sale out of lots with no basis stores its proceeds here; Quicken prints 0.00.
-            basis = Decimal(0)
         category = transfer if action == "SoldX" else None
-        line(category, -basis, basis, main=True)
+        line(category, basis_cash, -basis_cash, main=True)
         if action == "ReinvDiv":
-            line("_DivInc", amount, None)
+            line("_DivInc", remainder, None)
         elif action in ("Sold", "SoldX"):
-            gain = amount + basis
-            if gain:
-                line("_RlzdGain", gain, Decimal(0))
+            if remainder:
+                line("_RlzdGain", remainder, Decimal(0))
             if action == "SoldX":
-                line(transfer, -amount, Decimal(0))
-        elif action == "Bought" and abs(amount) != basis:
-            # ponytail: Quicken prints a 0.00 line when cost and basis differ; why is unknown.
+                line(transfer, transferred, Decimal(0))
+        elif action == "Bought" and remainder:
+            # ponytail: Quicken prints a small Bought remainder as a 0.00 line; why is unknown.
             line(None, Decimal(0), Decimal(0))
         return lines
     if action in _INVESTMENT_CASH_ACTIONS or action == "Cash":
@@ -2045,7 +2045,8 @@ def _investment_transactions_table(
                    COALESCE(it.transaction_type, 'Cash') AS action,
                    s.name AS security, s.symbol, t.category, t.memo, it.price, it.shares,
                    t.commission, COALESCE(it.transaction_amount, t.amount) AS amount,
-                   it.cost_basis_amount AS cost_basis,
+                   it.cash_basis_leg AS basis_leg, it.cash_remainder_leg AS remainder_leg,
+                   it.cash_transfer_leg AS transfer_leg,
                    COALESCE(t.transfer_account, x.name) AS transfer_account
             FROM transactions AS t
             JOIN accounts AS a ON a.id = t.account_id

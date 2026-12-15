@@ -96,7 +96,7 @@ timestamp as a substitute.
 `source_as_of` is the source QDF's modification time: use it to say
 how fresh the data is, and report it as unavailable when absent.
 
-`schema_version` identifies the export; this reference describes 77. Tables
+`schema_version` identifies the export; this reference describes 78. Tables
 are `STRICT`; a `malformed database schema` error means the reader's SQLite is
 older than 3.37. The saved-report tables always exist (empty without
 reports). Native account handles appear only when the QDF
@@ -405,6 +405,12 @@ Investment amounts and transfer names:
   `Added`, dividends) are never negative. Cash-only rows keep the register sign. Use it for cash effects.
 - `investment_transactions.transaction_amount` is Quicken's native signed
   amount. It is not the cash effect for `SoldX`, `Removed`, `Added`, or `BoughtX`.
+- `cash_basis_leg`, `cash_remainder_leg` and `cash_transfer_leg` split the
+  row's cash effect the way Quicken's Investment Transactions report does:
+  basis paid or received, then gain, dividend, income or plain cash, then the
+  transfer to or from another account. Realized gain on a `Sold` is
+  `cash_remainder_leg`.
+- `cost_basis_amount` is 0 on a `Sold` or `SoldX` out of lots with no basis.
 - `transactions.transfer_account` names the other account on investment rows,
   from the linked leg or the transfer handle. It is never the row's own account.
 - `investment_transactions.transfer_account_qdb_handle` is a QDB account handle. Join
