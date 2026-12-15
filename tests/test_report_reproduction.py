@@ -506,18 +506,34 @@ def test_custom_to_date_ends_on_the_extract_date(tmp_path):
         assert _type4_date_bounds(connection, component) == ("2020-01-01", "2024-01-04")
 
 
-def test_as_saved_drops_categories_created_after_saving():
+def test_new_categories_follow_quicken_selection_rules():
     from types import SimpleNamespace
 
-    from qdf_tools.report_reproduction import _new_category_names
+    from qdf_tools.qdb_reports import QdbReportFilterGroup
+    from qdf_tools.report_reproduction import _report_category_filter
 
     connection = sqlite3.connect(":memory:")
     connection.execute("CREATE TABLE categories(name TEXT, qdb_handle INTEGER)")
-    connection.executemany("INSERT INTO categories VALUES (?, ?)", [("Old", 10), ("New", 20)])
-    saved = SimpleNamespace(as_saved=True, next_catalog_handle=15)
-
-    assert _new_category_names(connection, saved) == {"New"}
-    assert (
-        _new_category_names(connection, SimpleNamespace(**{**vars(saved), "as_saved": False}))
-        == set()
+    connection.executemany(
+        "INSERT INTO categories VALUES (?, ?)", [("Old", 10), ("Skip", 11), ("New", 20)]
     )
+    skip = QdbReportFilterGroup(7, "category", 1, (11,))
+    empty = QdbReportFilterGroup(7, "category", 0, ())
+
+    def component(group, mode, as_saved):
+        return SimpleNamespace(
+            name="r",
+            category_filter_mode=mode,
+            filter_group=lambda index: group,
+            next_catalog_handle=15,
+            as_saved=as_saved,
+        )
+
+    except_selected = _report_category_filter(
+        connection, component(skip, "All categories except selected", False)
+    )
+    assert except_selected.names == {"Old"}
+    any_category = component(empty, "Include values with any categories", False)
+    assert _report_category_filter(connection, any_category).mode == "all"
+    any_as_saved = component(empty, "Include values with any categories", True)
+    assert _report_category_filter(connection, any_as_saved).names == {"New"}

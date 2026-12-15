@@ -1081,6 +1081,7 @@ class QdbReportDefinition:
     next_record_qid: int | None = None
     next_catalog_handle: int | None = None
     as_saved: bool = False
+    heading_column: str | None = None
 
     def filter_group(self, index: int) -> QdbReportFilterGroup:
         """Return one decoded filter group; absent groups are empty."""
@@ -1116,7 +1117,7 @@ def load_qdb_report_component(
                    component.status_newly_reconciled, component.status_reconciled,
                    component.status_filter_all, component.account_filter_mode,
                    component.category_filter_mode, definition.next_record_qid,
-                   definition.next_catalog_handle
+                   definition.next_catalog_handle, component.heading_column
             FROM report_components AS component
             JOIN reports AS definition
               ON definition.id = component.report_id
@@ -1193,6 +1194,7 @@ def load_qdb_report_component(
         category_filter_mode,
         next_record_qid,
         next_catalog_handle,
+        heading_column,
     ) = row
     return QdbReportDefinition(
         index=index,
@@ -1221,4 +1223,5 @@ def load_qdb_report_component(
         filter_groups=groups,
         next_record_qid=next_record_qid,
         next_catalog_handle=next_catalog_handle,
+        heading_column=heading_column,
     )

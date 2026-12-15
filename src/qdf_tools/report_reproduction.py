@@ -706,8 +706,8 @@ def _new_accounts(
 def _new_category_names(
     connection: sqlite3.Connection, component: QdbReportDefinition
 ) -> frozenset[str]:
-    """Categories created after the report was saved, when viewing it as saved."""
-    if not component.as_saved or component.next_catalog_handle is None:
+    """Categories created after the report was saved."""
+    if component.next_catalog_handle is None:
         return frozenset()
     return frozenset(
         name
@@ -748,7 +748,9 @@ def _report_category_filter(
         "Include all categories",
         "Include values with any categories",
     ):
-        if new:
+        # An all-categories filter only leaves new categories out when
+        # Quicken's Saved Report Alert is answered "View the report as I saved it".
+        if new and component.as_saved:
             return EntityFilter("exclude", new, frozenset())
         return EntityFilter("all", frozenset(), frozenset())
     names, handles = _resolve_type4_entities(connection, component, 7, "category", strict=strict)
@@ -762,6 +764,8 @@ def _report_category_filter(
 
 
 def _report_period(component: QdbReportDefinition, date_value: str) -> str:
+    if getattr(component, "heading_column", None) == "Don't subtotal":
+        return "Total"
     if component.interval == "Month":
         return date_value[:7]
     if component.interval == "Year" or component.header_setting == "Year":
