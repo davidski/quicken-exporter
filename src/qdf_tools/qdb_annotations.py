@@ -123,7 +123,9 @@ def write_qdb_transaction_annotations_to_sqlite(
     streams_path = directory / ATTACHMENT_STREAMS_FILE
     if streams_path.is_file():
         with streams_path.open(encoding="utf-8-sig", newline="") as handle:
-            for row in csv.DictReader(handle, delimiter="\t", quoting=csv.QUOTE_NONE):
+            for row in csv.DictReader(
+                handle, delimiter="\t", quoting=csv.QUOTE_NONE, escapechar="\\"
+            ):
                 streams[row["stream_path"].casefold()] = row
     target = Path(attachments_directory) if attachments_directory else None
     database_directory = Path(destination).resolve().parent

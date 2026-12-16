@@ -11,6 +11,8 @@ are not written; ``NOT_PRODUCED`` says what the export lacks as a result.
 
 from __future__ import annotations
 
+import csv
+import hashlib
 import struct
 from collections import defaultdict
 from decimal import Decimal
@@ -117,7 +119,7 @@ METHOD = dict(
 METHOD_ORDER = {11: 12, 12: 13, 13: 11}
 
 NOT_PRODUCED = {
-    "attachment files": "transaction_attachments holds metadata only; exported_path stays NULL",
+    "attachment files": "use --export-attachments to copy decrypted streams into the export",
 }
 
 
@@ -419,8 +421,47 @@ def scheduled_rows(
     return rows, split_rows
 
 
-def write_extraction(decrypted_qdf: str | Path, directory: str | Path) -> dict[str, str]:
-    """Write an extraction directory from ``decrypted_qdf``; return ``NOT_PRODUCED``."""
+def _write_attachment_streams(decrypted_qdf: str | Path, directory: Path) -> None:
+    files = directory / "attachments"
+    with olefile.OleFileIO(str(decrypted_qdf)) as ole:
+        with (directory / "qdb-attachment-files.tsv").open(
+            "w", encoding="utf-8", newline=""
+        ) as handle:
+            writer = csv.writer(
+                handle, delimiter="\t", lineterminator="\n", quoting=csv.QUOTE_NONE, escapechar="\\"
+            )
+            writer.writerow(("stream_path", "size", "sha256", "file"))
+            index = 0
+            for path in ole.listdir():
+                if len(path) < 4 or [part.casefold() for part in path[:2]] != ["attach", "txn"]:
+                    continue
+                stream_path = "/".join(path)
+                raw = ole.openstream(path).read()
+                padding = raw[-1] if raw else 0
+                if (
+                    not raw
+                    or len(raw) % 16
+                    or not 1 <= padding <= 16
+                    or raw[-padding:] != bytes([padding]) * padding
+                ):
+                    writer.writerow((stream_path, "", "", ""))
+                    continue
+                # shortcut: padding is the only success marker; add producer status if false positives appear.
+                data = raw[:-padding]
+                index += 1
+                name = f"attachments/{index}.bin"
+                files.mkdir(exist_ok=True)
+                (directory / name).write_bytes(data)
+                writer.writerow((stream_path, len(data), hashlib.sha256(data).hexdigest(), name))
+
+
+def write_extraction(
+    decrypted_qdf: str | Path,
+    directory: str | Path,
+    *,
+    export_attachments: bool = False,
+) -> dict[str, str]:
+    """Write an extraction directory; return the features unavailable in it."""
     directory = Path(directory)
     directory.mkdir(parents=True, exist_ok=True)
     pages = read_pages(read_stream(decrypted_qdf))
@@ -563,4 +604,8 @@ def write_extraction(decrypted_qdf: str | Path, directory: str | Path) -> dict[s
         ),
     ):
         (directory / name).write_bytes("".join(f"{line}\r\n" for line in [header, *lines]).encode())
-    return NOT_PRODUCED
+    missing = dict(NOT_PRODUCED)
+    if export_attachments:
+        _write_attachment_streams(decrypted_qdf, directory)
+        missing.pop("attachment files")
+    return missing

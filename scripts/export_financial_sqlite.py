@@ -86,7 +86,8 @@ def main() -> int:
         "--export-attachments",
         action="store_true",
         help="copy decrypted transaction attachments to <output stem>-attachments beside "
-        "the database (the extraction must have been made with -ExportAttachments)",
+        "the database (Windows extractions need -ExportAttachments; decrypted QDFs need "
+        "decrypted attachment streams)",
     )
     parser.add_argument(
         "--tax-schedule",
@@ -165,8 +166,6 @@ def _export_decrypted(
 ) -> int:
     if args.source is not None:
         parser.error("give either a source directory or --decrypted-qdf, not both")
-    if args.export_attachments:
-        parser.error("--export-attachments is not supported with --decrypted-qdf")
     decrypted = args.decrypted_qdf.expanduser().resolve()
     if not decrypted.is_file():
         parser.error(f"decrypted QDF does not exist: {decrypted}")
@@ -176,11 +175,13 @@ def _export_decrypted(
 
     with tempfile.TemporaryDirectory(prefix="qdb-financial-extract-") as directory:
         try:
-            missing = write_extraction(decrypted, directory)
+            missing = write_extraction(
+                decrypted, directory, export_attachments=args.export_attachments
+            )
         except ValueError as error:
             parser.error(f"--decrypted-qdf {decrypted}: {error}")
         for name, effect in missing.items():
-            print(f"WARNING: skipped {name} (needs Quicken on Windows): {effect}")
+            print(f"WARNING: skipped {name} from decrypted QDF: {effect}")
         if args.source_as_of is None and args.qdf_path is None:
             print(
                 "WARNING: metadata source_as_of is the decrypted file's mtime; pass "
@@ -209,13 +210,18 @@ def _export(source: Path, output: Path, args: argparse.Namespace, qdf_path, tax_
         attachments, exported = connection.execute(
             "SELECT COUNT(*), COUNT(exported_path) FROM transaction_attachments"
         ).fetchone()
-    if exported < attachments and args.decrypted_qdf is None:
-        hint = (
-            "they could not be decrypted or the extraction was made without -ExportAttachments"
-            if args.export_attachments
-            else "use -ExportAttachments (--export-attachments; ExportAttachments = $true in the "
-            "scheduled-export config) to write them beside the database"
-        )
+    if exported < attachments and (args.decrypted_qdf is None or args.export_attachments):
+        if args.decrypted_qdf is not None:
+            hint = "their streams were missing or did not contain valid decrypted attachment data"
+        elif args.export_attachments:
+            hint = (
+                "they could not be decrypted or the extraction was made without -ExportAttachments"
+            )
+        else:
+            hint = (
+                "use -ExportAttachments (--export-attachments; ExportAttachments = $true in the "
+                "scheduled-export config) to write them beside the database"
+            )
         print(
             f"WARNING: {attachments - exported:,} of {attachments:,} transaction attachments "
             f"were not exported as files; {hint}"
