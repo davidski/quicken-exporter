@@ -70,8 +70,3 @@ def test_columns_from_record_and_sidecar(tmp_path):
         6: (3, None, None),
         7: (2, None, None),
     }
-
-
-if __name__ == "__main__":
-    test_labels_cover_codes_1_to_13_exactly()
-    test_decode_rules_without_fabricated_labels()

@@ -93,7 +93,7 @@ def test_parse_qdb_reports_recovers_carving_report(tmp_path):
     assert component.category_filter_mode_code is None
     assert component.category_filter_mode == "Include values with any categories"
     assert component.account_filter_mode == "Only selected accounts"
-    assert component.status_filter_all
+    assert component.status_filter_all is True
     assert account_filter.kind == "account"
     assert account_filter.capacity == 64
     assert account_filter.values == ((0, 1), (1, 14))
@@ -432,7 +432,7 @@ def test_account_filter_direction_comes_from_header_bit_0(tmp_path, header_word,
     component = _component(tmp_path, status_words=(header_word, 0xFFFF))
 
     assert component.account_filter_mode == mode
-    assert component.status_filter_all
+    assert component.status_filter_all is True
 
 
 def test_category_filter_with_bit_1_clear_is_unknown(tmp_path):

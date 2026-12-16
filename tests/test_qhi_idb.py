@@ -72,15 +72,17 @@ def _fixture() -> bytes:
     )
 
 
-def test_qhi_idb_export_preserves_rooms_items_and_fields(tmp_path):
+def _export(tmp_path):
     source = tmp_path / "QHI.IDB"
     destination = tmp_path / "qhi.sqlite"
     source.write_bytes(_fixture())
+    return export_qhi_to_sqlite(source, destination), destination
 
-    counts = export_qhi_to_sqlite(source, destination)
 
-    assert counts["rooms"] == 1
-    assert counts["items"] == 1
+def test_qhi_idb_item_resolves_room_policy_and_latest_valuation(tmp_path):
+    counts, destination = _export(tmp_path)
+
+    assert (counts["rooms"], counts["items"]) == (1, 1)
     with sqlite3.connect(destination) as connection:
         item = connection.execute(
             "SELECT r.name, i.description, i.purchase_location, i.make_model, "
@@ -90,20 +92,35 @@ def test_qhi_idb_export_preserves_rooms_items_and_fields(tmp_path):
             "JOIN rooms r ON r.id = i.room_id "
             "JOIN insurance_policies p ON p.id = i.policy_id"
         ).fetchone()
-        assert item == (
-            "Kitchen",
-            "Example Widget",
-            "Example Store",
-            "Model X",
-            "SERIAL-0001",
-            "250",
-            "200",
-            "150",
-            "2022-03-04",
-            "Homeowner/Renter",
-            "Example Insurer",
-            "100000",
-        )
+    assert item == (
+        "Kitchen",
+        "Example Widget",
+        "Example Store",
+        "Model X",
+        "SERIAL-0001",
+        "250",
+        "200",
+        "150",
+        "2022-03-04",
+        "Homeowner/Renter",
+        "Example Insurer",
+        "100000",
+    )
+
+
+def test_qhi_idb_valuations_keep_every_dated_value(tmp_path):
+    _, destination = _export(tmp_path)
+
+    with sqlite3.connect(destination) as connection:
+        assert connection.execute(
+            "SELECT valuation_date, resale_value FROM item_valuations ORDER BY valuation_date"
+        ).fetchall() == [("2022-03-03", "120"), ("2022-03-04", "150")]
+
+
+def test_qhi_idb_schema_is_strict_and_stores_no_raw_fields(tmp_path):
+    _, destination = _export(tmp_path)
+
+    with sqlite3.connect(destination) as connection:
         assert connection.execute(
             "SELECT value FROM metadata WHERE key = 'schema_version'"
         ).fetchone() == ("11",)
@@ -111,27 +128,19 @@ def test_qhi_idb_export_preserves_rooms_items_and_fields(tmp_path):
             "SELECT name FROM pragma_table_list "
             "WHERE type = 'table' AND NOT strict AND name NOT LIKE 'sqlite_%'"
         ).fetchall()
-        item_columns = {row[1] for row in connection.execute("PRAGMA table_info(items)")}
-        assert not {"field_3_integer", "field_4_integer"} & item_columns
         tables = {
             row[0]
             for row in connection.execute("SELECT name FROM sqlite_master WHERE type = 'table'")
         }
-        assert "item_fields" not in tables
-        assert "raw_records" not in tables
-        for table in tables:
-            assert "source_offset" not in {
-                row[1] for row in connection.execute(f"PRAGMA table_info({table})")
-            }
-        assert "suggested_value" not in {
-            row[1] for row in connection.execute("PRAGMA table_info(categories)")
+        columns = {
+            table: {row[1] for row in connection.execute(f"PRAGMA table_info({table})")}
+            for table in tables
         }
-        assert connection.execute(
-            "SELECT valuation_date, resale_value FROM item_valuations"
-        ).fetchall() == [("2022-03-03", "120"), ("2022-03-04", "150")]
-        assert "valuation_date_raw" not in {
-            row[1] for row in connection.execute("PRAGMA table_info(item_valuations)")
-        }
+    assert not {"item_fields", "raw_records"} & tables
+    assert not {"field_3_integer", "field_4_integer"} & columns["items"]
+    assert "suggested_value" not in columns["categories"]
+    assert "valuation_date_raw" not in columns["item_valuations"]
+    assert [table for table, names in columns.items() if "source_offset" in names] == []
 
 
 def test_qhi_idb_export_reads_record_at_page_start(tmp_path):
