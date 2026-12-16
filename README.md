@@ -299,15 +299,17 @@ directory and which ones are required.
 ### Read an already-decrypted QDF
 
 If you already have a decrypted copy of a QDF, the exporter can read its
-records directly, with no Windows host. This project does not provide a way
-to make that copy. The export is partial: attachment files are not copied
-(`transaction_attachments` keeps their metadata only), and the command prints
-a warning saying so.
-Pass the original QDF's modification time so the metadata is accurate.
+records directly, with no Windows host. Pass the original QDF's modification
+time so the metadata is accurate. Attachment metadata is always exported; add
+`--export-attachments` to copy attachment streams that are present and decrypted
+in the input QDF into a directory beside the database. Without it, only the
+metadata is exported. Streams that are missing or are not decrypted are skipped
+and reported in the command's warning.
 
 ```sh
 uv run --script scripts/export_financial_sqlite.py \
   --decrypted-qdf path/to/decrypted.QDF output/quicken.sqlite \
+  --export-attachments \
   --source-as-of 2026-01-31T18:00:00
 ```
 
