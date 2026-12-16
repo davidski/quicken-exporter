@@ -61,8 +61,9 @@ Home Inventory into a standalone SQLite database.
 
 1. The PowerShell module makes a temporary copy of your QDF. The exporter
    works only on that copy. Quicken's libraries never open your original file.
-   This matters because Quicken's `qdb.dll` can change scheduled-transaction
-   links even when reading a QDF.
+   Opening the copy can modify it even when you make no edits or save: Quicken
+   performs routine housekeeping and can make other changes, including to
+   scheduled-transaction links.
 2. Small C# helpers load the libraries of your installed Quicken, so Quicken
    itself reads the snapshot, and write its records and streams to an
    extraction directory. That is why the export needs Windows and Quicken,
