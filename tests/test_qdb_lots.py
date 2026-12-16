@@ -82,5 +82,5 @@ def test_unknown_share_encoding_fails_the_export(tmp_path):
 
 def test_share_value():
     assert share_value(_share(191, 64_400_000)) == Decimal("191.644")
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="unknown share encoding 0x85f5e10000000001"):
         share_value(_share(1, 10**8))

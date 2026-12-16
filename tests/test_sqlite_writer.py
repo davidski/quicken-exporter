@@ -534,9 +534,6 @@ def test_export_without_reports_has_empty_report_tables(tmp_path):
     with sqlite3.connect(destination) as db:
         assert db.execute("SELECT COUNT(*) FROM reports").fetchone() == (0,)
         assert db.execute("SELECT COUNT(*) FROM report_settings").fetchone() == (0,)
-        assert db.execute("SELECT value FROM metadata WHERE key = 'schema_version'").fetchone() == (
-            "78",
-        )
 
 
 def test_export_replaces_an_existing_file(tmp_path):

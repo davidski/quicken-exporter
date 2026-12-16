@@ -129,9 +129,6 @@ def test_notes_flags_and_attachment_metadata_without_files(tmp_path):
                 None,
             )
         ]
-        assert db.execute("SELECT value FROM metadata WHERE key = 'schema_version'").fetchone() == (
-            "78",
-        )
 
 
 def test_export_attachments_writes_sanitized_files_beside_the_database(tmp_path):

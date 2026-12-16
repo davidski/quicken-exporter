@@ -1,13 +1,18 @@
 import csv
+import dataclasses
 import sqlite3
 import struct
 import sys
-from datetime import datetime
+from datetime import date, datetime
 from decimal import Decimal
 
 import pytest
 
-from qdf_tools.qdb_reports import write_qdb_reports_to_sqlite
+from qdf_tools.qdb_reports import (
+    QdbReportDefinition,
+    QdbReportFilterGroup,
+    write_qdb_reports_to_sqlite,
+)
 from qdf_tools.report_reproduction import (
     GROCERY_REPORT_NAME,
     ReportTable,
@@ -23,6 +28,38 @@ from qdf_tools.report_reproduction import (
     write_uncleared_transactions_tsv,
     xlsx_sheet_name,
 )
+
+_DEFINITION = QdbReportDefinition(
+    index=0,
+    name="r",
+    report_type=4,
+    header_setting=None,
+    rounding_code=0,
+    rounding_checked=None,
+    date_range=None,
+    custom_start_date=None,
+    custom_end_date=None,
+    interval=None,
+    subtotal=None,
+    sort_by=None,
+    transfer_mode_code=0,
+    transfer_mode=None,
+    subcategory_mode_code=0,
+    subcategory_mode=None,
+    status_not_cleared=None,
+    status_newly_cleared=None,
+    status_newly_reconciled=None,
+    status_reconciled=None,
+    status_filter_all=True,
+    account_filter_mode="All accounts",
+    category_filter_mode="Include all categories",
+    filter_groups={},
+)
+
+
+def _definition(**overrides) -> QdbReportDefinition:
+    """A loaded report component with only the fields a test cares about changed."""
+    return dataclasses.replace(_DEFINITION, **overrides)
 
 
 def _grocery_report() -> bytes:
@@ -939,13 +976,10 @@ def test_xlsx_without_openpyxl_explains_how_to_install(tmp_path, monkeypatch):
 
 
 def test_balance_columns_follow_quicken():
-    from datetime import date
-    from types import SimpleNamespace
-
     from qdf_tools.report_reproduction import _balance_points
 
-    monthly = SimpleNamespace(interval="Month", header_setting=None)
-    yearly = SimpleNamespace(interval="Year", header_setting=None)
+    monthly = _definition(interval="Month")
+    yearly = _definition(interval="Year")
 
     assert _balance_points(monthly, "2025-12-15", "2026-02-14") == [
         date(2025, 12, 14),
@@ -961,32 +995,22 @@ def test_balance_columns_follow_quicken():
 
 
 def test_last_12_months_starts_the_day_after_a_year_ago(tmp_path):
-    from types import SimpleNamespace
-
     from qdf_tools.report_reproduction import _type4_date_bounds
 
     with sqlite3.connect(_database(tmp_path)) as connection:
-        component = SimpleNamespace(name="r", date_range="Last 12 months")
+        component = _definition(date_range="Last 12 months")
         assert _type4_date_bounds(connection, component) == ("2023-01-05", "2024-01-04")
 
 
 def test_custom_to_date_ends_on_the_extract_date(tmp_path):
-    from datetime import date
-    from types import SimpleNamespace
-
     from qdf_tools.report_reproduction import _type4_date_bounds
 
     with sqlite3.connect(_database(tmp_path)) as connection:
-        component = SimpleNamespace(
-            name="r", date_range="Custom to date", custom_start_date=date(2020, 1, 1)
-        )
+        component = _definition(date_range="Custom to date", custom_start_date=date(2020, 1, 1))
         assert _type4_date_bounds(connection, component) == ("2020-01-01", "2024-01-04")
 
 
 def test_new_categories_follow_quicken_selection_rules():
-    from types import SimpleNamespace
-
-    from qdf_tools.qdb_reports import QdbReportFilterGroup
     from qdf_tools.report_reproduction import _report_category_filter
 
     connection = sqlite3.connect(":memory:")
@@ -998,10 +1022,9 @@ def test_new_categories_follow_quicken_selection_rules():
     empty = QdbReportFilterGroup(7, "category", 0, ())
 
     def component(group, mode, as_saved):
-        return SimpleNamespace(
-            name="r",
+        return _definition(
             category_filter_mode=mode,
-            filter_group=lambda index: group,
+            filter_groups={7: group},
             next_catalog_handle=15,
             as_saved=as_saved,
         )
@@ -1017,27 +1040,21 @@ def test_new_categories_follow_quicken_selection_rules():
 
 
 def test_budget_months_prorate_by_day():
-    from datetime import date
-    from decimal import Decimal
-    from types import SimpleNamespace
-
     from qdf_tools.report_reproduction import _budget_periods, _month_overlap
 
     assert _month_overlap(2026, 12, date(2026, 12, 1), date(2026, 12, 14)) == Decimal(14) / 31
     assert _month_overlap(2026, 11, date(2026, 12, 1), date(2026, 12, 14)) == 0
-    monthly = SimpleNamespace(interval="Month")
+    monthly = _definition(interval="Month")
     assert _budget_periods(monthly, date(2026, 11, 20), date(2026, 12, 14)) == [
         ("2026-11", date(2026, 11, 20), date(2026, 11, 30)),
         ("2026-12", date(2026, 12, 1), date(2026, 12, 14)),
     ]
-    assert _budget_periods(SimpleNamespace(interval=None), date(2026, 1, 1), date(2026, 6, 30)) == [
+    assert _budget_periods(_definition(), date(2026, 1, 1), date(2026, 6, 30)) == [
         ("Total", date(2026, 1, 1), date(2026, 6, 30))
     ]
 
 
-def test_balance_report_sums_loan_registers_and_drops_all_zero_accounts(tmp_path, monkeypatch):
-    from types import SimpleNamespace
-
+def test_balance_report_sums_loan_registers_and_drops_all_zero_accounts(tmp_path):
     from qdf_tools import report_reproduction as rr
     from qdf_tools.sqlite_export import write_transactions
 
@@ -1056,11 +1073,13 @@ def test_balance_report_sums_loan_registers_and_drops_all_zero_accounts(tmp_path
                 "SELECT id, ?, ? FROM accounts WHERE name = ?",
                 (day, f"{cents / 100:.2f}", account),
             )
-        component = SimpleNamespace(interval="Year", header_setting=None, report_type=2)
-        everything = SimpleNamespace(matches=lambda *_: True, mode="all")
-        monkeypatch.setattr(rr, "_type4_date_bounds", lambda *_: ("2020-01-01", "2022-12-31"))
-        monkeypatch.setattr(rr, "_report_account_filter", lambda *_: everything)
-        monkeypatch.setattr(rr, "_report_category_filter", lambda *_: everything)
+        component = _definition(
+            report_type=2,
+            interval="Year",
+            date_range="Custom range",
+            custom_start_date=date(2020, 1, 1),
+            custom_end_date=date(2022, 12, 31),
+        )
 
         table = rr._render_balance_report(db, component)
 

@@ -361,15 +361,38 @@ ACCOUNT_HEADER = (
         (5, 0, "\t0\t0\t", ("Brokerage", None, 0, 0, None)),
         (3, 0, "\t0\t0\t0", (None, None, 0, 0, 0)),
         (3, 0, "\t0\t0\t5000000123", (None, None, 0, 0, 5000000123)),
-        (5, 2, "65536\t1\t0\t", None),
-        (5, 2, "-1\t1\t0\t", None),
-        (3, 0, "\t2\t0\t0", None),
-        (5, 2, "1\t2\t0\t", None),
-        (3, 0, "\t0\t0\t9223372036854775808", None),
-        (5, 0, "\t0\t0\t100", None),
     ],
 )
 def test_account_metadata(tmp_path, kind, subtype, extra, expected):
+    destination = _account_status_export(tmp_path, kind, subtype, extra)
+
+    assert write_qdb_account_status_to_sqlite(tmp_path, destination) == 1
+    with sqlite3.connect(destination) as db:
+        assert db.execute(
+            "SELECT account_type, account_subtype, ira_type, is_tax_deferred, "
+            "is_single_mutual_fund, credit_limit_cents FROM accounts"
+        ).fetchone() == ("Investing" if kind == 5 else "Credit Card", *expected)
+
+
+@pytest.mark.parametrize(
+    "kind, subtype, extra, error",
+    [
+        (5, 2, "65536\t1\t0\t", "invalid IRA type"),
+        (5, 2, "-1\t1\t0\t", "invalid IRA type"),
+        (3, 0, "\t2\t0\t0", "invalid account status"),
+        (5, 2, "1\t2\t0\t", "invalid account status"),
+        (3, 0, "\t0\t0\t9223372036854775808", "invalid credit limit"),
+        (5, 0, "\t0\t0\t100", "unexpected credit limit"),
+    ],
+)
+def test_account_metadata_rejects_out_of_range_values(tmp_path, kind, subtype, extra, error):
+    destination = _account_status_export(tmp_path, kind, subtype, extra)
+
+    with pytest.raises(ValueError, match=f"{error} for handle 9001"):
+        write_qdb_account_status_to_sqlite(tmp_path, destination)
+
+
+def _account_status_export(tmp_path, kind, subtype, extra):
     destination = tmp_path / "export.sqlite"
     write_transactions(destination, [])
     write_catalog(tmp_path, (9001, 8 if kind == 5 else 4, "Example Account"))
@@ -379,17 +402,7 @@ def test_account_metadata(tmp_path, kind, subtype, extra, expected):
         header += "\tira_type\tis_tax_deferred\tis_single_mutual_fund\tcredit_limit_cents"
         row += "\t" + extra
     (tmp_path / "qdb-account-status.tsv").write_text(f"{header}\n{row}\n", encoding="utf-8")
-    if expected is None:
-        with pytest.raises(ValueError):
-            write_qdb_account_status_to_sqlite(tmp_path, destination)
-        return
-
-    assert write_qdb_account_status_to_sqlite(tmp_path, destination) == 1
-    with sqlite3.connect(destination) as db:
-        assert db.execute(
-            "SELECT account_type, account_subtype, ira_type, is_tax_deferred, "
-            "is_single_mutual_fund, credit_limit_cents FROM accounts"
-        ).fetchone() == ("Investing" if kind == 5 else "Credit Card", *expected)
+    return destination
 
 
 def test_write_qdb_account_status_rejects_old_header(tmp_path):
@@ -1408,8 +1421,10 @@ def test_export_records_source_as_of(tmp_path, monkeypatch, explicit):
     qdf.write_bytes(b"")
     modified = dt.datetime(2020, 1, 2, 3, 4, 5).astimezone()
     os.utime(qdf, (modified.timestamp(), modified.timestamp()))
+    # The empty file stands in for the QDF's compound-file container; its quote stream
+    # is a prefix-only .QPH, the shape Quicken writes when no prices are stored.
     monkeypatch.setattr(
-        "qdf_tools.qdb_financial.write_qph_security_prices_to_sqlite", lambda *args: 0
+        "qdf_tools.qph.read_qph_stream", lambda path: bytes.fromhex("04000000" + "00" * 28)
     )
 
     destination = tmp_path / "financial.sqlite"
@@ -1642,35 +1657,53 @@ def test_scheduled_transactions_reject_unknown_codes(tmp_path, amount_type, remi
         write_qdb_scheduled_transactions_to_sqlite(tmp_path, destination)
 
 
-@pytest.mark.parametrize("exported", ["none", "register", "catalog", "internal"])
-def test_unknown_native_account_type_fails_only_for_an_exported_account(tmp_path, exported):
+def _unknown_account_type_status(tmp_path):
     destination = tmp_path / "export.sqlite"
     write_transactions(destination, [])
-    if exported == "register":
-        with sqlite3.connect(destination) as db:
-            db.execute("INSERT INTO accounts(name, qdb_handle) VALUES ('Example Account', 7)")
-    if exported == "catalog":
-        write_catalog(tmp_path, (7, 3, "Example Account"))
-    if exported == "internal":
-        write_catalog(tmp_path, (7, 3, "Tax Impact of 401(k) Accounts"))
     (tmp_path / "qdb-account-status.tsv").write_text(
         "qdb_handle\taccount_type\taccount_subtype\tis_closed\tis_separate\tis_hidden_in_bar\tis_hidden_in_list\n"
         "7\t9\t0\t0\t0\t0\t0\n",
         encoding="utf-8",
     )
+    return destination
 
-    if exported in ("register", "catalog"):
-        with pytest.raises(ValueError, match="unknown account type 9 for handle 7"):
-            write_qdb_account_status_to_sqlite(tmp_path, destination)
-    else:
-        assert (
-            write_qdb_account_status_to_sqlite(
-                tmp_path, destination, exclude_names=QDB_INTERNAL_ACCOUNT_NAMES
-            )
-            == 0
+
+def test_unknown_native_account_type_fails_for_a_register_account(tmp_path):
+    destination = _unknown_account_type_status(tmp_path)
+    with sqlite3.connect(destination) as db:
+        db.execute("INSERT INTO accounts(name, qdb_handle) VALUES ('Example Account', 7)")
+
+    with pytest.raises(ValueError, match="unknown account type 9 for handle 7"):
+        write_qdb_account_status_to_sqlite(tmp_path, destination)
+
+
+def test_unknown_native_account_type_fails_for_a_catalog_account(tmp_path):
+    destination = _unknown_account_type_status(tmp_path)
+    write_catalog(tmp_path, (7, 3, "Example Account"))
+
+    with pytest.raises(ValueError, match="unknown account type 9 for handle 7"):
+        write_qdb_account_status_to_sqlite(tmp_path, destination)
+
+
+@pytest.mark.parametrize(
+    "catalog",
+    [
+        pytest.param((), id="not-in-catalog"),
+        pytest.param(((7, 3, "Tax Impact of 401(k) Accounts"),), id="internal"),
+    ],
+)
+def test_unknown_native_account_type_is_skipped_for_unexported_accounts(tmp_path, catalog):
+    destination = _unknown_account_type_status(tmp_path)
+    write_catalog(tmp_path, *catalog)
+
+    assert (
+        write_qdb_account_status_to_sqlite(
+            tmp_path, destination, exclude_names=QDB_INTERNAL_ACCOUNT_NAMES
         )
-        with sqlite3.connect(destination) as db:
-            assert db.execute("SELECT COUNT(*) FROM accounts").fetchone() == (0,)
+        == 0
+    )
+    with sqlite3.connect(destination) as db:
+        assert db.execute("SELECT COUNT(*) FROM accounts").fetchone() == (0,)
 
 
 def test_undated_download_in_an_internal_account_does_not_fail_the_export(tmp_path):
