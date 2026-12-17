@@ -49,6 +49,8 @@ should work for the following report types:
 You can also export data from the deprecated (but still working) Quicken
 Home Inventory into a standalone SQLite database.
 
+[VALIDATION.md](VALIDATION.md) records a check of the export against a test data file with known contents.
+
 ### Not supported
 
 - Follow-up alert dates (Quicken stores them outside the QDF).
