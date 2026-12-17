@@ -86,7 +86,12 @@ $bundleFiles = @(
     @{ Source = 'src\qdf_tools\qdb_reports.py'; Target = 'src\qdf_tools\qdb_reports.py' },
     @{ Source = 'src\qdf_tools\report_reproduction.py'; Target = 'src\qdf_tools\report_reproduction.py' },
     @{ Source = 'src\qdf_tools\qhi_idb.py'; Target = 'src\qdf_tools\qhi_idb.py' },
-    @{ Source = 'src\qdf_tools\tax_schedule.py'; Target = 'src\qdf_tools\tax_schedule.py' }
+    @{ Source = 'src\qdf_tools\tax_schedule.py'; Target = 'src\qdf_tools\tax_schedule.py' },
+    @{ Source = 'demos\README.md'; Target = 'demos\README.md' },
+    @{ Source = 'demos\dashboard.html'; Target = 'demos\dashboard.html' },
+    @{ Source = 'demos\wrapped.html'; Target = 'demos\wrapped.html' },
+    @{ Source = 'demos\vendor\sql-wasm-inline.js'; Target = 'demos\vendor\sql-wasm-inline.js' },
+    @{ Source = 'demos\vendor\sql.js-LICENSE.txt'; Target = 'demos\vendor\sql.js-LICENSE.txt' }
 )
 
 function Build-Extractor {
@@ -162,6 +167,10 @@ machine does not need csc.exe. The exporter requires Windows PowerShell 5.1,
 assumes the matching x86 Quicken DLL set. The Python materializer remains
 source-based and is run through uv run --script; it is included under
 QdfExport\scripts and QdfExport\src.
+
+To explore an export, open QdfExport\demos\dashboard.html or
+QdfExport\demos\wrapped.html in a browser and choose the SQLite file. Keep
+the vendor folder beside the pages. Updates replace the whole folder.
 
 The standalone Home Inventory exporter is also included as
 QdfExport\scripts\export_qhi_sqlite.py and reads QHI.IDB without Quicken DLLs.
