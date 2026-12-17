@@ -11,6 +11,10 @@ Once your data is in SQLite, you can explore it in your browser, write your
 own queries, build custom reports, or ask an AI agent questions about your
 finances.
 
+![Spending tab of the browser dashboard, showing monthly outflows for an invented household](docs/images/dashboard.png)
+
+*The browser dashboard, showing an invented household's export.*
+
 ## Features
 
 The exporter captures the following data from your Quicken QDF file:
@@ -176,7 +180,7 @@ yourself.
 
 Download
 [`quicken-dashboard.html`](https://github.com/davidski/quicken-exporter/releases/latest/download/quicken-dashboard.html)
-from the latest release and open it in a browser. Choose **Choose SQLite
+from the latest release and open it in a browser (shown above). Choose **Choose SQLite
 export** and select the SQLite file you created, such as
 `output\quicken.sqlite`. All analysis happens only in your browser. The
 database is never uploaded or saved by the dashboard. Select the file again
