@@ -1,5 +1,60 @@
 # Changelog
 
+## [0.4.0](https://github.com/davidski/quicken-exporter/compare/v0.3.0...v0.4.0) (2026-12-17)
+
+
+### ⚠ BREAKING CHANGES
+
+* budgets.flags is replaced by is_group_row, is_budgeted, is_parent_rollup, is_everything_else, is_whole_parent, is_income and rollover_enabled, also exposed in budget_lines. paycheck_splits.flags is removed; line_type keeps its decoded value. schema_version 75.
+* report_components.account_filter_mode and category_filter_mode now report the stored list's direction: 'All accounts except selected' and 'All categories except selected' replace the earlier per-report-type guesses.
+
+### Features
+
+* add --as-saved report reproduction for categories added after saving ([3bf9b6b](https://github.com/davidski/quicken-exporter/commit/3bf9b6b9929c2499e1c23f606e4945a9e844106e))
+* add year-in-review demo page ([29cb995](https://github.com/davidski/quicken-exporter/commit/29cb995b22041e3c589b5fbc4bbdf47d906c7ca0))
+* build security price history and find the header through the blob directory in --decrypted-qdf ([01b69e9](https://github.com/davidski/quicken-exporter/commit/01b69e910015eedf1484ce831e7231dd6f2da7b2))
+* decoded budget flag columns and whole-parent budgets ([76947bb](https://github.com/davidski/quicken-exporter/commit/76947bb217c4c2eff2017e3e0fb0f638025d0568))
+* export attachments from decrypted QDFs ([23a2c1d](https://github.com/davidski/quicken-exporter/commit/23a2c1d34983e74afdd77c05b9aa25c54c10825d))
+* export investment cash legs and zero the basis on no-basis sales ([b379057](https://github.com/davidski/quicken-exporter/commit/b379057c7a9abfa814fa0053154c271d5ab7a061))
+* export share-transfer flag, lot acquired date and carried cost basis ([16776b9](https://github.com/davidski/quicken-exporter/commit/16776b9b2c8e2e0fb504b50d16d256674ff0b4d0))
+* export SQLite from an already-decrypted QDF with --decrypted-qdf ([9417211](https://github.com/davidski/quicken-exporter/commit/94172114ec39b11731bd0c8c07e8c288e0cd6f58))
+* link paycheck deposits to their paycheck and report paycheck budget actuals ([bb45f09](https://github.com/davidski/quicken-exporter/commit/bb45f094b496a2f28d643c34929b79fcbb0a26b3))
+* read memos, investment transactions and security types from a decrypted QDF ([797d0dc](https://github.com/davidski/quicken-exporter/commit/797d0dc247fccc5fcbe0782397843bcfa262e23e))
+* render saved capital gains reports ([bc6e07f](https://github.com/davidski/quicken-exporter/commit/bc6e07f9d4d7cd75efdeebf63dfc6b8a630bd8f2))
+* render saved investment transactions reports ([1c37c89](https://github.com/davidski/quicken-exporter/commit/1c37c89b862866cfb0cc3f5c377dfdc3049cb775))
+* reproduce budget status reports as actual, budget and difference ([9aefb33](https://github.com/davidski/quicken-exporter/commit/9aefb33fa1b24e506f5d57d1b3b36411faf964a7))
+* write saved reports from --decrypted-qdf ([273a496](https://github.com/davidski/quicken-exporter/commit/273a496df6ef17b511ea428b681e54cf3a0b2b22))
+* write scheduled transactions and their splits from --decrypted-qdf ([4349598](https://github.com/davidski/quicken-exporter/commit/4349598bcb83826f710dd191698a2298df9c3b2b))
+
+
+### Bug Fixes
+
+* align register and budget decoding with the QDF specification ([be29ab9](https://github.com/davidski/quicken-exporter/commit/be29ab9f3d6b42a04b1b0309f5a77ea5f51ffa32))
+* apply underlying stock splits to linked ESPP share balances ([aeec50a](https://github.com/davidski/quicken-exporter/commit/aeec50a37fbd2fb074329eec550e692fa498a63b))
+* balance reports include loan and asset accounts and drop all-zero rows ([69fa1c8](https://github.com/davidski/quicken-exporter/commit/69fa1c843f009909f11d99082f462f44d96c5994))
+* hide cash-flow transfers to separate accounts ([851bbfc](https://github.com/davidski/quicken-exporter/commit/851bbfc61e796fd75baaf77c9781fa66d9d7e3cf))
+* honor Custom to date ranges and category filters on balance reports ([7075cb3](https://github.com/davidski/quicken-exporter/commit/7075cb300e2eff7cfbcea24248f610ccb327fa83))
+* leave new categories out of except-selected lists and honor Don't subtotal ([5a6f1e1](https://github.com/davidski/quicken-exporter/commit/5a6f1e1e8948cdb06ce7e17661e6ef8711e71d1c))
+* move investment cash on cash-only register rows ([ab0965e](https://github.com/davidski/quicken-exporter/commit/ab0965e094bad583d182ca2e2c497323c43a4b73))
+* net each account's transfers into one line in itemized reports ([308d42d](https://github.com/davidski/quicken-exporter/commit/308d42da72245dc623dc8a51827b782a4f8ef231))
+* read report filter direction and saved state from the record ([75fb3b6](https://github.com/davidski/quicken-exporter/commit/75fb3b6a454a723e590c0df854525add5bc7aa17))
+* show register check numbers and codes as Quicken displays them ([6abea45](https://github.com/davidski/quicken-exporter/commit/6abea4526df11b34c67faad4837aaf17b19a85c9))
+* show transfers to accounts outside a report as FROM/TO lines ([5a6866b](https://github.com/davidski/quicken-exporter/commit/5a6866b01819272ed96bb1b62805a0785634baff))
+* value positions at the same-day quote, not a same-day transaction price ([5c6b224](https://github.com/davidski/quicken-exporter/commit/5c6b2248f4bee2ac9c44e5dffe967f739580a9be))
+
+
+### Documentation
+
+* clarify QDF open-time modifications ([a21fe91](https://github.com/davidski/quicken-exporter/commit/a21fe91fb46c11b42bf98f1f7852746b34d77169))
+* describe lot cost basis fields in README ([1189228](https://github.com/davidski/quicken-exporter/commit/1189228b2941c6178919e5d036435cea5fd8f4fc))
+* include wrapped demo in schema review rule; tighten support note ([2803b24](https://github.com/davidski/quicken-exporter/commit/2803b246212665070bf610764f69a790cee2ecaa))
+
+
+### Dependencies
+
+* **deps:** update astral-sh/setup-uv action to v10.4.1 ([a0b3a0c](https://github.com/davidski/quicken-exporter/commit/a0b3a0c7f94c80bec1419c0cab93cb1274e8f06d))
+* **deps:** update dependency astral-sh/uv to v0.13.12 ([7ec97f7](https://github.com/davidski/quicken-exporter/commit/7ec97f7703f18aa15e8fd5c8c284494b366405d6))
+
 ## [0.3.0](https://github.com/davidski/quicken-exporter/compare/v0.2.0...v0.3.0) (2026-12-15)
 
 
