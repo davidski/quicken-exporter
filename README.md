@@ -174,6 +174,8 @@ yourself.
 
 ### Browser dashboard
 
+![Spending tab of the browser dashboard, showing monthly outflows for an invented household](docs/images/dashboard.png)
+
 Download
 [`quicken-dashboard.html`](https://github.com/davidski/quicken-exporter/releases/latest/download/quicken-dashboard.html)
 from the latest release and open it in a browser. Choose **Choose SQLite
