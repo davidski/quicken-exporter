@@ -1,9 +1,9 @@
 $ErrorActionPreference = 'Stop'
 Import-Module PSScriptAnalyzer -RequiredVersion 1.24.0
 
-$repoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
+$repoRoot = (Resolve-Path (Join-Path $PSScriptRoot '../..')).Path
 $findings = @(
-    foreach ($path in @('QdfExport', 'scripts\windows')) {
+    foreach ($path in @('QdfExport', 'scripts/windows')) {
         Invoke-ScriptAnalyzer -Path (Join-Path $repoRoot $path) -Recurse
     }
 )

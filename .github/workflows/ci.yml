@@ -45,6 +45,13 @@ jobs:
       - name: Run tests
         run: uv run --frozen --group dev python -m pytest
 
+      - name: Report PSScriptAnalyzer findings
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          Install-Module PSScriptAnalyzer -RequiredVersion 1.24.0 -Scope CurrentUser -Force
+          ./scripts/windows/Invoke-PSScriptAnalyzerReport.ps1
+
       # Keep in step with the actionlint-py rev in .pre-commit-config.yaml.
       - name: Lint workflows
         run: uvx --from actionlint-py==1.7.12.25 actionlint
@@ -58,13 +65,6 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-
-      - name: Report PSScriptAnalyzer findings
-        continue-on-error: true
-        shell: powershell
-        run: |
-          Install-Module PSScriptAnalyzer -RequiredVersion 1.24.0 -Scope CurrentUser -Force
-          .\scripts\windows\Invoke-PSScriptAnalyzerReport.ps1
 
       - name: Package, then install from a local release
         shell: powershell
