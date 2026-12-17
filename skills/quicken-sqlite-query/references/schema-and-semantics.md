@@ -487,7 +487,8 @@ A parent category with children has three rows per month:
   between it and the parent.
 - `is_everything_else = 1`: the parent's own amount (Quicken's "Everything
   Else" line under that parent).
-- A third row that has carried zero.
+- A row with neither flag: Quicken's "Other" line for the parent. Like the
+  Everything Else row, it can be budgeted and counts toward the rollup.
 
 Exception: a rollup row with `is_whole_parent = 1` is a budget for the whole
 parent. Its `budget_amount` is the parent's stored budget, its subcategories
