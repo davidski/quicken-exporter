@@ -55,38 +55,6 @@ Home Inventory into a standalone SQLite database.
 
 [Validation](docs/validation.md) documents a check of the export against a test data file with known contents.
 
-### Not supported
-
-- Follow-up alert dates (Quicken stores them outside the QDF).
-- Detailed loan-payment and net-paycheck budget calculations.
-- Quicken for Mac. QMac uses an encrypted SQLite DB.
-  [quicken-mac-mcp](https://github.com/dweekly/quicken-mac-mcp) may help connect
-  it to AI agents and other tools. I have no affiliation with the Mac MCP project.
-
-## How it works
-
-1. The PowerShell module makes a temporary copy of your QDF. The exporter
-   works only on that copy. Quicken's libraries never open your original file.
-   Opening the copy can modify it even when you make no edits or save: Quicken
-   performs routine housekeeping and can make other changes, including to
-   scheduled-transaction links.
-2. Small C# helpers load the libraries of your installed Quicken, so Quicken
-   itself reads the snapshot, and write its records and streams to an
-   extraction directory. That is why the export needs Windows and Quicken,
-   and why the helpers are 32-bit, like Quicken.
-3. Python decodes those records, following the layouts in the
-   [Quicken QDF format](https://github.com/davidski/quicken-qdf-format)
-   reference. It writes the decoded records to a SQLite database shaped for
-   analysis. This step runs on any platform (see
-   [Materialize an existing Windows extraction](#materialize-an-existing-windows-extraction)).
-
-Home Inventory is simpler: a Python script reads the `QHI.IDB` file directly,
-on any platform.
-
-See [docs/sqlite-schema.md](docs/sqlite-schema.md) for the financial schema and
-[docs/qhi-sqlite-schema.md](docs/qhi-sqlite-schema.md) for Home Inventory.
-Table and column details can change between exporter versions.
-
 ## Getting started
 
 ### Requirements
@@ -289,39 +257,43 @@ uv run --script scripts/export_qhi_sqlite.py \
 
 [docs/qhi-sqlite-schema.md](docs/qhi-sqlite-schema.md) describes the output.
 
-### Materialize an existing Windows extraction
+### Other export inputs
 
-Run the Windows export with `-KeepExtraction`. It leaves the extraction in a
-`qdb-financial-extract` directory beside the database. You can then convert
-that complete directory to SQLite on another Python-supported platform. The
-`--tax-schedule` line is optional: copy `TAX.SCD` from the Quicken directory
-to fill category tax-line labels.
+To convert an extraction kept with `-KeepExtraction` on another platform, or to
+read an already-decrypted QDF with no Windows host, see
+[docs/other-inputs.md](docs/other-inputs.md).
 
-```sh
-uv run --script scripts/export_financial_sqlite.py \
-  qdb-financial-extract output/quicken.sqlite --format qdb \
-  --tax-schedule path/to/TAX.SCD
-```
+## How it works
 
-[docs/extraction-files.md](docs/extraction-files.md) lists every file in the
-directory and which ones are required.
+1. The PowerShell module makes a temporary copy of your QDF. The exporter
+   works only on that copy. Quicken's libraries never open your original file.
+   Opening the copy can modify it even when you make no edits or save: Quicken
+   performs routine housekeeping and can make other changes, including to
+   scheduled-transaction links.
+2. Small C# helpers load the libraries of your installed Quicken, so Quicken
+   itself reads the snapshot, and write its records and streams to an
+   extraction directory. That is why the export needs Windows and Quicken,
+   and why the helpers are 32-bit, like Quicken.
+3. Python decodes those records, following the layouts in the
+   [Quicken QDF format](https://github.com/davidski/quicken-qdf-format)
+   reference. It writes the decoded records to a SQLite database shaped for
+   analysis. This step runs on any platform (see
+   [Other export inputs](docs/other-inputs.md)).
 
-### Read an already-decrypted QDF
+Home Inventory is simpler: a Python script reads the `QHI.IDB` file directly,
+on any platform.
 
-If you already have a decrypted copy of a QDF, the exporter can read its
-records directly, with no Windows host. Pass the original QDF's modification
-time so the metadata is accurate. Attachment metadata is always exported; add
-`--export-attachments` to copy attachment streams that are present and decrypted
-in the input QDF into a directory beside the database. Without it, only the
-metadata is exported. Streams that are missing or are not decrypted are skipped
-and reported in the command's warning.
+See [docs/sqlite-schema.md](docs/sqlite-schema.md) for the financial schema and
+[docs/qhi-sqlite-schema.md](docs/qhi-sqlite-schema.md) for Home Inventory.
+Table and column details can change between exporter versions.
 
-```sh
-uv run --script scripts/export_financial_sqlite.py \
-  --decrypted-qdf path/to/decrypted.QDF output/quicken.sqlite \
-  --export-attachments \
-  --source-as-of 2026-01-31T18:00:00
-```
+## Not supported
+
+- Follow-up alert dates (Quicken stores them outside the QDF).
+- Detailed loan-payment and net-paycheck budget calculations.
+- Quicken for Mac. QMac uses an encrypted SQLite DB.
+  [quicken-mac-mcp](https://github.com/dweekly/quicken-mac-mcp) may help connect
+  it to AI agents and other tools. I have no affiliation with the Mac MCP project.
 
 ## AI disclosure
 
