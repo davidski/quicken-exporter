@@ -158,6 +158,12 @@ The same folder has `wrapped.html`, a year-in-review deck. To use the pages
 on another computer, copy the whole `demos` folder, including `vendor`. See
 [`demos/`](demos/README.md) for details.
 
+### Load it into another app
+
+[Integrations](docs/integrations.md) convert an export for other personal
+finance apps. [Sure](https://sure.am) is supported, as an experimental
+integration.
+
 ### Roll your own queries
 
 The export is a plain SQLite file, so any SQLite client works: the `sqlite3`
