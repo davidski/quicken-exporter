@@ -1,0 +1,265 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'; style-src 'unsafe-inline'; img-src 'self' data:; connect-src 'none'; font-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<title>Quicken Wrapped</title>
+<style>
+*{box-sizing:border-box;margin:0}
+html{background:#111}html.snap{scroll-snap-type:y mandatory;scroll-behavior:smooth}
+body{font:18px/1.4 ui-rounded,system-ui,-apple-system,"Segoe UI",sans-serif;color:#fff;-webkit-font-smoothing:antialiased;font-variant-numeric:tabular-nums}
+/* setup screen */
+#setup{min-height:100vh;padding:clamp(20px,5vw,60px);background:radial-gradient(circle at 85% 10%,#ff5fa2,transparent 40%),radial-gradient(circle at 0% 100%,#5b6cff,transparent 45%),#140b2e}
+#setup .wrap{max-width:900px;margin:auto;display:grid;gap:1.2rem}
+#setup h1{font-size:clamp(2.6rem,8vw,5rem);font-weight:900;letter-spacing:-.04em;line-height:1}
+#setup h1 em{font-style:normal;color:#ffd166}
+.card{background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.2);border-radius:14px;padding:18px}
+.card h2{font-size:1rem;margin-bottom:.6rem}
+.privacy{border-left:4px solid #ffd166}
+input,select,button{font:inherit}
+input[type=file],select{background:#fff;color:#111;border-radius:8px;border:0;padding:8px 10px;max-width:100%}
+button{background:#ffd166;color:#2a1a00;border:0;border-radius:99px;padding:12px 26px;font-weight:800;cursor:pointer}
+button.ghost{background:transparent;color:inherit;border:1px solid currentColor;padding:8px 18px}
+.checks{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:.3rem .9rem;max-height:260px;overflow:auto;font-size:.9rem}
+.checks label{display:flex;gap:.45rem;align-items:baseline}.checks h3{grid-column:1/-1;font-size:.75rem;text-transform:uppercase;letter-spacing:.1em;opacity:.7;margin-top:.5rem}
+.row{display:flex;gap:1rem;flex-wrap:wrap;align-items:center}
+.note{font-size:.85rem;opacity:.8}.warn{color:#ffb4a8}
+#status{min-height:1.4em}
+/* deck */
+section{height:100vh;height:100svh;scroll-snap-align:start;scroll-snap-stop:always;display:grid;place-items:center;padding:4vh 6vw;overflow:hidden}
+.in{width:min(900px,100%);max-height:92svh;overflow:auto;scrollbar-width:none}
+.kick{text-transform:uppercase;letter-spacing:.16em;font-size:.8rem;font-weight:800;opacity:.8;margin-bottom:1.2rem}
+.hero h1{font-size:clamp(4rem,16vw,11rem);line-height:.85;font-weight:900;letter-spacing:-.05em;margin-bottom:.35em}
+.hero h1 em{font-style:normal;color:#ffd166}
+h2{font-size:clamp(2.2rem,6vw,4.4rem);line-height:1;font-weight:900;letter-spacing:-.03em;margin-bottom:1.4rem}
+h3{font-size:1.4rem}
+.big{font-size:.7em;opacity:.85}
+.mega{font-size:clamp(3.2rem,12vw,8rem);font-weight:900;letter-spacing:-.04em;line-height:1;margin:.2em 0;overflow-wrap:anywhere}
+.lede{font-size:clamp(1.1rem,2.4vw,1.5rem);max-width:42ch;margin-bottom:1rem}
+.fine{font-size:.8rem;opacity:.75;max-width:70ch;margin-top:1rem}
+.bars{list-style:none;padding:0;display:grid;gap:.55rem}
+.bars li{display:grid;grid-template-columns:minmax(9rem,17rem) 1fr auto;gap:.8rem;align-items:center}
+.bars span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.bars i{height:1.1rem;border-radius:99px;background:currentColor;opacity:.9;width:0;transition:width 1s cubic-bezier(.2,.8,.2,1)}
+.on .bars i{width:var(--w)}
+.bars b{min-width:5.5rem;text-align:right}
+.cols{display:flex;gap:1.2%;height:40svh;align-items:end;margin:1rem 0}
+.col{flex:1;height:100%;display:flex;flex-direction:column;justify-content:end;align-items:center;gap:.4rem;font-size:.75rem}
+.col b{font-size:.7rem}
+.col i{width:100%;height:0;background:currentColor;border-radius:.5rem .5rem .2rem .2rem;transition:height 1s cubic-bezier(.2,.8,.2,1)}
+.on .col i{height:calc(var(--h)*.8)}
+.list{list-style:none;padding:0;display:grid;gap:.6rem}
+.list li{display:flex;justify-content:space-between;gap:1rem;border-bottom:1px solid rgba(127,127,127,.4);padding-bottom:.5rem;font-size:1.1rem}
+.list small{display:block;font-size:.75rem;opacity:.75}
+.spark{width:100%;height:16svh;margin-top:1rem}.spark polyline{fill:none;stroke:currentColor;stroke-width:2;vector-effect:non-scaling-stroke}
+.tbl{max-height:52svh;overflow:auto;font-size:.85rem}table{width:100%;border-collapse:collapse}td,th{padding:.3rem .5rem;text-align:right;border-bottom:1px solid rgba(127,127,127,.35)}td:first-child,th:first-child{text-align:left}
+.notes p{font-size:.9rem;margin-bottom:.8rem;max-width:75ch}
+.in>*{opacity:0;transform:translateY(24px);transition:opacity .6s,transform .6s}
+.on .in>*{opacity:1;transform:none}
+.on .in>*:nth-child(2){transition-delay:.12s}.on .in>*:nth-child(3){transition-delay:.24s}.on .in>*:nth-child(4){transition-delay:.36s}.on .in>*:nth-child(5){transition-delay:.48s}
+nav{position:fixed;right:14px;top:50%;transform:translateY(-50%);display:grid;gap:7px;z-index:9}
+nav a{width:8px;height:8px;border-radius:50%;background:#fff;opacity:.35;mix-blend-mode:difference}nav a.cur{opacity:1;transform:scale(1.4)}
+.c0{background:radial-gradient(circle at 80% 20%,#ff5fa2,transparent 45%),radial-gradient(circle at 10% 90%,#5b6cff,transparent 50%),#140b2e}
+.c1{background:#ff6b35}.c2{background:#2d1b69;color:#ffd166}.c3{background:#ffd166;color:#3a1a00}.c4{background:#06d6a0;color:#03302a}
+.c5{background:#ef476f}.c6{background:#118ab2}.c7{background:#f4f1de;color:#3d405b}.c8{background:#22223b;color:#f2e9e4}
+.c9{background:#0b3d2e;color:#b7f171}.c10{background:#4cc9f0;color:#08263a}.c11{background:#e76f51}.c12{background:#264653;color:#e9c46a}
+.c13{background:#000;color:#1db954}.c14{background:#1a1a1a;color:#ddd}
+@media(max-width:640px){.bars li{grid-template-columns:7rem 1fr auto;font-size:.85rem}nav{display:none}}
+@media(prefers-reduced-motion:reduce){html.snap{scroll-behavior:auto}.in>*,.bars i,.col i{transition:none}}
+@page{size:13.333in 7.5in;margin:0}
+@media print{*{-webkit-print-color-adjust:exact;print-color-adjust:exact}#setup,nav{display:none}html.snap{scroll-snap-type:none}section{height:7.5in;break-after:page;break-inside:avoid}.in{max-height:none;overflow:visible}.in>*{opacity:1;transform:none;transition:none}.bars i{width:var(--w);transition:none}.col i{height:calc(var(--h)*.8);transition:none}.cols{height:3.2in}.tbl{max-height:none;overflow:visible}.noprint{display:none}}
+</style>
+</head>
+<body>
+<div id="setup"><div class="wrap">
+<h1>Quicken <em>Wrapped</em></h1>
+<p class="lede">A year in review from your Quicken SQLite export: where the money went and how your investments did.</p>
+<div class="card privacy"><strong>Everything happens in this browser.</strong> Your database is never uploaded. No server, internet connection, storage or telemetry is used.</div>
+<div class="card"><h2>1. Choose your export</h2><div class="row"><input id="file" type="file" accept=".sqlite,.db,application/vnd.sqlite3,application/octet-stream"></div><p id="status" class="note" role="status" aria-live="polite"></p></div>
+<div id="opts" hidden>
+<div class="card"><h2>2. Pick the year</h2><div class="row"><select id="year"></select><span id="yearnote" class="note"></span></div></div>
+<div class="card"><h2>3. Accounts to include</h2><p class="note">Closed and separate accounts are off by default. Leave out accounts that belong to someone outside the household, and anything that isn't part of your portfolio.</p><div id="accts" class="checks"></div></div>
+<div class="card"><h2>4. Spending categories to leave out</h2><p class="note">For example, reimbursements between household members or loan principal. Categories whose name starts with “Tax” get their own slide and aren't counted as spending.</p><div id="cats" class="checks"></div>
+<label class="note" style="display:block;margin-top:.8rem"><input type="checkbox" id="tymemo" checked> For taxes, skip payments whose memo names another tax year (for example “TY2025”)</label></div>
+<div class="row"><button id="go" type="button">Build my Wrapped →</button></div>
+</div>
+</div></div>
+<nav id="nav" hidden></nav>
+<main id="deck"></main>
+<script src="vendor/sql-wasm-inline.js"></script>
+<script>
+(()=>{
+'use strict';
+const $=id=>document.getElementById(id);
+let db=null,meta={},cats=new Map();
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const usd=(d,dec=0)=>(d<0?'−':'')+'$'+Math.abs(d).toLocaleString('en-US',{minimumFractionDigits:dec,maximumFractionDigits:dec});
+const c$=c=>usd(c/100);
+const k$=d=>Math.abs(d)>=1e6?usd(d/1e6,2).replace(/$/,'M'):Math.abs(d)>=1e4?usd(d/1e3,1)+'K':usd(d);
+const pct=x=>(x>=0?'+':'−')+Math.abs(x*100).toFixed(1)+'%';
+const MON=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+function rows(sql,p={}){const st=db.prepare(sql);try{st.bind(p);const o=[];while(st.step())o.push(st.getAsObject());return o}finally{st.free()}}
+const status=(s,bad)=>{$('status').textContent=s;$('status').className='note'+(bad?' warn':'')};
+const days=(a,b)=>Math.round((Date.parse(b)-Date.parse(a))/864e5);
+const root=id=>{let c=cats.get(id),n=0;while(c&&c.parent_id!=null&&cats.has(c.parent_id)&&n++<20)c=cats.get(c.parent_id);return c};
+
+$('file').addEventListener('change',async e=>{
+ const f=e.target.files[0];if(!f)return;$('opts').hidden=true;
+ try{
+  status('Opening export in browser memory…');
+  if(!window.initSqlJs)throw Error('Local sql.js did not load. Keep demos/vendor/sql-wasm-inline.js beside this page.');
+  const SQL=await window.initSqlJs();if(db)db.close();
+  db=new SQL.Database(new Uint8Array(await f.arrayBuffer()));db.exec('PRAGMA query_only=ON');
+  const names=new Set(rows("SELECT name FROM sqlite_master WHERE type IN('table','view')").map(r=>r.name));
+  if(!names.has('metadata'))throw Error('This is not a Quicken exporter database: metadata table is missing.');
+  meta=Object.fromEntries(rows('SELECT key,value FROM metadata').map(r=>[r.key,r.value]));
+  if(!['78'].includes(meta.schema_version))throw Error(`Unsupported exporter schema version ${meta.schema_version||'(missing)'}; this page requires version 78.`);
+  cats=new Map(rows('SELECT id,name,parent_id,group_name FROM categories').map(c=>[c.id,c]));
+  setup();status(`Loaded ${f.name}: ${Number(meta.transaction_count||0).toLocaleString()} transactions, exported ${meta.export_date||'(unknown date)'}.`);
+ }catch(err){status(err.message,true)}
+});
+
+function setup(){
+ const asof=(meta.source_as_of||meta.export_date||'').slice(0,10);
+ const ys=rows(`SELECT DISTINCT substr(transaction_date,1,4) y FROM transactions ORDER BY y DESC`).map(r=>r.y).filter(y=>y>='1990'&&(!asof||y<=asof.slice(0,4)));
+ $('year').innerHTML=ys.map(y=>`<option>${y}</option>`).join('');
+ const noteYear=()=>{const y=$('year').value;$('yearnote').textContent=asof&&asof<`${y}-12-31`?`Partial year: the data runs through ${asof}.`:''};
+ $('year').onchange=noteYear;noteYear();
+ const acc=rows(`SELECT id,name,account_type t,is_closed,is_separate FROM accounts WHERE account_type IN('Banking','Cash','Credit Card','Investing') ORDER BY account_type,is_closed,name`);
+ let last='';$('accts').innerHTML=acc.map(a=>{const h=a.t!==last?`<h3>${esc(a.t)}</h3>`:'';last=a.t;
+  return h+`<label><input type="checkbox" value="${a.id}" data-t="${esc(a.t)}" data-n="${esc(a.name)}" ${a.is_closed||a.is_separate?'':'checked'}> ${esc(a.name)}${a.is_closed?' <span class="note">(closed)</span>':a.is_separate?' <span class="note">(separate)</span>':''}</label>`}).join('');
+ const tops=[...new Set([...cats.values()].filter(c=>!/income|transfer/i.test(c.group_name||'')).map(c=>root(c.id)).filter(Boolean).map(c=>c.name))].filter(n=>!/^tax/i.test(n)).sort();
+ $('cats').innerHTML=tops.map(n=>`<label><input type="checkbox" value="${esc(n)}"${/reimburse|loan payment/i.test(n)?' checked':''}> ${esc(n)}</label>`).join('');
+ $('opts').hidden=false;
+}
+
+$('go').addEventListener('click',()=>{try{build()}catch(err){status(err.message,true);console.error(err)}});
+
+function build(){
+ const Y=$('year').value,asof=(meta.source_as_of||meta.export_date||`${Y}-12-31`).slice(0,10);
+ const D0=`${Y-1}-12-31`,D1=asof<`${Y}-12-31`?asof:`${Y}-12-31`,partial=D1<`${Y}-12-31`;
+ const picked=[...$('accts').querySelectorAll('input:checked')];
+ const spendIds=picked.filter(i=>i.dataset.t!=='Investing').map(i=>+i.value);
+ const invIds=picked.filter(i=>i.dataset.t==='Investing').map(i=>+i.value);
+ const invNames=new Map(picked.filter(i=>i.dataset.t==='Investing').map(i=>[+i.value,i.dataset.n]));
+ const skip=new Set([...$('cats').querySelectorAll('input:checked')].map(i=>i.value));
+ const inList=ids=>ids.length?ids.join(','):'-1';
+
+ // ---- spending: split-aware category lines, transfers excluded
+ const lines=rows(`SELECT t.id tid,t.transaction_date d,COALESCE(NULLIF(TRIM(t.payee),''),'(no payee)') payee,COALESCE(s.memo,t.memo,'') memo,
+   COALESCE(s.category_id,t.category_id) cid,COALESCE(s.amount_cents,t.amount_cents) c
+  FROM transactions t LEFT JOIN transaction_splits s ON s.transaction_id=t.id
+  WHERE t.account_id IN (${inList(spendIds)}) AND t.transaction_date BETWEEN :a AND :b
+   AND COALESCE(s.category_id,t.category_id) IS NOT NULL AND COALESCE(s.transfer_account_id,t.transfer_account_id) IS NULL`,{':a':`${Y}-01-01`,':b':D1});
+ const spend=[],tax=[];let priorTax=0;
+ for(const l of lines){const c=cats.get(l.cid),r=root(l.cid);if(!c||!r||/income|transfer/i.test(c.group_name||''))continue;
+  l.top=r.name;l.cat=c.name;
+  if(/^tax/i.test(r.name)){const m=/TY\s?(\d{4})/i.exec(l.memo);if($('tymemo').checked&&m&&m[1]!==Y){priorTax-=l.c;continue}tax.push(l)}
+  else if(!skip.has(r.name))spend.push(l)}
+ if(!spend.length)throw Error(`No categorized spending in ${Y} for the selected accounts.`);
+ const sumBy=(arr,key)=>{const m=new Map();for(const l of arr)m.set(key(l),(m.get(key(l))||0)-l.c);return [...m].sort((a,b)=>b[1]-a[1])};
+ const total=spend.reduce((n,l)=>n-l.c,0);
+ const months=Array.from({length:12},(_,i)=>spend.filter(l=>+l.d.slice(5,7)===i+1).reduce((n,l)=>n-l.c,0));
+ const lastM=partial?+D1.slice(5,7):12,mFrac=partial?lastM-1+(+D1.slice(8,10))/31:12;
+ const tops=sumBy(spend,l=>l.top).filter(x=>x[1]>0),payees=sumBy(spend,l=>l.payee).filter(x=>x[1]>0);
+ const subs=sumBy(spend.filter(l=>l.top===tops[0][0]),l=>l.cat===tops[0][0]?'(uncategorized within)':l.cat.split(':').pop()).filter(x=>x[1]>0).slice(0,5);
+ const counts=new Map();const seen=new Set();for(const l of spend)if(l.c<0&&!seen.has(l.tid)){seen.add(l.tid);counts.set(l.payee,(counts.get(l.payee)||0)+1)}
+ const fav=[...counts].sort((a,b)=>b[1]-a[1])[0];
+ const dowN=Array(7).fill(0);seen.clear();for(const l of spend)if(l.c<0&&!seen.has(l.tid)){seen.add(l.tid);dowN[new Date(l.d+'T12:00').getDay()]++}
+ const dow=['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'][dowN.indexOf(Math.max(...dowN))];
+ const tick=new Map();for(const l of spend){const t=tick.get(l.tid)||{d:l.d,p:l.payee,cat:l.top,c:0};t.c-=l.c;tick.set(l.tid,t)}
+ const big=[...tick.values()].sort((a,b)=>b.c-a.c).slice(0,6);
+ const taxTotal=tax.reduce((n,l)=>n-l.c,0),taxBy=sumBy(tax,l=>l.cat).filter(x=>x[1]>0).slice(0,5);
+ console.assert(tops.reduce((n,x)=>n+x[1],0)+sumBy(spend,l=>l.top).filter(x=>x[1]<=0).reduce((n,x)=>n+x[1],0)===total,'category totals reconcile');
+
+ // ---- investments: shares × latest stored price on/before each date, plus cash
+ let inv=null;
+ if(invIds.length){
+  const value=d=>{const per=new Map(),hold=new Map();let stale=0,staleV=0,tot=0;
+   for(const p of rows(`SELECT p.account_id a,COALESCE(s.symbol,s.name) sym,p.shares_numeric sh,p.price_numeric pp,
+      (SELECT price_numeric FROM security_prices x WHERE x.security_id=p.security_id AND x.price_date<=:d ORDER BY price_date DESC LIMIT 1) px,
+      (SELECT price_date FROM security_prices x WHERE x.security_id=p.security_id AND x.price_date<=:d ORDER BY price_date DESC LIMIT 1) pd
+     FROM investment_position_balance_periods p JOIN securities s ON s.id=p.security_id
+     WHERE p.account_id IN (${inList(invIds)}) AND p.balance_date<=:d AND (p.next_balance_date IS NULL OR p.next_balance_date>:d) AND ABS(p.shares_numeric)>0.0001`,{':d':d})){
+    const v=p.sh*(p.px??p.pp??0);per.set(p.a,(per.get(p.a)||0)+v);hold.set(p.sym,(hold.get(p.sym)||0)+v);tot+=Math.abs(v);
+    const age=p.pd?days(p.pd,d):9999;if(age>7){staleV+=Math.abs(v);stale=Math.max(stale,age)}}
+   for(const b of rows(`SELECT account_id a,cash_balance_numeric c FROM investment_account_balance_periods WHERE account_id IN (${inList(invIds)}) AND balance_date<=:d AND (next_balance_date IS NULL OR next_balance_date>:d)`,{':d':d})){
+    per.set(b.a,(per.get(b.a)||0)+b.c);if(Math.abs(b.c)>0.5)hold.set('Cash',(hold.get('Cash')||0)+b.c)}
+   return {per,hold,staleShare:tot?staleV/tot:0,stale}};
+  const v0=value(D0),v1=value(D1);
+  const flows=rows(`SELECT t.transaction_date d,t.account_id a,COALESCE(s.amount_numeric,t.amount_numeric) amt,
+     COALESCE(s.category_id,t.category_id) cid,xa.name xa
+    FROM transactions t LEFT JOIN transaction_splits s ON s.transaction_id=t.id
+    LEFT JOIN accounts xa ON xa.id=COALESCE(s.transfer_account_id,t.transfer_account_id)
+    LEFT JOIN investment_transactions it ON it.transaction_id=t.id
+    WHERE t.account_id IN (${inList(invIds)}) AND t.transaction_date>:a AND t.transaction_date<=:b
+     AND COALESCE(xa.id,-1) NOT IN (${inList(invIds)})
+     AND COALESCE(it.transaction_type,'') NOT IN ('Bought','Sold','BoughtX','SoldX','ReinvDiv','ReinvLg','ReinvSh','ReinvMd','ReinvInt','Div','IntInc','CGLong','CGShort','CGMid','MiscExp','MiscInc','Added','Removed','ShtSell','CvrShrt','StkSplit','RtrnCap','MargInt','Grant','Vest','Exercise','Expire')
+     AND COALESCE(s.amount_numeric,t.amount_numeric)<>0`,{':a':D0,':b':D1})
+   .filter(f=>{const c=cats.get(f.cid);return f.xa||!c||!/fee|charge|interest|dividend|invest/i.test(root(f.cid)?.name+' '+c.name)});
+  const T=days(D0,D1),start=[...v0.per.values()].reduce((a,b)=>a+b,0),end=[...v1.per.values()].reduce((a,b)=>a+b,0);
+  const net=flows.reduce((n,f)=>n+f.amt,0),w=flows.reduce((n,f)=>n+f.amt*(T-days(D0,f.d))/T,0);
+  const kinds=new Map();for(const f of flows){const c=cats.get(f.cid),k=f.xa?(f.amt<0?`Out to ${f.xa}`:`In from ${f.xa}`):(c?c.name:'Other');kinds.set(k,(kinds.get(k)||0)+f.amt)}
+  const monthly=Array.from({length:lastM},(_,i)=>{const d=i+1===lastM?D1:new Date(Date.UTC(+Y,i+1,0)).toISOString().slice(0,10);
+   return rows(`SELECT SUM(total_value_numeric) v FROM investment_account_balance_periods WHERE account_id IN (${inList(invIds)}) AND balance_date<=:d AND (next_balance_date IS NULL OR next_balance_date>:d)`,{':d':d})[0].v||0});
+  inv={start,end,net,gain:end-start-net,ret:start+w>0?(end-start-net)/(start+w):null,
+   hold:[...v1.hold].filter(x=>x[1]>Math.max(1,end*0.005)).sort((a,b)=>b[1]-a[1]).slice(0,8),
+   kinds:[...kinds].filter(x=>Math.abs(x[1])>=1).sort((a,b)=>Math.abs(b[1])-Math.abs(a[1])).slice(0,7),
+   accts:invIds.map(i=>[invNames.get(i),v0.per.get(i)||0,v1.per.get(i)||0]).filter(a=>Math.abs(a[1])+Math.abs(a[2])>1).sort((a,b)=>b[2]-a[2]),
+   stale:Math.max(v0.stale*(v0.staleShare>.01),v1.stale*(v1.staleShare>.01)),monthly};
+  console.assert(Math.abs(inv.start+inv.net+inv.gain-inv.end)<0.01,'portfolio reconciles');
+ }
+ render({Y,D1,partial,total,months,mFrac,tops,subs,payees,fav,dow,dowN,big,taxTotal,taxBy,priorTax,inv,nSpend:spendIds.length,nInv:invIds.length,skip});
+}
+
+function bars(items,fmt){const top=Math.max(...items.map(x=>Math.abs(x[1])),1);
+ return `<ol class="bars">${items.map(([n,v])=>`<li><span title="${esc(n)}">${esc(n)}</span><i style="--w:${(Math.abs(v)/top*100).toFixed(1)}%"></i><b>${fmt(v)}</b></li>`).join('')}</ol>`}
+
+function render(R){
+ const S=[],add=h=>S.push(h);const Y=R.Y;
+ add(`<p class="kick">Your year in Quicken</p><h1>${Y}<br><em>Wrapped</em></h1><p class="lede">Where the money went and how the portfolio did${R.partial?`, through ${R.D1}`:''}. Scroll ↓</p>`);
+ const perM=R.total/100/R.mFrac;
+ add(`<p class="kick">Spending</p><p class="mega">${c$(R.total)}</p><p class="lede">went out the door in ${Y}, about <b>${usd(perM)}/month</b>.</p><p class="fine">Categorized outflows in ${R.nSpend} banking, cash and credit card accounts, less refunds. Transfers, taxes${R.skip.size?` and ${[...R.skip].map(esc).join(', ')}`:''} are left out.</p>`);
+ const mmax=Math.max(...R.months,1),peak=MON[R.months.indexOf(mmax)];
+ const lastI=R.partial?+R.D1.slice(5,7)-1:11,quiet=R.months.slice(0,R.partial?lastI:12).filter(v=>v>0);
+ add(`<p class="kick">Month by month</p><h2>${peak} was the big month.</h2><div class="cols">${R.months.map((v,i)=>`<div class="col" title="${MON[i]}: ${c$(v)}"><b>${v?k$(v/100):''}</b><i style="--h:${(Math.max(v,0)/mmax*100).toFixed(1)}%"></i><span>${MON[i]}${R.partial&&i===lastI?'*':''}</span></div>`).join('')}</div>${quiet.length?`<p class="fine">${MON[R.months.indexOf(Math.min(...quiet))]} was the quietest.${R.partial?` *Partial month.`:''}</p>`:''}`);
+ add(`<p class="kick">Top categories</p><h2>Where it went</h2>${bars(R.tops.slice(0,8),c$)}`);
+ add(`<p class="kick">#1 category</p><h2>${esc(R.tops[0][0])}<br><span class="big">${c$(R.tops[0][1])}</span></h2>${R.subs.length>1?bars(R.subs,c$):''}`);
+ add(`<p class="kick">Top payees</p><h2>Who got paid</h2>${bars(R.payees.slice(0,8),c$)}`);
+ if(R.fav){const pv=(R.payees.find(p=>p[0]===R.fav[0])||[0,0])[1],span=R.partial?Math.max(1,(Date.parse(R.D1)-Date.parse(`${Y}-01-01`))/864e5):365;
+  add(`<p class="kick">Your most-visited payee</p><p class="mega">${esc(R.fav[0])}</p><p class="lede"><b>${R.fav[1]}</b> charges, <b>${c$(pv)}</b> in all. Roughly one every ${(span/R.fav[1]).toFixed(1)} days.</p><p class="lede">Busiest spending day of the week: <b>${R.dow}</b> (${Math.max(...R.dowN)} charges).</p>`)}
+ add(`<p class="kick">Biggest single tickets</p><h2>The splurges &amp; the must-pays</h2><ul class="list">${R.big.map(b=>`<li><span>${esc(b.p)}<small>${b.d} · ${esc(b.cat)}</small></span><b>${c$(b.c)}</b></li>`).join('')}</ul>`);
+ if(R.taxTotal>0)add(`<p class="kick">The tax man</p><p class="mega">${c$(R.taxTotal)}</p><p class="lede">in tax payments and withholding recorded in Quicken, on top of spending.</p>${bars(R.taxBy,c$)}${R.priorTax?`<p class="fine">Payments and refunds tagged for other tax years netted ${c$(R.priorTax)} and are left out.</p>`:''}`);
+ const I=R.inv;
+ if(I&&(I.start||I.end)){
+  const lo=Math.min(...I.monthly),hi=Math.max(...I.monthly),sp=I.monthly.length>1?I.monthly.map((v,i)=>`${(i*100/(I.monthly.length-1)).toFixed(1)},${(95-(hi>lo?(v-lo)/(hi-lo):.5)*90).toFixed(1)}`).join(' '):'';
+  add(`<p class="kick">The portfolio</p><h2>${k$(I.start)} → ${k$(I.end)}</h2>${I.ret!=null?`<p class="mega">${pct(I.ret)}</p><p class="lede">Estimated return after taking out money moved in and out. Markets ${I.gain>=0?'added':'took'} roughly <b>${usd(Math.abs(I.gain))}</b>.</p>`:`<p class="lede">No starting balance, so no return estimate.</p>`}${sp?`<svg class="spark" viewBox="0 0 100 100" preserveAspectRatio="none" aria-label="Month-end portfolio value"><polyline points="${sp}"/></svg>`:''}${I.stale>7?`<p class="fine">Heads-up: some holdings use Quicken prices up to ${I.stale} days old. Update quotes in Quicken and re-export for a sharper number.</p>`:''}`);
+  add(`<p class="kick">What you own</p><h2>Holdings on ${R.D1}</h2>${bars(I.hold,k$)}<p class="fine">Valued with the latest price stored in Quicken on or before that date.</p>`);
+  if(I.kinds.length)add(`<p class="kick">Money in motion</p><h2>In and out of the portfolio</h2>${bars(I.kinds.map(([n,v])=>[(v<0?'↑ ':'↓ ')+n,v]),v=>usd(v))}<p class="fine">↓ came in, ↑ went out. Moves between included accounts aren't counted.</p>`);
+  add(`<p class="kick">Account by account</p><h2>${I.accts.length} accounts</h2><div class="tbl"><table><tr><th>Account</th><th>${Y-1}-12-31</th><th>${R.D1}</th></tr>${I.accts.map(a=>`<tr><td>${esc(a[0])}</td><td>${k$(a[1])}</td><td>${k$(a[2])}</td></tr>`).join('')}</table></div><p class="fine">Changes include contributions, withdrawals and transfers. They aren't account returns.</p>`);
+ }
+ add(`<p class="kick">How these numbers were made</p><div class="notes">
+<p><b>Source:</b> Quicken exporter database, schema ${esc(meta.schema_version)}, exported ${esc(meta.export_date||'?')}. Covers ${Y}-01-01 to ${R.D1}.</p>
+<p><b>Spending:</b> split-aware category lines in the selected banking, cash and credit card accounts. Transfers and income categories are excluded. Refunds reduce their category. Categories whose top level starts with “Tax” are shown separately.</p>
+<p><b>Return:</b> single-period Modified Dietz on the selected investment accounts. Holdings are valued as shares × the latest stored Quicken price on or before each date, plus cash. External flows are register rows whose other side is outside the selected accounts, plus non-investment income such as gifts or rewards. In-kind moves between included accounts cancel out; moves that cross the boundary aren't detected. Treat it as an estimate.</p>
+</div><div class="row noprint" style="margin-top:1rem"><button type="button" class="ghost" id="print">Save as PDF</button><button type="button" class="ghost" id="again">Start over</button></div><p class="fine">Generated locally in your browser. Nothing was uploaded.</p>`);
+ $('deck').innerHTML=S.map((h,i)=>`<section id="s${i}" class="c${i===0?0:i===S.length-1?14:((i-1)%13)+1}${i===0?' hero':''}"><div class="in">${h}</div></section>`).join('');
+ $('nav').innerHTML=S.map((_,i)=>`<a href="#s${i}" aria-label="slide ${i+1}"></a>`).join('');
+ $('setup').hidden=true;$('nav').hidden=false;document.documentElement.classList.add('snap');scrollTo(0,0);
+ $('print').onclick=()=>print();
+ $('again').onclick=()=>{$('deck').innerHTML='';$('nav').hidden=true;$('setup').hidden=false;document.documentElement.classList.remove('snap');scrollTo(0,0)};
+ const secs=[...document.querySelectorAll('#deck section')],dots=[...$('nav').children];
+ const io=new IntersectionObserver(es=>es.forEach(x=>{if(x.isIntersecting){x.target.classList.add('on');const i=secs.indexOf(x.target);dots.forEach((d,j)=>d.classList.toggle('cur',i===j))}}),{threshold:.55});
+ secs.forEach(s=>io.observe(s));
+}
+
+// one wheel gesture or key press = one slide, while the deck is showing
+let lock=0,tgt=0,tgtAt=0;const go=d=>{const secs=document.querySelectorAll('#deck section'),base=Date.now()-tgtAt<900?tgt:Math.round(scrollY/innerHeight),i=Math.min(Math.max(base+d,0),secs.length-1);tgt=i;tgtAt=Date.now();secs[i].scrollIntoView({behavior:'smooth'})};
+addEventListener('wheel',ev=>{if(!$('setup').hidden||ev.ctrlKey||Math.abs(ev.deltaY)<4)return;const t=ev.target.closest('.tbl');if(t&&t.scrollHeight>t.clientHeight)return;
+ ev.preventDefault();const now=Date.now();if(now-lock<800)return;lock=now;go(ev.deltaY>0?1:-1)},{passive:false});
+addEventListener('keydown',ev=>{if(!$('setup').hidden)return;const k={ArrowDown:1,PageDown:1,' ':1,ArrowUp:-1,PageUp:-1}[ev.key];if(k){ev.preventDefault();go(ev.shiftKey&&ev.key===' '?-1:k)}});
+})();
+</script>
+</body>
+</html>

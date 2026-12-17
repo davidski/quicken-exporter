@@ -181,6 +181,9 @@ database is never uploaded or saved by the dashboard. Select the file again
 after making a new export to refresh the dashboard. From a source checkout,
 you can open [`demos/dashboard.html`](demos/dashboard.html) directly instead.
 
+More browser-only pages, such as a year-in-review deck, are in
+[`demos/`](demos/README.md).
+
 ### Roll your own queries
 
 The export is a plain SQLite file, so any SQLite client works: the `sqlite3`
