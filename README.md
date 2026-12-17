@@ -329,7 +329,7 @@ keep backups.
 Use [issues](https://github.com/davidski/quicken-exporter/issues) for questions,
 bugs, and feature requests so others can benefit. Email
 [code@deadheaven.com](mailto:code@deadheaven.com) about private or sensitive
-matters, and don't post that information in an issue.
+matters. Never post your financial information in a public GitHub location!
 
 ## License and boundaries
 
