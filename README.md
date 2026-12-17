@@ -181,6 +181,9 @@ database is never uploaded or saved by the dashboard. Select the file again
 after making a new export to refresh the dashboard. From a source checkout,
 you can open [`demos/dashboard.html`](demos/dashboard.html) directly instead.
 
+More browser-only pages, such as a year-in-review deck, are in
+[`demos/`](demos/README.md).
+
 ### Roll your own queries
 
 The export is a plain SQLite file, so any SQLite client works: the `sqlite3`
@@ -326,7 +329,7 @@ keep backups.
 Use [issues](https://github.com/davidski/quicken-exporter/issues) for questions,
 bugs, and feature requests so others can benefit. Email
 [code@deadheaven.com](mailto:code@deadheaven.com) about private or sensitive
-matters, and don't post that information in an issue.
+matters. Never post your financial information in a public GitHub location!
 
 ## License and boundaries
 
