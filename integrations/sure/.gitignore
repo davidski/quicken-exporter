@@ -1,0 +1,4 @@
+# Generated output and local secrets: never commit
+*.ndjson
+.env
+admin-login.txt
