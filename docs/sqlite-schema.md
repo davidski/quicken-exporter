@@ -519,6 +519,10 @@ Monthly budget amounts. Primary key `(budget_qid, year, month, item_index)`.
   parent's own lines plus the lines of its in-budget descendants. Leave them
   out before summing, except whole-parent lines (`is_whole_parent = 1`): their
   amount is the parent's budget and nothing under them is budgeted.
+- **A parent with subcategories has two more lines of its own**, both with
+  the parent's `category_id`: Quicken's "Other" line, which has no flag, and
+  "Everything Else" (`is_everything_else = 1`). Either can be budgeted, and
+  both count toward the rollup along with the subcategories' lines.
 - **Group membership is per year**, so a line can sit in a different group
   than its category's current `group_id`.
 - **Budget years** have 12 months from the budget's start month. Only
