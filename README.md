@@ -278,7 +278,6 @@ on any platform.
 
 See [docs/sqlite-schema.md](docs/sqlite-schema.md) for the financial schema and
 [docs/qhi-sqlite-schema.md](docs/qhi-sqlite-schema.md) for Home Inventory.
-Table and column details can change between exporter versions.
 
 ## Not supported
 
