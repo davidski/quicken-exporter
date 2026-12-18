@@ -8,8 +8,8 @@ data in the program. Getting access to it in a form I can analyze and blend with
 other data sources has long been a goal of my recovering data scientist persona.
 
 Once your data is in SQLite, you can explore it in your browser, write your
-own queries, build custom reports, or ask an AI agent questions about your
-finances.
+own queries, build custom reports, import it into other financial programs, or
+ask an AI agent questions about your finances.
 
 ![The year-in-review deck cycling through its slides: spending, top categories and payees, taxes, portfolio return and holdings for a sample household](docs/images/wrapped.gif)
 
@@ -275,7 +275,7 @@ read an already-decrypted QDF with no Windows host, see
    scheduled-transaction links.
 2. Small C# helpers load the libraries of your installed Quicken, so Quicken
    itself reads the snapshot, and write its records and streams to an
-   extraction directory. That is why the export needs Windows and Quicken,
+   extraction directory. This is why the export needs Windows and Quicken,
    and why the helpers are 32-bit, like Quicken.
 3. Python decodes those records, following the layouts in the
    [Quicken QDF format](https://github.com/davidski/quicken-qdf-format)
@@ -310,7 +310,7 @@ keep backups.
 Use [issues](https://github.com/davidski/quicken-exporter/issues) for questions,
 bugs, and feature requests so others can benefit. Email
 [code@deadheaven.com](mailto:code@deadheaven.com) about private or sensitive
-matters. Never post your financial information in a public GitHub location!
+matters. Never post your financial information to GitHub!
 
 ## License and boundaries
 
