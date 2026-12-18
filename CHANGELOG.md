@@ -1,5 +1,42 @@
 # Changelog
 
+## [0.5.0](https://github.com/davidski/quicken-exporter/compare/v0.4.0...v0.5.0) (2026-12-18)
+
+
+### Features
+
+* experimental Sure integration ([a99c718](https://github.com/davidski/quicken-exporter/commit/a99c71860e80ec56f491a7c332121a2bc9be6863))
+* experimental Sure integration ([7a3a163](https://github.com/davidski/quicken-exporter/commit/7a3a1639320a762f3086538b848eb2e2671e9657))
+* reconciliation history and latest statement per account ([d3c27b5](https://github.com/davidski/quicken-exporter/commit/d3c27b5b653134308e5210b21872c084556ca8dc))
+* reconciliation history and latest statement per account ([7893741](https://github.com/davidski/quicken-exporter/commit/78937419060cf414bf74b90cec0b0eabb16d4795))
+* ship the dashboard and wrapped pages in the release bundle ([5d99ac9](https://github.com/davidski/quicken-exporter/commit/5d99ac91cf25b8a17a27f855c717b838d04652bf))
+* ship the dashboard and wrapped pages in the release bundle ([5f378d5](https://github.com/davidski/quicken-exporter/commit/5f378d5dba3a64210426570308a9f2edd80e1e58))
+
+
+### Bug Fixes
+
+* **dashboard:** mark the current month in progress by today's date, with a shorter label ([0bba270](https://github.com/davidski/quicken-exporter/commit/0bba270e06e7fdcdb3c796fbca9e1c600674acc0))
+
+
+### Documentation
+
+* add a dashboard screenshot to the README ([d30667a](https://github.com/davidski/quicken-exporter/commit/d30667a97f26f655724d6d173d218d031a781d85))
+* add a dashboard screenshot to the README ([6f51dc1](https://github.com/davidski/quicken-exporter/commit/6f51dc1cb47152acd3c9d8b312a072d75d0afcf6))
+* add an issue template that warns against posting financial data ([39133b3](https://github.com/davidski/quicken-exporter/commit/39133b3e0073774d5a62fca60c1be7c141ded2e5))
+* add an issue template that warns against posting financial data ([4e88d6d](https://github.com/davidski/quicken-exporter/commit/4e88d6d2a0653bad3d7d4de1e3244b4778a930d2))
+* add validation results for a test data file ([5688297](https://github.com/davidski/quicken-exporter/commit/56882974af314f72d0d90477f03a20c9cf94aa7b))
+* add validation results for a test data file ([1f42d1a](https://github.com/davidski/quicken-exporter/commit/1f42d1a11a9801087f1979a17d72a9ed5f5d0b45))
+* document a parent category's Other budget line ([201ebe8](https://github.com/davidski/quicken-exporter/commit/201ebe87a5b912762b392373aa97153c41284b52))
+* document a parent category's Other budget line ([edf268a](https://github.com/davidski/quicken-exporter/commit/edf268af466d871ed40285838b8cd27196ef1a87))
+* move the dashboard screenshot to the top of the README ([5c84cba](https://github.com/davidski/quicken-exporter/commit/5c84cba40433d9af6f15635657b8ee2aa69b8e09))
+* move the validation record to docs/validation.md ([5a8a3b0](https://github.com/davidski/quicken-exporter/commit/5a8a3b06710c09d86e6cb869d5a7a8357ffbb973))
+* move the validation record to docs/validation.md ([0548789](https://github.com/davidski/quicken-exporter/commit/05487890267d4708da2143becd042a61c496dc26))
+* put Getting started before the reference sections of the README ([53c43a7](https://github.com/davidski/quicken-exporter/commit/53c43a7b377c39cb5f5e5fd2b60e93e080b70fc5))
+* put Getting started before the reference sections of the README ([79a2b8c](https://github.com/davidski/quicken-exporter/commit/79a2b8c5b5c4f96e18690b9242182cd6450621cd))
+* rerun saved report checks on the card and investment test file ([289e220](https://github.com/davidski/quicken-exporter/commit/289e2206ce547f731a373058a63c544f383aa99f))
+* validation rerun with credit card and investment accounts ([2ef43b8](https://github.com/davidski/quicken-exporter/commit/2ef43b87f2bade9e6869b8cdc11d9c8becae1eed))
+* validation rerun with credit card and investment accounts ([389334b](https://github.com/davidski/quicken-exporter/commit/389334b59c467b2782ded82a897aa91a05caae59))
+
 ## [0.4.0](https://github.com/davidski/quicken-exporter/compare/v0.3.0...v0.4.0) (2026-12-17)
 
 
