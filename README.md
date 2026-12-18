@@ -11,15 +11,15 @@ Once your data is in SQLite, you can explore it in your browser, write your
 own queries, build custom reports, or ask an AI agent questions about your
 finances.
 
-![Spending tab of the browser dashboard, showing monthly outflows for an invented household](docs/images/dashboard.png)
+![Spending tab of the browser dashboard, showing monthly outflows for a sample household](docs/images/dashboard.png)
 
-*The browser dashboard, showing an invented household's export.*
+*The browser dashboard, showing a sample household's export.*
 
 <!-- rumdl-disable MD033 -->
 <details>
 <summary>Year-in-review deck</summary>
 
-![Portfolio slide of the year-in-review deck, showing an invented household's portfolio growth and estimated return](docs/images/portfolio.png)
+![Portfolio slide of the year-in-review deck, showing a sample household's portfolio growth and estimated return](docs/images/portfolio.png)
 
 *The year-in-review deck's portfolio slide, from the same export.*
 
