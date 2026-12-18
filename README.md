@@ -181,20 +181,6 @@ own:
 - Check `metadata.schema_version` before reusing an old query. The schema can
   change between exporter versions.
 
-For example, net activity by category for one month, using splits where present
-and leaving out transfers:
-
-```sql
-SELECT COALESCE(s.category, t.category) AS category,
-       SUM(COALESCE(s.amount_cents, t.amount_cents)) / 100.0 AS total
-FROM transactions t
-LEFT JOIN transaction_splits s ON s.transaction_id = t.id
-WHERE t.transaction_date BETWEEN '2026-09-01' AND '2026-09-30'
-  AND COALESCE(s.transfer_account, t.transfer_account) IS NULL
-GROUP BY 1
-ORDER BY total;
-```
-
 ### Reproduce a saved report
 
 Run a saved report against the exported DB:
