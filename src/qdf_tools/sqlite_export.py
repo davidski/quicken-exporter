@@ -36,7 +36,29 @@ CREATE TABLE accounts (
     credit_limit_cents INTEGER,
     record_qid INTEGER UNIQUE,
     fi_bid INTEGER,
-    is_positions_only INTEGER CHECK (is_positions_only IN (0, 1))
+    is_positions_only INTEGER CHECK (is_positions_only IN (0, 1)),
+    is_reconciled INTEGER CHECK (is_reconciled IN (0, 1)),
+    has_unfinished_reconciliation INTEGER CHECK (has_unfinished_reconciliation IN (0, 1)),
+    last_statement_date TEXT,
+    last_statement_balance_cents INTEGER
+) STRICT;
+-- One row per completed reconciliation (0x09c). account_id is NULL when the
+-- account no longer exists.
+CREATE TABLE account_reconciliations (
+    id INTEGER PRIMARY KEY,
+    account_id INTEGER REFERENCES accounts(id) ON DELETE CASCADE,
+    account_record_qid INTEGER NOT NULL,
+    last_cleared_date TEXT,
+    opening_balance TEXT NOT NULL,
+    ending_balance TEXT NOT NULL,
+    opening_balance_numeric REAL GENERATED ALWAYS AS (CAST(opening_balance AS REAL)) VIRTUAL,
+    opening_balance_cents INTEGER GENERATED ALWAYS AS (
+        CAST(ROUND(CAST(opening_balance AS REAL) * 100) AS INTEGER)
+    ) VIRTUAL,
+    ending_balance_numeric REAL GENERATED ALWAYS AS (CAST(ending_balance AS REAL)) VIRTUAL,
+    ending_balance_cents INTEGER GENERATED ALWAYS AS (
+        CAST(ROUND(CAST(ending_balance AS REAL) * 100) AS INTEGER)
+    ) VIRTUAL
 ) STRICT;
 CREATE TABLE categories (
     id INTEGER PRIMARY KEY,
@@ -765,7 +787,7 @@ def write_transactions(
         connection.executemany(
             "INSERT INTO metadata(key, value) VALUES (?, ?)",
             [
-                ("schema_version", "78"),
+                ("schema_version", "79"),
                 ("export_date", dt.date.today().isoformat()),
             ]
             + ([("source_name", source_name)] if source_name else [])

@@ -42,6 +42,8 @@ The export uses these when present.
 | `qdb-type-0cb.bin` | 0xcb | Loans, 2560-byte records, one per loan account. |
 | `qdb-type-0cc.bin` | 0xcc | Loan rate changes, 28-byte records, joined to the loan by its record ID at offset 4. |
 | `qdb-type-0a3.bin` | 0xa3 | Account records, 278 bytes: record ID at offset 0, catalog handle at 4 (loan budget targets); `+0x73` bit `0x80` is the positions-only flag. |
+| `qdb-type-09c.bin` | 0x9c | Reconciliation history, 100 bytes: record key at 0, `uint32` account record ID (0xa3) at `+4`, 4-byte date of the latest marked row at `+8`, `int64` opening and ending balances in cents at `+0x10` and `+0x18`. |
+| `qdb-type-0a6.bin` | 0xa6 | Per-account current statement, 132 bytes, keyed by the 0xa3 record ID at offset 0: 4-byte statement ending date at `+0x5c`, `int64` ending balance in cents at `+0x68`. |
 | `qdb-type-0a7.bin` | 0xa7 | Per-account records, 266 bytes, keyed by the 0xa3 record ID at offset 0: `uint32` financial-institution BID at `+0x8a`. |
 | `qdb-type-0ae.bin` | 0xae | Per-account records, 191 bytes, keyed by the 0xa3 record ID at offset 0: `uint32` BID at `+6`, used when the 0xa7 value is zero. |
 | `qdb-type-0f2.bin` | 0xf2 | Security records, 390 bytes: `uint32` security ref at offset 0, full name as a cp1252 C string at offset 4 (restores names that `qdb-securities.tsv` cut at 32 bytes). Other decoded offsets: symbol at 0x91 (not read; the TSV supplies it), type index at 0xB3 (raw), Watch at 0xB2 bit 0x40, Hide at 0xB4 bit 0x10, Download Quotes at 0xB4 bit 0x80, average cost at 0xB4 bit 0x20, asset-class u16 at 0xC0, CUSIP string-pool ref at 0xD4. |

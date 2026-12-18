@@ -6,7 +6,7 @@ What the export database contains. The source of truth is `SCHEMA` in
 The home inventory export is a separate database; see
 [qhi-sqlite-schema.md](qhi-sqlite-schema.md).
 
-Current `schema_version`: **78**. Every export has the same tables; the
+Current `schema_version`: **79**. Every export has the same tables; the
 saved-report tables are empty when the source has no saved reports. Schema
 changes in each release are listed in the [changelog](../CHANGELOG.md).
 
@@ -120,6 +120,10 @@ One row per Quicken account, including closed and hidden ones.
 | `credit_limit_cents` | Credit card limit. 0 may mean unset. `NULL` for other accounts. |
 | `fi_bid` | The institution's "Quicken BID" from its contact details. Not an OFX `FID`. A disconnected account may keep its last BID. |
 | `is_positions_only` | Investment account that uses positions-only (simple) tracking. `NULL` for other accounts. |
+| `is_reconciled` | Account has been reconciled at least once. |
+| `has_unfinished_reconciliation` | A reconciliation was started and left unfinished ("Finish Later"). |
+| `last_statement_date` | Ending date of the latest statement reconciled or in progress. `NULL` if never reconciled. |
+| `last_statement_balance_cents` | Ending balance of that statement. `NULL` for investment accounts and accounts never reconciled. |
 | `is_closed` | Account is closed. |
 | `is_separate` | Marked separate, which excludes it from reports and budgets. |
 | `is_hidden`, `is_hidden_in_bar`, `is_hidden_in_list` | Quicken's visibility settings. Hidden usually means retired. |
@@ -128,6 +132,25 @@ One row per Quicken account, including closed and hidden ones.
 
 Not checked in real files: the `Savings`, `DRIP` and `529` subtypes, and IRA
 types other than `Unspecified`, `Traditional` and `Roth`.
+
+### `account_reconciliations`
+
+One row per completed reconciliation (Finish, not Finish Later), from the
+oldest stored statement on.
+
+| Column | Meaning |
+|---|---|
+| `id` | Quicken's record key. Increases with each reconciliation. |
+| `account_id` | → `accounts.id`. `NULL` when the account no longer exists. |
+| `account_record_qid` | The account's `record_qid`, kept when `account_id` is `NULL`. |
+| `last_cleared_date` | Date of the latest transaction marked in that reconciliation. Not the statement date, which is not stored for past statements. |
+| `opening_balance`, `ending_balance` | The statement's opening and ending balances. |
+
+Quicken also writes one row when an account is created, from 0.00 to the
+opening balance. For one account, a statement's opening balance normally equals
+the previous statement's ending balance. Ending balances often differ from the
+register's current running balance because reconciled transactions were edited
+or deleted later.
 
 ### `account_orphans`
 

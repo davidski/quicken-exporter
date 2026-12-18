@@ -2758,6 +2758,17 @@ def export_qdb_financial_to_sqlite(
                         )
                         if qid and bid:
                             fi_bids[qid] = bid
+            # Current statement, keyed by the 0x0a3 record ID: ending date at
+            # 0x0a6 +0x5c and ending balance (i64 cents) at +0x68.
+            statements: dict[int, tuple[str, int]] = {}
+            if (directory / "qdb-type-0a6.bin").is_file():
+                for record in _read_fixed_records(directory / "qdb-type-0a6.bin", 132):
+                    date = _qdb_date(record, 0x5C)
+                    if date:
+                        statements[struct.unpack_from("<I", record)[0]] = (
+                            date,
+                            struct.unpack_from("<q", record, 0x68)[0],
+                        )
             # The catalog handle is only two bytes wide in the account record.
             seen = set()
             for record in _read_fixed_records(account_records, 278):
@@ -2768,10 +2779,51 @@ def export_qdb_financial_to_sqlite(
                     raise ValueError(f"duplicate account record for handle {handle}")
                 seen.add(handle)
                 # 0x0a3 +0x73 bit 0x80: positions-only (simple) investment tracking.
+                # 0x0a3 +0x3f: bit 0x04 reconciled at least once, bit 0x08 a
+                # reconciliation left unfinished. Investment accounts store no
+                # statement balance (zero), so it is NULL there.
+                date, balance = statements.get(qid, (None, None))
                 connection.execute(
                     "UPDATE accounts SET record_qid = ?, fi_bid = ?, is_positions_only = "
-                    "CASE WHEN account_type = 'Investing' THEN ? END WHERE qdb_handle = ?",
-                    (qid, fi_bids.get(qid), int(bool(record[0x73] & 0x80)), handle),
+                    "CASE WHEN account_type = 'Investing' THEN ? END, is_reconciled = ?, "
+                    "has_unfinished_reconciliation = ?, last_statement_date = ?, "
+                    "last_statement_balance_cents = "
+                    "CASE WHEN account_type = 'Investing' THEN NULL ELSE ? END "
+                    "WHERE qdb_handle = ?",
+                    (
+                        qid,
+                        fi_bids.get(qid),
+                        int(bool(record[0x73] & 0x80)),
+                        int(bool(record[0x3F] & 0x04)),
+                        int(bool(record[0x3F] & 0x08)),
+                        date,
+                        balance,
+                        handle,
+                    ),
+                )
+            history = directory / "qdb-type-09c.bin"
+            if history.is_file():
+                # 0x09c: one record per completed reconciliation. +0x04 account
+                # record ID, +0x08 latest marked row's date (not the statement
+                # date), +0x10/+0x18 opening/ending balance (i64 cents).
+                connection.executemany(
+                    "INSERT INTO account_reconciliations(id, account_id, account_record_qid, "
+                    "last_cleared_date, opening_balance, ending_balance) "
+                    "VALUES (?, (SELECT id FROM accounts WHERE record_qid = ?), ?, ?, ?, ?)",
+                    (
+                        (
+                            key,
+                            qid,
+                            qid,
+                            _qdb_date(record, 8),
+                            _money(Decimal(opening) / 100),
+                            _money(Decimal(ending) / 100),
+                        )
+                        for record in _read_fixed_records(history, 100)
+                        for key, qid in [struct.unpack_from("<II", record)]
+                        for opening, ending in [struct.unpack_from("<qq", record, 0x10)]
+                        if key
+                    ),
                 )
         # Catalog account records the native account list skips never reach
         # accounts; keep them so budget lines that target them resolve.
