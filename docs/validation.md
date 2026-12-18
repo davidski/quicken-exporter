@@ -15,8 +15,10 @@ file with known contents. The run took place on 2026-12-18.
 - The test data file was opened in Quicken, and Quicken's Validate file ran on
   a copy. Quicken's balances as of 2026-12-18 match the export's to the cent
   in every account, and Validate passed its internal consistency checks.
-- The saved report checks below are from the 2026-12-17 run on the earlier
-  banking-only file. They were not rerun.
+- Ten saved report definitions were reproduced from a copy of the export.
+  All 12 checks of their output against independently computed values pass.
+  Every output row matches, not only the totals. An eleventh, an Investment
+  Transactions report, cannot be reproduced yet (see Limitations).
 
 Exporter version: commit `a99c718` on `main` (`v0.4.0-20-ga99c718`).
 
@@ -230,36 +232,36 @@ than 10 days in the future. Those are the file's December 2026 rows.
 
 ## Saved reports
 
-These report checks are from the 2026-12-17 run, on the earlier banking-only
-version of the test data file (Checking and Savings, 1,292 rows, SHA-256
-`055ad5ca…`). They were not rerun on the current file. Eight saved report definitions were set up against the test data's accounts
-and categories and added to a copy of the export. Each was reproduced from
-that copy with `scripts/reproduce_qdb_report.py`. Every output row (labels and
-amounts) was then compared with independently computed values. Row counts and
-headline totals were compared too. All 31 checks pass.
+Eleven saved report definitions were set up against the test data's accounts
+and categories and added to a copy of the export. Ten were reproduced from that
+copy with `scripts/reproduce_qdb_report.py`. Every output row (labels, amounts
+and counts) was then compared with values computed independently from the
+test file's known contents. All 12 checks pass, covering 1,481 output rows.
 
 | Report | Type | Filters and settings | Rows | Headline total | Status |
 | --- | --- | --- | ---: | --- | --- |
-| Net worth | Net Worth (1) | All accounts, 2025-01-01 to 2026-12-31, by year | 3 | 106,353.58 at 2026-12-31 (59,586.15 at 2025-12-31) | matches |
-| Checking balance by month 2026 | Account Balances (2) | All accounts except Savings, 2026, by month | 13 | Checking 20,560.99 at 2026-12-31 | matches |
-| Food shopping detail 2026 | Transactions (4) | Food & Dining:Groceries only (the other 106 categories excluded), 2026 | 95 | -11,329.19 over 95 entries | matches |
-| Categories by month 2025 | Itemized Categories (7) | Checking and Savings selected, 2025, by month | 375 | Net 44,586.15 over 681 entries | matches |
-| Itemized payees 2025 | Itemized Payees (47) | Checking and Savings selected, 2025, by month | 376 | Net 44,586.15 over 681 entries | matches |
-| Checking cash flow 2026 | Cash Flow, table (29) | Checking only, 2026, by month, all subcategories hidden, self-transfers excluded | 190 | Inflows 144,031.82, outflows 136,084.85, transfers to Savings 43,700.00 | matches |
-| Spending by category 2025 | Spending (32) | All categories except Home:Mortgage, 2025 | 40 | Spending 84,938.48 over 599 entries | matches |
-| Checking expenses, last 12 months | Expense Summary, graph (14) | Checking only, all categories except Tax:Property Tax, last 12 months to 2026-12-17 (2025-12-18 to 2026-12-17), all transfers excluded, no subtotal | 38 | Spending 87,259.94 over 599 entries | matches |
+| Net worth | Net Worth (1) | All accounts, 2025-01-01 to 2026-12-31, by year | 3 | 106,815.64 at 2026-12-31 (59,862.95 at 2025-12-31), holdings at their latest price | matches |
+| Balances by month 2026 | Account Balances (2) | All accounts except Savings, 2026, by month | 65 | Checking 10,718.35, Visa -610.43, IRA 10,475.85 at 2026-12-31 | matches |
+| Food shopping detail 2026 | Transactions (4) | Food & Dining:Groceries only, 2026 | 95 | -11,329.19 over 95 entries | matches |
+| Visa detail 2026 | Transactions (4) | Visa only, 2026 | 199 | 34.83, the 2026 Visa net change | matches |
+| Categories by month 2025 | Itemized Categories (7) | Checking, Savings and Visa selected, 2025, by month | 426 | Net 41,255.67 over 780 entries | matches |
+| Itemized payees 2025 | Itemized Payees (47) | Checking, Savings and Visa selected, 2025, by month | 405 | Net 41,255.67 over 780 entries | matches |
+| Checking cash flow 2026 | Cash Flow, table (29) | Checking only, 2026, by month, all subcategories hidden, self-transfers excluded | 204 | Inflows 144,307.22, outflows 140,919.68, card payments 7,905.50, transfers to Savings 43,700.00 | matches |
+| Spending by category 2025 | Spending (32) | All categories except Home:Mortgage, 2025 | 46 | Spending 156,122.92 over 654 entries, transfers out included | matches |
+| Checking expenses, last 12 months | Expense Summary, graph (14) | Checking only, all categories except Tax:Property Tax, last 12 months to the export date (2025-12-19 to 2026-12-18), all transfers excluded, no subtotal | 35 | Spending 79,297.02 over 409 entries | matches |
+| Capital gains | Capital Gains (11) | Brokerage, Brokerage 2 and IRA, 2025-01-01 to 2026-12-31 | 3 | Realized gain 46.72: two short-term lots (one sold by specific lot) and one long-term lot after a 2-for-1 split | matches |
+| Brokerage transactions 2025 | Investment Transactions (9) | Brokerage only, 2025 | | | not reproduced: the renderer does not model plain IntInc rows |
 
 The report totals agree with the export checks above:
 
-- Net worth at 2025-12-31 is the 17,326.55 held after the first seven rows,
-  plus the 2025 net changes of the two accounts.
-- The net of Categories by month 2025 is that net worth less the 15,000.00 of
-  opening balances.
-- Food shopping detail 2026 equals the 2026 Groceries total.
-- Checking cash flow 2026 nets to 7,946.97. That is the 2026 Checking net
+- Checking cash flow 2026 nets to 3,387.54. That is the 2026 Checking net
   change.
-- Spending by category 2025 is lower than the 2025 spending above. It leaves
-  out Home:Mortgage and counts only payment entries.
+- Visa detail 2026 sums to the 2026 Visa net change.
+- Food shopping detail 2026 equals the 2026 Groceries total.
+- Categories by month and Itemized payees 2025 have the same net and entry
+  count.
+- Balances at 2026-12-31 equal the account balances above. Investment
+  accounts add the market value of their holdings to cash.
 
 ## Limitations
 
@@ -267,11 +269,13 @@ The report totals agree with the export checks above:
   parts of the export were not checked.
 - Fractional shares, employee stock actions and short sales are not in the
   test data.
-- Cost basis, realized gains and lot assignment were not compared with
-  expected values. Only action counts, cash and final share holdings were.
+- Cost basis and lot assignment were checked only through the three closed
+  lots in the Capital gains report, not for open lots.
 - Investment income categories are not compared as categories.
-- The saved report checks are from the earlier banking-only file. The test
-  file holds no saved reports of its own. The report definitions were added to
+- The Investment Transactions report renderer does not model plain IntInc,
+  BoughtX or CGLong rows, so no investment account in the test data can be
+  reproduced as that report type.
+- The test file holds no saved reports of its own. The report definitions were added to
   a copy of the export, so the export of report definitions was not checked.
 - Reports are reproduced by the exporter's own reproduction code. The report
   checks test consistency between that code and the expected values. They do
