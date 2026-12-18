@@ -19,9 +19,9 @@ finances.
 <details>
 <summary>Year-in-review deck</summary>
 
-![Portfolio slide of the year-in-review deck, showing a sample household's portfolio growth and estimated return](docs/images/portfolio.png)
+![The year-in-review deck cycling through its slides: spending, top categories and payees, taxes, portfolio return and holdings for a sample household](docs/images/wrapped.gif)
 
-*The year-in-review deck's portfolio slide, from the same export.*
+*The year-in-review deck, from the same export.*
 
 </details>
 <!-- rumdl-enable MD033 -->
