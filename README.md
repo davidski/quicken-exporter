@@ -11,13 +11,9 @@ Once your data is in SQLite, you can explore it in your browser, write your
 own queries, build custom reports, or ask an AI agent questions about your
 finances.
 
-![Spending tab of the browser dashboard, showing monthly outflows for a sample household](docs/images/dashboard.png)
-
-*The browser dashboard, showing a sample household's export.*
-
 ![The year-in-review deck cycling through its slides: spending, top categories and payees, taxes, portfolio return and holdings for a sample household](docs/images/wrapped.gif)
 
-*The year-in-review deck, from the same export.*
+*The year-in-review deck, showing a sample household's export.*
 
 ## Features
 
@@ -150,8 +146,12 @@ yourself.
 
 ### Browser dashboard
 
+![Spending tab of the browser dashboard, showing monthly outflows for a sample household](docs/images/dashboard.png)
+
+*The browser dashboard, from the same export.*
+
 Open `demos\dashboard.html` in your installed bundle (for example
-`C:\Tools\QdfExport\demos\dashboard.html`) in a browser (shown above).
+`C:\Tools\QdfExport\demos\dashboard.html`) in a browser.
 Choose **Choose SQLite export** and select the SQLite file you created, such
 as `output\quicken.sqlite`. All analysis happens only in your browser. The
 database is never uploaded or saved by the dashboard. Select the file again
