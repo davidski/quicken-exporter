@@ -1,4 +1,4 @@
-"""Synthetic checks for accounts.fi_bid, accounts.is_positions_only and securities.cusip_id.
+"""Synthetic checks for account FI BID, positions-only and reconciliation fields, and securities.cusip_id.
 
 All handles, record IDs, BIDs and security IDs are invented.
 """
@@ -16,13 +16,14 @@ def _records(directory, kind, size, records):
     (directory / f"qdb-type-{kind}.bin").write_bytes(data)
 
 
-def _account(qid, handle, positions_only=False):
+def _account(qid, handle, positions_only=False, recon_flags=0):
     record = bytearray(struct.pack("<IH", qid, handle).ljust(278, b"\0"))
     record[0x73] = 0x80 if positions_only else 0x7F  # other bits must not matter
+    record[0x3F] = recon_flags
     return bytes(record)
 
 
-def _export(tmp_path, a7, ae):
+def _export(tmp_path, a7, ae, recon_flags=()):
     # Handles 101-104 bank, 105-106 investment.
     write_catalog(tmp_path, *[(100 + n, 3 if n < 5 else 8, f"Account {n}") for n in range(1, 7)])
     for kind, size in [("13c", 961), ("134", 211), ("0c6", 97)]:
@@ -39,13 +40,9 @@ def _export(tmp_path, a7, ae):
         "0a3",
         278,
         [
-            _account(7001, 101),
-            _account(7002, 102),
-            _account(7003, 103),
-            _account(7004, 104, positions_only=True),  # bank account: flag ignored
-            _account(7005, 105, positions_only=True),
-            _account(7006, 106),
-        ],
+            _account(7001 + n, 101 + n, positions_only=n in (3, 4), recon_flags=flags)
+            for n, flags in enumerate(list(recon_flags) or [0] * 6)
+        ],  # 104 is a bank account, so its positions-only bit is ignored
     )
     if a7 is not None:
         _records(
@@ -115,3 +112,63 @@ def test_cusip_id_is_the_current_security_list_id(tmp_path):
         22: None,
         23: None,  # unmapped string ref
     }
+
+
+def _date(year, month, day):
+    return struct.pack("<BBH", day, month, year - 1900)
+
+
+def test_reconciliation_columns_and_history(tmp_path):
+    def statement(qid, date, cents):
+        record = bytearray(132)
+        struct.pack_into("<I", record, 0, qid)
+        record[0x5C:0x60] = date
+        struct.pack_into("<q", record, 0x68, cents)
+        return bytes(record)
+
+    def reconciliation(key, qid, date, opening, ending):
+        return struct.pack("<II", key, qid) + date + bytes(4) + struct.pack("<qq", opening, ending)
+
+    _records(
+        tmp_path,
+        "0a6",
+        132,
+        [
+            statement(7001, _date(2025, 1, 31), 712655),
+            statement(7002, _date(2025, 2, 28), 1000),  # unfinished
+            statement(7003, bytes(4), 0),  # never reconciled
+            statement(7005, _date(2025, 3, 31), 0),  # investment: no balance
+        ],
+    )
+    _records(
+        tmp_path,
+        "09c",
+        100,
+        [
+            reconciliation(1, 7001, _date(2025, 1, 5), 500000, 712655),
+            reconciliation(2, 9999, _date(2020, 6, 1), 0, -2500),  # deleted account
+        ],
+    )
+    _export(tmp_path, a7=[], ae=[], recon_flags=[0x04, 0x0C, 0, 0, 0x04, 0])
+    with sqlite3.connect(tmp_path / "out.sqlite") as db:
+        accounts = {
+            row[0]: row[1:]
+            for row in db.execute(
+                "SELECT qdb_handle, is_reconciled, has_unfinished_reconciliation, "
+                "last_statement_date, last_statement_balance_cents FROM accounts"
+            )
+        }
+        history = db.execute(
+            "SELECT r.id, a.qdb_handle, r.account_record_qid, r.last_cleared_date, "
+            "r.opening_balance_cents, r.ending_balance_cents FROM account_reconciliations r "
+            "LEFT JOIN accounts a ON a.id = r.account_id ORDER BY r.id"
+        ).fetchall()
+    assert accounts[101] == (1, 0, "2025-01-31", 712655)
+    assert accounts[102] == (1, 1, "2025-02-28", 1000)
+    assert accounts[103] == (0, 0, None, None)
+    assert accounts[104] == (0, 0, None, None)  # no 0x0a6 record
+    assert accounts[105] == (1, 0, "2025-03-31", None)
+    assert history == [
+        (1, 101, 7001, "2025-01-05", 500000, 712655),
+        (2, None, 9999, "2020-06-01", 0, -2500),
+    ]

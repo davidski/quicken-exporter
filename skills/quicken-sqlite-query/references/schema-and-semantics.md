@@ -96,7 +96,7 @@ timestamp as a substitute.
 `source_as_of` is the source QDF's modification time: use it to say
 how fresh the data is, and report it as unavailable when absent.
 
-`schema_version` identifies the export; this reference describes 78. Tables
+`schema_version` identifies the export; this reference describes 79. Tables
 are `STRICT`; a `malformed database schema` error means the reader's SQLite is
 older than 3.37. The saved-report tables always exist (empty without
 reports). Native account handles appear only when the QDF
@@ -145,6 +145,25 @@ These accounts still have downloaded transactions, but Quicken derives their
 holdings from the positions the institution reports, so share and cost figures
 computed from transactions may not match Quicken. Say so when reporting
 holdings or cost basis for them.
+
+Reconciliation: `accounts.is_reconciled`, `has_unfinished_reconciliation`,
+`last_statement_date` and `last_statement_balance_cents` describe the latest
+statement (balance `NULL` for investment accounts). `account_reconciliations`
+holds one row per completed reconciliation with opening and ending balances,
+ordered by `id` within an account. Quicken also writes one when an account is
+created, with opening balance 0.00 and the account's opening balance as the
+ending balance. `last_cleared_date` is the latest marked transaction's date,
+not the statement date; don't call it a statement date. `account_id` is `NULL`
+for deleted accounts.
+
+Treat the ending balances as a signal, not a strict test. In a real file,
+about 45% of non-investment statements equal the running balance of the
+register's transactions at a cutoff between `last_cleared_date` and the next
+statement. Later edits, deletions and re-downloads of reconciled transactions
+explain the rest, so a mismatch shows that history changed, not that the
+export is wrong. A gap between one statement's ending balance and the next
+statement's opening balance (about 4% of statements) also marks changed
+history.
 
 ## Banking balance provenance
 
