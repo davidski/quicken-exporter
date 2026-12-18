@@ -15,9 +15,16 @@ finances.
 
 *The browser dashboard, showing an invented household's export.*
 
+<!-- rumdl-disable MD033 -->
+<details>
+<summary>Year-in-review deck</summary>
+
 ![Portfolio slide of the year-in-review deck, showing an invented household's portfolio growth and estimated return](docs/images/portfolio.png)
 
 *The year-in-review deck's portfolio slide, from the same export.*
+
+</details>
+<!-- rumdl-enable MD033 -->
 
 ## Features
 
