@@ -65,10 +65,6 @@ Home Inventory into a standalone SQLite database.
 - Windows PowerShell 5.1, included with Windows. The scripts have been
   reviewed for PowerShell 7 compatibility but not yet tested on it.
 
-> [!IMPORTANT]
-> Close Quicken before each export and make sure no other process is using the
-> QDF. Otherwise, extraction can fail with a misleading password error.
-
 ### Quick install from the latest release
 
 The bundle includes several precompiled x86 helpers. Run them only if you trust

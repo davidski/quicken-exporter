@@ -285,6 +285,15 @@ try {
         Write-QdfProgress '[QDF export] Native extractors ready'
     }
 
+    # Quicken keeps its open QDF locked for writing, so a read that denies
+    # other writers fails exactly while Quicken (or another writer) has it.
+    try {
+        ([IO.File]::Open($qdf, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::Read)).Dispose()
+    }
+    catch {
+        throw "The QDF is open in another program, usually Quicken. Close it and run the export again: $qdf"
+    }
+
     Write-QdfProgress '[QDF export] Copying the QDF to a temporary snapshot...'
     New-Item -ItemType Directory -Path $snapshotDirectory | Out-Null
     [IO.File]::Copy($qdf, $snapshotQdf)
@@ -299,7 +308,7 @@ try {
         if ($ExportAttachments) { $financialArguments += '--attachments' }
         $mapArguments = @($snapshotQdf, (Join-Path $extractDirectory 'qdb-account-map.bin'))
         $reportArguments = @($snapshotQdf, $extractDirectory)
-        $financialStatus = Invoke-QdfNativeStage -Name 'Extracting financial records' -Executable $helperExe -Arguments $financialArguments -FailureMessage 'qdb.dll could not open the QDF. Check the data-file password and matching Quicken DLL build.' -DatafilePassword $DatafilePassword -AllowPasswordRequired
+        $financialStatus = Invoke-QdfNativeStage -Name 'Extracting financial records' -Executable $helperExe -Arguments $financialArguments -FailureMessage 'qdb.dll could not open the QDF. It may need a data-file password, or the Quicken DLL build may not match.' -DatafilePassword $DatafilePassword -AllowPasswordRequired
         if ($financialStatus -eq 4) {
             if (-not $PromptForPassword) {
                 throw "QDF requires a data-file password. Supply -DatafilePassword (Read-Host 'QDF password' -AsSecureString) or use -PromptForPassword."
