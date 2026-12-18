@@ -1123,9 +1123,8 @@ def _render_budget(connection: sqlite3.Connection, component: QdbReportDefinitio
 
     Lines follow the selected budget's items marked as budgeted. Parent rows
     roll up their child lines, and a parent's own remainder is "Everything
-    Else". Partial months are prorated by day. Paycheck actuals need the
-    register-to-paycheck link, which the export does not carry, so they are
-    left empty.
+    Else". Partial months are prorated by day. A paycheck's actual is the net
+    deposit of the register rows linked to it.
     """
     start_text, end_text = _type4_date_bounds(connection, component)
     start, end = date.fromisoformat(start_text), date.fromisoformat(end_text)
