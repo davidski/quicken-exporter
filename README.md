@@ -15,6 +15,10 @@ finances.
 
 *The browser dashboard, showing an invented household's export.*
 
+![Month-by-month slide of the year-in-review deck, showing an invented household's 2026 spending](docs/images/wrapped.png)
+
+*The year-in-review deck, from the same export.*
+
 ## Features
 
 The exporter captures the following data from your Quicken QDF file:
