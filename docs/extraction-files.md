@@ -32,21 +32,21 @@ The export uses these when present.
 | File | Type | Contents |
 |---|---|---|
 | `qdb-type-0f7.bin` | 0xf7 | Native register rows. Source of displayed payees and register balances (`balance_source`). On investment rows, `int64` cents at +0x24 is the carried cost basis and bit 25 of the flags `uint32` at +0x5F marks shares transferred out. |
-| `qdb-type-0f8.bin` | 0xf8 | Register companion rows, 360 bytes, keyed by the register ref at offset 0: `uint32` scheduled-transaction or paycheck ID at +336; on `Added` rows, the Date Acquired as a QDB date at +0xE0 (zero when unset). |
+| `qdb-type-0f8.bin` | 0xf8 | Register companion rows, 360 bytes, keyed by the register ref at offset 0: `uint32` scheduled-transaction or paycheck ID at +336. On `Added` rows, the Date Acquired as a QDB date at +0xE0 (zero when unset). |
 | `qdb-type-096.bin` | 0x96 | Identity links pairing a canonical 0x134 row with its 0xf7 register row. |
 | `qdb-type-086.bin` | 0x86 | Legacy transaction records. They carry the register reference and FITID, which bridges 0xf7 and 0x13c. |
 | `qdb-type-08e.bin` | 0x8e | Pending transactions, used for payee and category overrides. |
 | `qdb-type-0b7.bin` | 0xb7 | Pending payees: the user-facing payee at 0x63 and the downloaded payee at 0x67. |
 | `qdb-type-07f.bin` | 0x7f | Tag catalog, 135-byte records. |
-| `qdb-type-146.bin` | 0x146 | Category groups, 84-byte records: `uint32` group ID, `uint32` sort index, 41-byte cp1252 name at offset 8. The helper calls qaccess `SuperCategory::RegisterItem` before opening the QDF; without it this type reads as empty. |
+| `qdb-type-146.bin` | 0x146 | Category groups, 84-byte records: `uint32` group ID, `uint32` sort index, 41-byte cp1252 name at offset 8. The helper calls qaccess `SuperCategory::RegisterItem` before opening the QDF. Without it, this type reads as empty. |
 | `qdb-type-0cb.bin` | 0xcb | Loans, 2560-byte records, one per loan account. |
 | `qdb-type-0cc.bin` | 0xcc | Loan rate changes, 28-byte records, joined to the loan by its record ID at offset 4. |
-| `qdb-type-0a3.bin` | 0xa3 | Account records, 278 bytes: record ID at offset 0, catalog handle at 4 (loan budget targets); `+0x73` bit `0x80` is the positions-only flag. |
+| `qdb-type-0a3.bin` | 0xa3 | Account records, 278 bytes: record ID at offset 0, catalog handle at 4 (loan budget targets). Bit `0x80` of `+0x73` is the positions-only flag. |
 | `qdb-type-09c.bin` | 0x9c | Reconciliation history, 100 bytes: record key at 0, `uint32` account record ID (0xa3) at `+4`, 4-byte date of the latest marked row at `+8`, `int64` opening and ending balances in cents at `+0x10` and `+0x18`. |
 | `qdb-type-0a6.bin` | 0xa6 | Per-account current statement, 132 bytes, keyed by the 0xa3 record ID at offset 0: 4-byte statement ending date at `+0x5c`, `int64` ending balance in cents at `+0x68`. |
 | `qdb-type-0a7.bin` | 0xa7 | Per-account records, 266 bytes, keyed by the 0xa3 record ID at offset 0: `uint32` financial-institution BID at `+0x8a`. |
 | `qdb-type-0ae.bin` | 0xae | Per-account records, 191 bytes, keyed by the 0xa3 record ID at offset 0: `uint32` BID at `+6`, used when the 0xa7 value is zero. |
-| `qdb-type-0f2.bin` | 0xf2 | Security records, 390 bytes: `uint32` security ref at offset 0, full name as a cp1252 C string at offset 4 (restores names that `qdb-securities.tsv` cut at 32 bytes). Other decoded offsets: symbol at 0x91 (not read; the TSV supplies it), type index at 0xB3 (raw), Watch at 0xB2 bit 0x40, Hide at 0xB4 bit 0x10, Download Quotes at 0xB4 bit 0x80, average cost at 0xB4 bit 0x20, asset-class u16 at 0xC0, CUSIP string-pool ref at 0xD4. |
+| `qdb-type-0f2.bin` | 0xf2 | Security records, 390 bytes: `uint32` security ref at offset 0, full name as a cp1252 C string at offset 4 (restores names that `qdb-securities.tsv` cut at 32 bytes). Other decoded offsets: symbol at 0x91 (not read, since the TSV supplies it), type index at 0xB3 (raw), Watch at 0xB2 bit 0x40, Hide at 0xB4 bit 0x10, Download Quotes at 0xB4 bit 0x80, average cost at 0xB4 bit 0x20, asset-class u16 at 0xC0, CUSIP string-pool ref at 0xD4. |
 | `qdb-security-types.tsv` | 0xf2 + qaccess | One row per 0xf2 record: `qdb_security_ref`, raw type index (0xB3), and the type code from `_SEC_GetTypeID@8` (blank when unresolved). Written by `Extract-QdbFinancial.exe` after `FHGetHeader`. |
 | `qdb-type-144.bin` | 0x144 | Budget headers. Written by `Extract-QdbVariableType.exe`. |
 | `qdb-type-14b-full.bin` | 0x14b | Budget years, in a variable-length layout (key and size per record). Written by `Extract-QdbVariableType.exe`. |
@@ -54,7 +54,7 @@ The export uses these when present.
 | `qdb-type-113-full.bin` | 0x113 | Transaction note and flag, variable length (key and size per record). The record's first `uint32` is the register ref. |
 | `qdb-type-14e-full.bin` | 0x14e | Attachment list per transaction: register ref, entry count, then one 128-byte entry per attachment starting with its qid. |
 | `qdb-type-14d-full.bin` | 0x14d | Attachment metadata, keyed by the qid in its first `uint32`. |
-| `qdb-type-0f9.bin` | 0xf9 | Lot assignments, 248-byte records, sequence 0 only (slots follow the 0xf7 order; the record's first `uint32` is the acquisition's register ref). Read only for acquisitions whose 0xf7 row has bit `0x10000` in the `uint32` at +95. |
+| `qdb-type-0f9.bin` | 0xf9 | Lot assignments, 248-byte records, sequence 0 only (slots follow the 0xf7 order, and the record's first `uint32` is the acquisition's register ref). Read only for acquisitions whose 0xf7 row has bit `0x10000` in the `uint32` at +95. |
 | `qdb-type-0f9-continued.bin` | 0xf9 | Same layout: sequence 1 and later records, which continue an acquisition's list past 10 entries, looked up by key. |
 
 ### Optional, not decoded
@@ -65,7 +65,7 @@ research and are not parsed (except 0xf9, above). 0xb1–0xb6, 0xf8, 0x113,
 0x123, 0x127, 0x128, and 0x135 are scanned for string IDs when building
 `qdb-string-map.tsv`.
 
-The three `-full.bin` files share the `qdb-type-14b-full.bin` layout; their
+The three `-full.bin` files share the `qdb-type-14b-full.bin` layout. Their
 per-record key is `qdb.dll`'s slot number, not the record's own key.
 
 ## Other binary files
@@ -86,7 +86,7 @@ Written by the helpers from qaccess APIs.
 | `qdb-register-memo.tsv` | no | Memo and check number for each register reference. |
 | `qdb-register-splits.tsv` | no | Split lines from qaccess's native Transaction object. |
 | `qdb-canonical-check-numbers.tsv` | no | Check numbers read directly from canonical transaction objects. |
-| `qdb-scheduled-transactions.tsv` | no | Scheduled transactions from qaccess's SchedTransaction object: next/end date, amounts, payee, frequency. Newer files append `is_loan_payment` (Quicken's loan-payment flag); older files without it give no loan links. |
+| `qdb-scheduled-transactions.tsv` | no | Scheduled transactions from qaccess's SchedTransaction object: next/end date, amounts, payee, frequency. Newer files append `is_loan_payment` (Quicken's loan-payment flag). Older files without it give no loan links. |
 | `qdb-scheduled-transaction-splits.tsv` | no | Split lines of each scheduled transaction (raw category/transfer handles). |
 | `qdb-investment-transactions.tsv` | no | Native investment transactions: shares, prices, and cash and transfer legs. |
 | `qdb-securities.tsv` | no | Security reference, name, and symbol. `SIGetSecurityNameAndSymbol` returns at most 32 bytes of name, so the helper writes the 0xf2 name when the native one is a prefix of it. Python applies the same rule when reading older extracts. |

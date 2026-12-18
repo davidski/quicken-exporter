@@ -9,7 +9,7 @@ Copy the sample config from the release bundle
 checkout (`scripts\windows\QdfScheduledExport.config.psd1.example`) and set
 its absolute paths. The commands below assume the bundle is under `C:\Tools`.
 To publish attachments beside the database too, add
-`ExportAttachments = $true`; each run copies new or changed files and deletes
+`ExportAttachments = $true`. Each run copies new or changed files and deletes
 none.
 
 For a protected QDF, sign in as the Windows user that will run the task and

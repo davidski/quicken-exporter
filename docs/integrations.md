@@ -1,7 +1,7 @@
 # Integrations
 
 Scripts in [`integrations/`](../integrations/) read an export's SQLite file and
-load it into another app. They are not part of the Windows bundle; run them from
+load it into another app. They are not part of the Windows bundle. Run them from
 a source checkout. They only read the export.
 
 | App | Status | Folder |
@@ -143,13 +143,13 @@ Keep `--file-id` fixed if the QDF's name may change. Converting the same export
 twice gives the same bytes, and a new export only changes the rows whose data
 changed, so a repeat upload is a no-op in Monize.
 The export's documentation says Quicken handles are not guaranteed to be the
-same in every export; this has only been checked within one export. If a
+same in every export. This has only been checked within one export. If a
 nightly upload ever shows every row as new, that is the cause.
 
 ### Limits
 
 - **Currency:** everything is USD, and so is the base currency.
-- **Commissions.** A trade's total includes its commission; there is no separate
+- **Commissions.** A trade's total includes its commission. There is no separate
   fee. Monize's cost basis matches Quicken's, but its commission column is empty.
 - **Cost basis on share moves.** Added and Removed shares carry no cost, as in
   KMyMoney. Monize pairs an Added and a Removed of the same security, date and
@@ -160,7 +160,7 @@ nightly upload ever shows every row as new, that is the cause.
   `investment_amount`, not the register row's amount, which can differ: some
   sales show proceeds in the register but leave cash unchanged.
 - **Unmatched transfers** (the other leg is missing, or is in the same account) are one
-  split; Monize reports the transaction as having a single split. Split lines
+  split. Monize reports the transaction as having a single split. Split lines
   with no category and no matching transfer are left out, and Monize adds an
   uncategorized leg for the difference and warns. The converter prints a count
   of each.
@@ -198,7 +198,7 @@ nightly upload ever shows every row as new, that is the cause.
 
 3. In Monize, open Import, choose KMyMoney and upload the file. The first
    upload imports everything. Later uploads of a fresh export add new
-   transactions and update changed ones; see Monize's own
+   transactions and update changed ones. See Monize's own
    [sync notes](https://github.com/kenlasko/monize/blob/main/docs/specs/kmymoney-sync.md)
    for what a sync keeps, reports and never deletes. A transaction edited in
    Monize is kept as it is, and one deleted in Quicken stays in Monize.
