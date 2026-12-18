@@ -28,7 +28,7 @@ The exporter captures the following data from your Quicken QDF file:
   hide, and download-quotes flags. Includes per-transaction cost basis, so
   realized gains can be rebuilt lot by lot.
 - **Categories** - Category groups and tax-line assignments, with tax-line
-  labels from the `TAX.SCD` file in your Quicken program directory.
+  labels from the `TAX.SCD` file in your Quicken installation.
 - **Budgets** - Calendar-year and fiscal-year budgets, including custom start
   months and the category group each budget line belongs to.
 - **Loans** - Lender, original balance and term, rate and payment history,
