@@ -165,8 +165,8 @@ on another computer, copy the whole `demos` folder, including `vendor`. See
 ### Load it into another app
 
 [Integrations](docs/integrations.md) convert an export for other personal
-finance apps. [Sure](https://sure.am) is supported, as an experimental
-integration.
+finance apps. [Sure](https://sure.am) and [Monize](https://github.com/kenlasko/monize)
+are supported, as experimental integrations.
 
 ### Roll your own queries
 
