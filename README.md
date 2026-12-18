@@ -233,8 +233,8 @@ Install the query skill globally with the [Skills CLI](https://skills.sh/docs/cl
 npx skills add davidski/quicken-exporter --skill quicken-sqlite-query --global
 ```
 
-After installing the skill, tell your agent where to find your export.
-Try asking a question like this:
+After installing the skill, set `QUICKEN_DB_PATH` to your export's path, or
+give the path in your request. Then try a question like this:
 
 > How has my spending on groceries changed over the last five years?
 
