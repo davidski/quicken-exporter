@@ -7,9 +7,9 @@ I've been a Quicken user for over 30 (!) years and have a truly stupid amount of
 data in the program. Getting access to it in a form I can analyze and blend with
 other data sources has long been a goal of my recovering data scientist persona.
 
-Once your data is in SQLite, you can explore it in your browser, write your
-own queries, build custom reports, or ask an AI agent questions about your
-finances.
+With your data in SQLite, you can explore it in your browser, write your
+own queries, build custom reports, import it into other financial programs, or
+ask an AI agent questions about your finances.
 
 ![The year-in-review deck cycling through its slides: spending, top categories and payees, taxes, portfolio return and holdings for a sample household](docs/images/wrapped.gif)
 
@@ -25,13 +25,10 @@ The exporter captures the following data from your Quicken QDF file:
   mutual fund flags, and credit card limits.
 - **Investments** - Security price history, asset classes, security types,
   CUSIP IDs, and lot-to-sale matches. Also includes the average-cost, watch,
-  hide, and download-quotes flags. Each investment transaction carries its
-  stored cost basis, the acquired date of added shares, and whether a share
-  removal is a transfer to another account. With these, realized gains and
-  holding periods can be rebuilt lot by lot, including lots moved between
-  accounts. Open lots and cost basis are not computed in the export itself.
+  hide, and download-quotes flags. Includes per-transaction cost basis, so
+  realized gains can be rebuilt lot by lot.
 - **Categories** - Category groups and tax-line assignments, with tax-line
-  labels from the `TAX.SCD` file in your Quicken program directory.
+  labels from the `TAX.SCD` file in your Quicken installation.
 - **Budgets** - Calendar-year and fiscal-year budgets, including custom start
   months and the category group each budget line belongs to.
 - **Loans** - Lender, original balance and term, rate and payment history,
@@ -64,10 +61,6 @@ Home Inventory into a standalone SQLite database.
 - `uv` (for example, `winget install --id=astral-sh.uv --exact`).
 - Windows PowerShell 5.1, included with Windows. The scripts have been
   reviewed for PowerShell 7 compatibility but not yet tested on it.
-
-> [!IMPORTANT]
-> Close Quicken before each export and make sure no other process is using the
-> QDF. Otherwise, extraction can fail with a misleading password error.
 
 ### Quick install from the latest release
 
@@ -240,8 +233,8 @@ Install the query skill globally with the [Skills CLI](https://skills.sh/docs/cl
 npx skills add davidski/quicken-exporter --skill quicken-sqlite-query --global
 ```
 
-After installing the skill, tell your agent where to find your export.
-Try asking a question like this:
+After installing the skill, set `QUICKEN_DB_PATH` to your export's path, or
+give the path in your request. Then try a question like this:
 
 > How has my spending on groceries changed over the last five years?
 
@@ -282,7 +275,7 @@ read an already-decrypted QDF with no Windows host, see
    scheduled-transaction links.
 2. Small C# helpers load the libraries of your installed Quicken, so Quicken
    itself reads the snapshot, and write its records and streams to an
-   extraction directory. That is why the export needs Windows and Quicken,
+   extraction directory. This is why the export needs Windows and Quicken,
    and why the helpers are 32-bit, like Quicken.
 3. Python decodes those records, following the layouts in the
    [Quicken QDF format](https://github.com/davidski/quicken-qdf-format)
@@ -317,7 +310,7 @@ keep backups.
 Use [issues](https://github.com/davidski/quicken-exporter/issues) for questions,
 bugs, and feature requests so others can benefit. Email
 [code@deadheaven.com](mailto:code@deadheaven.com) about private or sensitive
-matters. Never post your financial information in a public GitHub location!
+matters. Never post your financial information to GitHub!
 
 ## License and boundaries
 
