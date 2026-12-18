@@ -15,16 +15,9 @@ finances.
 
 *The browser dashboard, showing a sample household's export.*
 
-<!-- rumdl-disable MD033 -->
-<details>
-<summary>Year-in-review deck</summary>
-
 ![The year-in-review deck cycling through its slides: spending, top categories and payees, taxes, portfolio return and holdings for a sample household](docs/images/wrapped.gif)
 
 *The year-in-review deck, from the same export.*
-
-</details>
-<!-- rumdl-enable MD033 -->
 
 ## Features
 
