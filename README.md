@@ -25,11 +25,8 @@ The exporter captures the following data from your Quicken QDF file:
   mutual fund flags, and credit card limits.
 - **Investments** - Security price history, asset classes, security types,
   CUSIP IDs, and lot-to-sale matches. Also includes the average-cost, watch,
-  hide, and download-quotes flags. Each investment transaction carries its
-  stored cost basis, the acquired date of added shares, and whether a share
-  removal is a transfer to another account. With these, realized gains and
-  holding periods can be rebuilt lot by lot, including lots moved between
-  accounts. Open lots and cost basis are not computed in the export itself.
+  hide, and download-quotes flags. Includes per-transaction cost basis, so
+  realized gains can be rebuilt lot by lot.
 - **Categories** - Category groups and tax-line assignments, with tax-line
   labels from the `TAX.SCD` file in your Quicken program directory.
 - **Budgets** - Calendar-year and fiscal-year budgets, including custom start
