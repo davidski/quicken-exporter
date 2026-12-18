@@ -7,7 +7,7 @@ I've been a Quicken user for over 30 (!) years and have a truly stupid amount of
 data in the program. Getting access to it in a form I can analyze and blend with
 other data sources has long been a goal of my recovering data scientist persona.
 
-Once your data is in SQLite, you can explore it in your browser, write your
+With your data in SQLite, you can explore it in your browser, write your
 own queries, build custom reports, import it into other financial programs, or
 ask an AI agent questions about your finances.
 
