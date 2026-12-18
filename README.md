@@ -11,13 +11,9 @@ Once your data is in SQLite, you can explore it in your browser, write your
 own queries, build custom reports, or ask an AI agent questions about your
 finances.
 
-![Spending tab of the browser dashboard, showing monthly outflows for an invented household](docs/images/dashboard.png)
+![The browser dashboard's Spending tab beside the year-in-review deck's month-by-month slide, both for an invented household](docs/images/readme-overview.png)
 
-*The browser dashboard, showing an invented household's export.*
-
-![Month-by-month slide of the year-in-review deck, showing an invented household's 2026 spending](docs/images/wrapped.png)
-
-*The year-in-review deck, from the same export.*
+*The browser dashboard and the year-in-review deck, showing an invented household's export.*
 
 ## Features
 
