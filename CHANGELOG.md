@@ -1,5 +1,60 @@
 # Changelog
 
+## [0.6.0](https://github.com/davidski/quicken-exporter/compare/v0.5.0...v0.6.0) (2026-12-19)
+
+
+### Features
+
+* add a Monize integration that writes a KMyMoney file ([c265f83](https://github.com/davidski/quicken-exporter/commit/c265f83a5065c1c479c3a2aac2e207bd78d933fc))
+* bump schema_version to 80 and drop columns with unknown meaning ([55ba787](https://github.com/davidski/quicken-exporter/commit/55ba787d8dfa0a513a9c5694e230f66a1a62bc7f))
+* drop list_state column and the unconfirmed paycheck line type 3 name ([8f7f5bb](https://github.com/davidski/quicken-exporter/commit/8f7f5bbd9311cb3d56697e32a3f66cef6db29595))
+* export loan compounding, length unit and interest category, and bond type and coupon rate ([0f99ff8](https://github.com/davidski/quicken-exporter/commit/0f99ff85774cc38b32f13b8222c2d1c1a3beb014))
+* export scheduled-transaction groups, amount history, skipped occurrences and adjustments ([cd2da4b](https://github.com/davidski/quicken-exporter/commit/cd2da4bbffa85c5d7572533eb7e39bcd7c8d94c4))
+* link reconciled transactions to statements and export target shares ([bd48910](https://github.com/davidski/quicken-exporter/commit/bd48910e3deed09fb161118ae01e7e2300f96457))
+* name paycheck line types, flag budget summary rows, add tax-line level ([2e3f13f](https://github.com/davidski/quicken-exporter/commit/2e3f13f8e0880e0451d861c967ae2a46251933f3))
+
+
+### Bug Fixes
+
+* decode Quicken text with one Windows-1252 rule everywhere ([533b930](https://github.com/davidski/quicken-exporter/commit/533b930220eea64b4f14c0cf43779911dda0bdb9))
+* name scheduled amount types 3 to 5 ([9c57b02](https://github.com/davidski/quicken-exporter/commit/9c57b0242bf7440f8080d48b3a5cba4f8fe3da2a))
+* **skill:** quote the quicken-sqlite-query description so its frontmatter parses ([fe158ad](https://github.com/davidski/quicken-exporter/commit/fe158ad14bf5abc784d680d3384df1a8e993e970))
+* stop with a clear error when the QDF is open in Quicken ([9a9603c](https://github.com/davidski/quicken-exporter/commit/9a9603c67f7271adb03617a848c7323bd72221f0))
+
+
+### Documentation
+
+* add a year-in-review screenshot to the README ([08946c0](https://github.com/davidski/quicken-exporter/commit/08946c055367995d3e79405ac447e9bf0af61f80))
+* add CONTRIBUTING and drop the maintainer release notes ([fb67bcc](https://github.com/davidski/quicken-exporter/commit/fb67bcc5ca7701b18965d6564f62bf748a19db9d))
+* address the reader in the integrations section ([534d069](https://github.com/davidski/quicken-exporter/commit/534d069231d31ac909fb0e1c45a127754e2438e3))
+* adopt the Contributor Covenant 3.0 code of conduct ([70fb6e4](https://github.com/davidski/quicken-exporter/commit/70fb6e475155821d413a63db83ba47a19ba2fcb5))
+* call the README screenshot data a sample household ([16b38c8](https://github.com/davidski/quicken-exporter/commit/16b38c82398e925708783fddb99df91d8db06c5f))
+* collapse the year-in-review screenshot in the README ([6e69146](https://github.com/davidski/quicken-exporter/commit/6e691465c626583fa45a6bcb051527636fe273f8))
+* combine the README screenshots into one image ([6d9455c](https://github.com/davidski/quicken-exporter/commit/6d9455ca88ea20edd3d27056efbc3cc41ad067ca))
+* correct the paycheck note in the budget renderer docstring ([c5e1dc7](https://github.com/davidski/quicken-exporter/commit/c5e1dc7262ea9be93f5648fa3a95102c68c0b9bc))
+* crop the dashboard screenshot and show a smaller deck GIF ([78dbd0d](https://github.com/davidski/quicken-exporter/commit/78dbd0d3602f517e7e80474dd10bddebbe5bc97d))
+* drop the README query duplicated in the schema doc ([861903e](https://github.com/davidski/quicken-exporter/commit/861903e44affb398b716158c283c3473f8e45943))
+* drop the repeated schema-change note from How it works ([a301904](https://github.com/davidski/quicken-exporter/commit/a301904fb7b5000ccf00e0b0d36872773a129c36))
+* keep app names out of the main README's integrations section ([b6f09b6](https://github.com/davidski/quicken-exporter/commit/b6f09b6c98fa6430c72614860dc60b7ccfd45a19))
+* keep only the deck GIF at the top of the README ([408b742](https://github.com/davidski/quicken-exporter/commit/408b7425e8afc0520b77c97191fbed481f98bd06))
+* move the integrations guide next to the scripts and set expectations ([7ba12a9](https://github.com/davidski/quicken-exporter/commit/7ba12a9127c6d3464c77b79a129a405b4a9823f2))
+* plainer heading and attachment list in other inputs ([aa33b7d](https://github.com/davidski/quicken-exporter/commit/aa33b7df36590495e155b6cfd1af3168d4c82679))
+* point agents at the export with QUICKEN_DB_PATH ([9173a00](https://github.com/davidski/quicken-exporter/commit/9173a00c88ddac8ac904c7cb921ee4e19224d627))
+* record open-lot checks in the validation limitations ([f27ec82](https://github.com/davidski/quicken-exporter/commit/f27ec82c29b19a0ecbca250817b1fba03fb46ae2))
+* replace semicolons in prose with full stops and commas ([c132004](https://github.com/davidski/quicken-exporter/commit/c132004715d8c12db98a72453aa582ff17fa056c))
+* reword the README intro ([fc6749b](https://github.com/davidski/quicken-exporter/commit/fc6749bcffe61022dad07bc48f84b11c216049bb))
+* say Quicken installation for TAX.SCD ([a0d5cb0](https://github.com/davidski/quicken-exporter/commit/a0d5cb061b7b6bdbd4238c98f9b540f6182f9a7c))
+* shorten the investments feature summary ([b94452f](https://github.com/davidski/quicken-exporter/commit/b94452f9eb5d668fce5dc1b266f945cc70215603))
+* show the portfolio slide in the README screenshot ([447f7e7](https://github.com/davidski/quicken-exporter/commit/447f7e72170f70bb53c50973daf0c935f40bc60f))
+* show the year-in-review deck as an animated GIF ([1c0188f](https://github.com/davidski/quicken-exporter/commit/1c0188f28baea57f1db7b50b98d7ba732d0e11e9))
+* **skill:** give paycheck definitions their own reference section ([b7802f4](https://github.com/davidski/quicken-exporter/commit/b7802f4a4e2c019841491f9e0faa5fe563729b6b))
+* **skill:** merge the general budgets and reports section into its detailed sections ([e1c7526](https://github.com/davidski/quicken-exporter/commit/e1c75263dc2a9e6c0fd044f4bfaf2a205f5df8e5))
+* **skill:** tighten quicken-sqlite-query discovery and layout ([1f55413](https://github.com/davidski/quicken-exporter/commit/1f55413276e963ae14403d30e102aebc2d26845e))
+* split the README screenshot into dashboard and portfolio images ([4119aa5](https://github.com/davidski/quicken-exporter/commit/4119aa543ae5155f14f42256b60e4de2d0d35399))
+* tidy README report types, dashboard wording and line wrap ([8ec156d](https://github.com/davidski/quicken-exporter/commit/8ec156d815a320157bcecc111a85d7b5b50665d1))
+* tighten README wording ([bba4de9](https://github.com/davidski/quicken-exporter/commit/bba4de90807c6f269b4220f8cc1a02a8ebf97542))
+* trim the main README's integrations section ([c31dffb](https://github.com/davidski/quicken-exporter/commit/c31dffbe82071f43b9b96ce56b8669b3fe10f91e))
+
 ## [0.5.0](https://github.com/davidski/quicken-exporter/compare/v0.4.0...v0.5.0) (2026-12-18)
 
 
