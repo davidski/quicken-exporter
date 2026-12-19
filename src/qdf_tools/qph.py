@@ -60,7 +60,8 @@ class QphQuote:
 
 
 def _qph_date(word: int) -> dt.date | None:
-    year = 1900 + ((word >> 16) & 0xFF)
+    """Day u8, month u8, year - 1900 u16."""
+    year = 1900 + (word >> 16)
     month = (word >> 8) & 0xFF
     day = word & 0xFF
     try:

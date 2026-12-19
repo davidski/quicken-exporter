@@ -74,7 +74,9 @@ CREATE TABLE categories (
     tax_line_item_ref INTEGER,
     tax_line_item_label TEXT,
     tax_line_item_level TEXT CHECK (tax_line_item_level IN ('section', 'part', 'line')),
-    is_hidden INTEGER NOT NULL DEFAULT 0 CHECK (is_hidden IN (0, 1))
+    is_hidden INTEGER NOT NULL DEFAULT 0 CHECK (is_hidden IN (0, 1)),
+    -- 0x80 +0x04: 1 income, 0 expense; NULL when the catalog has no type for it.
+    is_income INTEGER CHECK (is_income IN (0, 1))
 ) STRICT;
 CREATE TABLE category_groups (
     id INTEGER PRIMARY KEY,
@@ -117,6 +119,7 @@ CREATE TABLE paycheck_splits (
         END
     ) VIRTUAL,
     amount TEXT NOT NULL,
+    memo TEXT,
     target_kind TEXT NOT NULL CHECK (
         target_kind IN ('category', 'account', 'unresolved')
     ),
@@ -853,7 +856,7 @@ def write_transactions(
         connection.executemany(
             "INSERT INTO metadata(key, value) VALUES (?, ?)",
             [
-                ("schema_version", "81"),
+                ("schema_version", "82"),
                 ("export_date", dt.date.today().isoformat()),
             ]
             + ([("source_name", source_name)] if source_name else [])

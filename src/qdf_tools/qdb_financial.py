@@ -136,6 +136,8 @@ NATIVE_ACCOUNT_TYPE_NAMES = {
     4: "Loan",
     5: "Investing",
 }
+# US-English names of Quicken's own accounts; used only when an extract lacks the
+# fields that identify them (see qdb_internal_account_names).
 QDB_INTERNAL_ACCOUNT_NAMES = frozenset(
     {
         "Tax Impact of 401(k) Accounts",
@@ -273,6 +275,43 @@ def parse_qdb_accounts(source: str | Path) -> dict[int, tuple[str, str | None]]:
         if name and record[4] in ACCOUNT_TYPE_NAMES:
             accounts[handle] = (name, ACCOUNT_TYPE_NAMES.get(record[4]))
     return accounts
+
+
+def qdb_internal_account_names(source: str | Path) -> frozenset[str]:
+    """Names of the accounts Quicken keeps for its own use, found by their fields.
+
+    The bill presentment placeholder has account type 7 in its handle's high byte
+    and subtype 2; the 401(k) tax impact account is investing (family 8) subtype 5.
+    Subtypes come from the 0x0a3 records (+0x66) and the account-status sidecar.
+    An extract with neither falls back to the US-English names.
+    """
+    directory = Path(source)
+    catalog = directory / "qdb-type-080.bin"
+    if not catalog.is_file():
+        return QDB_INTERNAL_ACCOUNT_NAMES
+    subtypes: dict[int, int] = {}
+    status = directory / ACCOUNT_STATUS_NAME
+    if status.is_file():
+        with status.open(encoding="utf-8-sig", newline="") as source_file:
+            for row in csv.DictReader(source_file, delimiter="\t"):
+                handle, subtype = row.get("qdb_handle") or "", row.get("account_subtype") or ""
+                if handle.isdigit() and subtype.isdigit():
+                    subtypes[int(handle)] = int(subtype)
+    records = directory / "qdb-type-0a3.bin"
+    if records.is_file():
+        for record in _read_fixed_records(records, 278):
+            subtypes[struct.unpack_from("<H", record, 4)[0]] = record[0x66]
+    if not subtypes:
+        return QDB_INTERNAL_ACCOUNT_NAMES
+    names = set()
+    for record in _read_fixed_records(catalog, 850):
+        handle = struct.unpack_from("<I", record)[0]
+        subtype = subtypes.get(handle)
+        if (handle >> 8 == 7 and subtype == 2) or (record[4] == 8 and subtype == 5):
+            name = _cstring(record, 5, len(record))
+            if name:
+                names.add(name)
+    return frozenset(names)
 
 
 def write_qdb_account_status_to_sqlite(
@@ -1018,6 +1057,8 @@ def write_qdb_category_catalog_to_sqlite(source: str | Path, destination: str | 
         group_handle = struct.unpack_from("<H", record, 0x32A)[0]
         tax_value = struct.unpack_from("<H", record, 0x2AD)[0]
         tax_ref = tax_value >> 4
+        # +0x04 low nibble: 0 income, 1 expense; a sub-category repeats its root's type.
+        category_type = record[4] & 0x0F
         category_metadata.append(
             (
                 strings.get(description_id) if description_id not in (0, 0xFFFFFFFF) else None,
@@ -1025,6 +1066,7 @@ def write_qdb_category_catalog_to_sqlite(source: str | Path, destination: str | 
                 groups[group_handle][1] if group_handle in groups else None,
                 tax_ref if tax_value != 0xFFFF and tax_ref else None,
                 int(bool(record[0x2AB] & 0x80)),
+                {0: 1, 1: 0}.get(category_type),
                 handle,
             )
         )
@@ -1047,7 +1089,7 @@ def write_qdb_category_catalog_to_sqlite(source: str | Path, destination: str | 
         )
         connection.executemany(
             "UPDATE categories SET description = ?, group_id = ?, "
-            "group_name = ?, tax_line_item_ref = ?, is_hidden = ? WHERE qdb_handle = ?",
+            "group_name = ?, tax_line_item_ref = ?, is_hidden = ?, is_income = ? WHERE qdb_handle = ?",
             category_metadata,
         )
         from .sqlite_export import _materialize_categories
@@ -2744,10 +2786,11 @@ def export_qdb_financial_to_sqlite(
         ]
     # Internal accounts are deleted at the end anyway; drop their downloads now so
     # the transaction_downloads constraints never see rows that would not be exported.
+    internal_accounts = qdb_internal_account_names(directory)
     transaction_downloads = [
         transaction
         for transaction in transaction_downloads
-        if transaction.account not in QDB_INTERNAL_ACCOUNT_NAMES
+        if transaction.account not in internal_accounts
     ]
     transactions = register_transactions
     count = write_transactions(
@@ -2765,7 +2808,7 @@ def export_qdb_financial_to_sqlite(
     write_qdb_account_status_to_sqlite(
         directory,
         destination,
-        exclude_names=QDB_INTERNAL_ACCOUNT_NAMES,
+        exclude_names=internal_accounts,
     )
     from .qdb_paychecks import write_qdb_paychecks_to_sqlite
 
@@ -2807,7 +2850,7 @@ def export_qdb_financial_to_sqlite(
         connection.execute("PRAGMA foreign_keys = ON")
         connection.executemany(
             "DELETE FROM accounts WHERE name = ?",
-            [(name,) for name in QDB_INTERNAL_ACCOUNT_NAMES],
+            [(name,) for name in internal_accounts],
         )
         account_records = directory / "qdb-type-0a3.bin"
         if account_records.is_file():
@@ -2910,7 +2953,7 @@ def export_qdb_financial_to_sqlite(
                 for handle, (name, account_type) in parse_qdb_accounts(
                     directory / "qdb-type-080.bin"
                 ).items()
-                if handle not in exported and name not in QDB_INTERNAL_ACCOUNT_NAMES
+                if handle not in exported and name not in internal_accounts
             ),
         )
         # After the internal-account delete, so no file is written for its rows.

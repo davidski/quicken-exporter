@@ -862,6 +862,27 @@ internal static class ExtractQdbFinancial
                     }
             }
         }
+        // Paycheck definition lines (0x0c6): u16 line count at 0x5b, 77-byte
+        // lines from 0x61, each with a memo string ID at line +8.
+        var paycheckSource = Path.Combine(outputDir, "qdb-type-0c6.bin");
+        if (File.Exists(paycheckSource))
+        {
+            var paycheckData = File.ReadAllBytes(paycheckSource);
+            if (paycheckData.Length >= 8)
+            {
+                var paycheckSize = BitConverter.ToInt32(paycheckData, 0);
+                var paycheckCount = BitConverter.ToInt32(paycheckData, 4);
+                if (paycheckSize >= 0x61 && paycheckCount >= 0 &&
+                    8L + (long)paycheckSize * paycheckCount <= paycheckData.Length)
+                    for (int i = 0; i < paycheckCount; i++)
+                    {
+                        var off = 8 + i * paycheckSize;
+                        var lines = Math.Min((int)BitConverter.ToUInt16(paycheckData, off + 0x5b), (paycheckSize - 0x61) / 0x4d);
+                        for (int line = 0; line < lines; line++)
+                            ids.Add(BitConverter.ToUInt32(paycheckData, off + 0x61 + line * 0x4d + 8));
+                    }
+            }
+        }
         var getString = Load<GetString>(LoadLibrary("QDB.dll"), "QDBGetString");
         var buffer = Marshal.AllocHGlobal(2048);
         try

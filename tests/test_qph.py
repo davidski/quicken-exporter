@@ -4,7 +4,7 @@ from decimal import Decimal
 
 import pytest
 
-from qdf_tools.qph import parse_qph_bytes
+from qdf_tools.qph import _qph_date, parse_qph_bytes
 
 
 def _price(text: str) -> int:
@@ -80,3 +80,9 @@ def test_parse_qph_bytes_treats_prefix_only_stream_as_no_prices():
 def test_parse_qph_bytes_still_rejects_truncated_stream():
     with pytest.raises(ValueError, match="truncated"):
         parse_qph_bytes(struct.pack("<I", 4), {"VTI"})
+
+
+def test_qph_date_reads_a_16_bit_year():
+    # Day u8, month u8, year - 1900 u16: 2160 needs the high byte.
+    word = struct.unpack("<I", bytes((5, 3)) + struct.pack("<H", 2160 - 1900))[0]
+    assert _qph_date(word) == dt.date(2160, 3, 5)

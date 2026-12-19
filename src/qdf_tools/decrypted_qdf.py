@@ -104,8 +104,8 @@ SCHEDULE_COLUMNS = (
 SCHEDULE_AMOUNT_COLUMNS = "qid\tposition\tamount_cents"
 SCHEDULE_ADJUSTMENT_COLUMNS = "qid\tline\tscheduled_date\tnew_date\tamount_cents\tcategory"
 SCHEDULE_SKIPPED_COLUMNS = "qid\tline\toccurrence_date\tamount_cents"
-# 0x105 u16 +0x20 list state; 1 and 2 are not decoded.
-LIST_STATE = {0: "normal", 3: "candidate", 4: "rejected"}
+# 0x105 u16 +0x20 list state; only 3 (proposed) and 4 (rejected) change behaviour.
+LIST_STATE = {0: "normal", 1: "normal", 2: "normal", 3: "candidate", 4: "rejected"}
 # 0x105 u32 +0x6A frequency code; a callable takes the i16 interval at +0x84.
 FREQUENCY = {
     0: "Only Once",

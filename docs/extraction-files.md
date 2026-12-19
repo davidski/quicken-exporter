@@ -81,12 +81,12 @@ Written by the helpers from qaccess APIs.
 
 | File | Required | Contents |
 |---|---|---|
-| `qdb-string-map.tsv` | yes | QDB string-pool ID → text for payees, category names, and category descriptions. Category names start with `=`. |
+| `qdb-string-map.tsv` | yes | QDB string-pool ID → text for payees, category names, category descriptions, and paycheck line memos. Category names start with `=`. |
 | `qdb-account-status.tsv` | no | Per account handle: type, subtype, closed, separate, hidden in bar, and hidden in list. Newer files append `ira_type` (numeric designation for IRA subtypes), `is_tax_deferred`, `is_single_mutual_fund` and `credit_limit_cents` (cards only). Inapplicable values are empty. The original seven-column header is still accepted. |
 | `qdb-register-memo.tsv` | no | Memo and check number for each register reference. |
 | `qdb-register-splits.tsv` | no | Split lines from qaccess's native Transaction object. |
 | `qdb-canonical-check-numbers.tsv` | no | Check numbers read directly from canonical transaction objects. |
-| `qdb-scheduled-transactions.tsv` | no | Scheduled transactions from qaccess's SchedTransaction object: next/end date, amounts, payee, frequency. Newer files append `is_loan_payment` (Quicken's loan-payment flag). Older files without it give no loan links. The decrypted-QDF reader also appends `schedule_group`, `average_payment_count` and `list_state` (`normal`, `candidate`, `rejected` or `other`; the export skips candidates and rejected ones). |
+| `qdb-scheduled-transactions.tsv` | no | Scheduled transactions from qaccess's SchedTransaction object: next/end date, amounts, payee, frequency. Newer files append `is_loan_payment` (Quicken's loan-payment flag). Older files without it give no loan links. The decrypted-QDF reader also appends `schedule_group`, `average_payment_count` and `list_state` (`normal` for states 0 to 2, `candidate`, `rejected` or `other`; the export skips candidates and rejected ones). |
 | `qdb-scheduled-transaction-splits.tsv` | no | Split lines of each scheduled transaction (raw category/transfer handles). |
 | `qdb-scheduled-transaction-amounts.tsv` | no | Stored amount history of each scheduled transaction: `qid`, `position` (1 = newest), `amount_cents`. Only the decrypted-QDF reader writes it. |
 | `qdb-scheduled-transaction-adjustments.tsv` | no | Per-occurrence adjustments: `qid`, `line`, `scheduled_date`, `new_date`, `amount_cents`, `category` (raw handle); empty where not adjusted. Only the decrypted-QDF reader writes it. |
