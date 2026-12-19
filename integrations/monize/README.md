@@ -7,8 +7,9 @@ app with a native KMyMoney importer. `quicken_to_monize.py` writes a KMyMoney
 file, plain `.xml` or gzipped `.kmy`, and Monize imports it with its own
 importer. It is meant for a **mirror**: export nightly, upload the new file, and
 Monize's sync adds and updates what changed. It is experimental: it has been
-checked against one real Quicken file and the synthetic test, not against a
-running Monize. Expect to adjust it.
+checked against one real Quicken file and the synthetic test, and that file has
+been read by Monize's own parser, but not imported into a running Monize. Expect
+to adjust it.
 
 ## What it imports
 
@@ -18,12 +19,13 @@ running Monize. Expect to adjust it.
 | Investment accounts | An investment account, its `<name> (Brokerage)` cash account, which is the name Monize pairs on, and one stock account per security. |
 | Categories | An income and expense tree, nested as in Quicken. |
 | Payees, tags | Payees and tags |
-| Transactions and splits | Transactions with splits and exact fractions. A linked transfer is one transaction with a split on each account, so is a split line's transfer, with its counterpart row folded into the parent. |
-| Opening balances | A split against an `Opening Balances` equity account, which Monize folds into the account's opening balance. |
-| Investment actions | Buys, sells and short sells (`Buy`), reinvestments (`Reinvest`), dividends, interest and other income (`Dividend`, `IntIncome`), share moves (`Add`, negative for removed) and stock splits (`Split`). Cash moves and the cash side of `X` actions are ordinary transfers to the brokerage account. |
+| Transactions and splits | Transactions with splits and exact fractions. A linked transfer is one transaction with a split on each account, dated by the earlier leg when Quicken dates the two legs apart. A split line's transfer is in the same transaction, with its counterpart row folded into the parent. That row may stand for several lines to one account (principal and extra principal to a loan), or be a deposit with no link back that names the split's account (a paycheck's deposit to a retirement plan). |
+| Opening balances | A split against an `Opening Balances` equity account, which Monize folds into the account's opening balance. A split line that transfers to its own account is a split against it too. Monize folds only a two-split transaction, so in a split transaction it is an `Opening Balances` category leg. |
+| Investment actions | Buys, sells and short sells (`Buy`), reinvestments (`Reinvest`, a reinvestment of under a cent too: shares for $0.00), dividends, interest and other income (`Dividend`, `IntIncome`, with any shares the row also carries), share moves (`Add`, negative for removed) and stock splits (`Split`). A stock split also splits every other holding in the same account with that symbol, such as an ESPP lot kept as its own security, as Quicken does. Cash moves and the cash side of `X` actions are ordinary transfers to the brokerage account. |
+| Cash from outside the file | An `X` action or cash move whose transfer account is empty moves cash in or out of the file. Its cash side is an `Untracked Transfers` equity account. Monize imports such a trade as shares and cost with no cash movement (`tradeFundedFromEquity`), and a cash move as a row in an `Untracked Transfers` category, or as the opening balance when it is the account's first transaction. |
 | Securities, prices | Securities with their full price history, priced in USD |
 | Scheduled transactions | Schedules, for every frequency except `Estimated Tax`: once, daily, weekly, twice a month, monthly, quarterly, twice a year, yearly and `Every n` days, weeks, months or years |
-| Reconcile state | Each split's cleared or reconciled flag, and for a reconciled one the date of the first reconciliation that covers it |
+| Reconcile state | Each split's cleared or reconciled flag, and for a reconciled one the date of the first reconciliation that covers it. An export without reconciliation history gives the flag only. |
 
 ## Ids stay the same between exports
 
@@ -35,7 +37,7 @@ Quicken's record numbers instead:
 |---|---|
 | Account | `accounts.record_qid`. Its brokerage account and stock accounts add the suffix `B` or `S<security>`. |
 | Category, tag | `qdb_handle` |
-| Transaction | `qdb_register_ref`. A transfer between two accounts uses the lower of the two. |
+| Transaction | `qdb_register_ref`. A transfer between two accounts uses the lower of the two. A stock split of a second holding with the same symbol adds `s<security>`. |
 | Security | `qdb_security_ref` |
 | Schedule | `qdb_qid` |
 | Payee | A hash of the payee text. Quicken has no payee record, so a payee renamed in Quicken is a new payee in Monize. |
@@ -61,11 +63,20 @@ nightly upload ever shows every row as new, that is the cause.
 - **Cash effect.** An investment action's cash effect is its
   `investment_amount`, not the register row's amount, which can differ: some
   sales show proceeds in the register but leave cash unchanged.
-- **Unmatched transfers** (the other leg is missing, or is in the same account) are one
-  split. Monize reports the transaction as having a single split. Split lines
-  with no category and no matching transfer are left out, and Monize adds an
-  uncategorized leg for the difference and warns. The converter prints a count
-  of each.
+- **Uncategorized rows** (no category and no transfer in Quicken) are one
+  split, which Monize imports with no category, as Quicken shows them. Monize
+  warns that the transaction has a single split. Split lines with no category
+  are left out, and Monize adds an uncategorized leg for them and warns. $0.00
+  lines and rows are not counted. The converter prints a count of each.
+- **Unmatched transfers** (no row in the other account) are one split, or, for a
+  split line, part of Monize's uncategorized leg. When a paycheck's transfer
+  line and the deposit it went to disagree in amount, both keep their own
+  amount and Monize's uncategorized leg holds the difference. The converter
+  prints a count of each.
+- **Cost-basis changes.** Quicken records a cost-basis change as a buy or sale
+  of 0 shares. Monize has no such change: it imports a 0-share trade as cash
+  only and flags its value as unexplained. The converter writes it as a plain
+  cash row in the brokerage account, with no category, and prints a count.
 - **Order within a day.** Monize replays a day's investment rows in id order,
   which here is the register reference, not Quicken's register position. A
   stock split and a buy on the same day may replay in a different order.
