@@ -23,10 +23,10 @@ The exporter captures the following data from your Quicken QDF file:
   tags, notes, flags, and attachments.
 - **Accounts** - Account subtypes, IRA designations, tax-deferred and single
   mutual fund flags, credit card limits, reconciliations, and balance history.
-- **Investments** - Security price history, asset classes, security types,
-  CUSIP IDs, and lot-to-sale matches. Also includes the average-cost, watch,
-  hide, and download-quotes flags. Includes per-transaction cost basis, so
-  realized gains can be rebuilt lot by lot.
+- **Investments** - Securities with their types, asset classes, CUSIPs, price
+  history, and settings such as average cost and watch list. Per-transaction
+  cost basis and lot-to-sale matches, so you can rebuild realized gains lot by
+  lot.
 - **Categories** - Category groups and tax-line assignments, with tax-line
   labels from the `TAX.SCD` file in your Quicken installation.
 - **Budgets** - Calendar-year and fiscal-year budgets, including custom start
