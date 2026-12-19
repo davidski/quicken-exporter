@@ -265,7 +265,8 @@ def convert(db, book):
     for a in rows("select * from accounts order by name"):
         typ = GTYPE.get(a["account_type"], "ASSET")
         key = a["record_qid"] if a["record_qid"] is not None else ("h", a["qdb_handle"])
-        closed[a["id"]] = (bool(a["is_hidden"] or a["is_closed"]), bool(a["is_closed"]))
+        # Closed accounts are hidden, not placeholders: a placeholder can't hold transactions.
+        closed[a["id"]] = (bool(a["is_hidden"] or a["is_closed"]), False)
         acct[a["id"]] = account(
             gid("account", key),
             a["name"],
@@ -281,7 +282,7 @@ def convert(db, book):
 
     def is_income(c):
         t = top_of(c)
-        if t["is_income"] is not None:
+        if "is_income" in t.keys() and t["is_income"] is not None:  # older exports lack it
             return bool(t["is_income"])
         return "Income" in (t["group_name"] or "")
 
@@ -302,13 +303,26 @@ def convert(db, book):
     for s in rows("select * from securities order by qdb_security_ref, name"):
         secs[s["id"]] = s
         sec_guid[s["id"]] = g = gid("security", s["qdb_security_ref"] or s["name"])
+        # GnuCash's own FUND namespace for mutual funds. The export has no exchange, so
+        # other securities go in a custom namespace. Quote fetching follows quote_flag.
+        ns = "FUND" if s["security_type"] == "Mutual Fund" else "Quicken"
         mnemonic = s["symbol"] or s["name"]
-        if mnemonic in mnemonics:  # GnuCash needs it unique within the namespace
+        if (ns, mnemonic) in mnemonics:  # GnuCash needs it unique within the namespace
             mnemonic = f"{mnemonic} #{s['qdb_security_ref']}"
-        mnemonics.add(mnemonic)
+        mnemonics.add((ns, mnemonic))
+        quotes = bool(s["symbol"]) and bool(s["download_quotes"])
         book.execute(
-            "insert into commodities values (?, 'Quicken', ?, ?, ?, ?, 0, null, null)",
-            (g, mnemonic, s["name"], s["cusip_id"], SHARE),
+            "insert into commodities values (?, ?, ?, ?, ?, ?, ?, ?, null)",
+            (
+                g,
+                ns,
+                mnemonic,
+                s["name"],
+                s["cusip_id"],
+                SHARE,
+                int(quotes),
+                "yahoo_json" if quotes else None,
+            ),
         )
     prices = 0
     for p in rows("select security_id, price_date, price from security_prices"):
@@ -420,7 +434,9 @@ def convert(db, book):
         return sp(stock(i["account_id"], i["security_id"]), value, shares, action=action, t=base)
 
     claimed = set()
-    for i in rows("select * from investment_transactions order by transaction_date, id"):
+    for i in rows(
+        "select * from investment_transactions order by transaction_date, register_key, id"
+    ):
         t, kind = tx.get(i["transaction_id"]), i["transaction_type"]
         if t is None:
             warn["investment row without register row skipped"] += 1

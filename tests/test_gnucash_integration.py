@@ -29,6 +29,9 @@ def build(path=":memory:"):
         alter table categories add column is_income;
         alter table categories add column is_hidden;
         alter table securities add column cusip_id;
+        alter table securities add column download_quotes;
+        alter table investment_transactions add column register_key;
+        update securities set download_quotes = 1 where symbol = 'EXF';
         update categories set is_income = (group_name like '%Income%');
         update categories set is_hidden = 1 where name = 'Dividends';
         update securities set cusip_id = '000000AA0' where symbol = 'EXF';
@@ -108,7 +111,7 @@ def test_accounts_categories_and_securities():
     parent = lambda name: next(n for n, v in a.items() if v[0] == a[name][2])  # noqa: E731
     assert a["Checking"][1] == "BANK" and a["Card"][1] == "CREDIT"
     assert parent("Card") == "Liabilities" and parent("Cottage") == "Assets"
-    assert a["Brokerage"][1] == "ASSET" and a["Old Savings"][3:] == (1, 1)  # closed
+    assert a["Brokerage"][1] == "ASSET" and a["Old Savings"][3:] == (1, 0)  # closed: hidden only
     assert (a["Example Fund"][1], parent("Example Fund")) == ("MUTUAL", "Brokerage")
     assert a["Sample Corp"][1] == "STOCK"
     assert (a["Groceries"][1], parent("Groceries"), parent("Food")) == (
@@ -118,9 +121,9 @@ def test_accounts_categories_and_securities():
     )
     assert (a["Salary"][1], a["Dividends"][3]) == ("INCOME", 1)
     assert book.execute(
-        "select namespace, mnemonic, fullname, cusip, fraction from commodities"
-        " where mnemonic = 'EXF'"
-    ).fetchone() == ("Quicken", "EXF", "Example Fund", "000000AA0", 10**8)
+        "select namespace, mnemonic, fullname, cusip, fraction, quote_flag, quote_source"
+        " from commodities where mnemonic = 'EXF'"
+    ).fetchone() == ("FUND", "EXF", "Example Fund", "000000AA0", 10**8, 1, "yahoo_json")
     assert book.execute("select count(*) from prices").fetchone() == (2,)
 
 
