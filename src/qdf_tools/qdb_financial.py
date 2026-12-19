@@ -1905,6 +1905,20 @@ def write_qdb_investment_transactions_to_sqlite(
             if struct.unpack_from("<I", record, COMPANION_ACQUIRED_DATE_OFFSET)[0]
         }
 
+        # On a ContribX, +0xE0's year is the contribution's tax year. Quicken writes
+        # 31 December as day, month or month, day, and keeps the typed date when the
+        # row's date is later edited, so only the year (u16 at +0xE2) is meaningful.
+        tax_years = {
+            struct.unpack_from("<I", record)[0]: 1900
+            + struct.unpack_from("<H", record, COMPANION_ACQUIRED_DATE_OFFSET + 2)[0]
+            for record in (
+                _read_fixed_records(directory / "qdb-type-0f8.bin", REGISTER_COMPANION_SIZE)
+                if (directory / "qdb-type-0f8.bin").is_file()
+                else []
+            )
+            if struct.unpack_from("<I", record, COMPANION_ACQUIRED_DATE_OFFSET)[0]
+        }
+
         with sidecar.open(encoding="utf-8-sig", newline="") as source_file:
             reader = csv.DictReader(source_file, delimiter="\t")
             if reader.fieldnames != NATIVE_INVESTMENT_SIDECAR_FIELDS:
@@ -1997,6 +2011,9 @@ def write_qdb_investment_transactions_to_sqlite(
                 acquired_date = (
                     acquired_dates.get(register_ref) if transaction_type == "Added" else None
                 )
+                contribution_tax_year = (
+                    tax_years.get(register_ref) if transaction_type == "ContribX" else None
+                )
                 if not row["native_cash_balance"].strip():
                     raise ValueError(
                         f"investment row {account_handle}/{account_key} has no native_cash_balance"
@@ -2027,6 +2044,7 @@ def write_qdb_investment_transactions_to_sqlite(
                         basis_leg,
                         remainder_leg,
                         transfer_leg,
+                        contribution_tax_year,
                     )
                 )
             connection.executemany(
@@ -2036,8 +2054,8 @@ def write_qdb_investment_transactions_to_sqlite(
                     transaction_amount, backfill_pair_ref, is_backfill_cash,
                     transfer_qdb_register_ref, transfer_account_qdb_handle, native_cash_balance,
                     transaction_type, is_shares_transfer_out, acquired_date, cost_basis_amount,
-                    cash_basis_leg, cash_remainder_leg, cash_transfer_leg
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                    cash_basis_leg, cash_remainder_leg, cash_transfer_leg, contribution_tax_year
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                 rows,
             )
             connection.execute(

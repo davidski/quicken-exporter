@@ -219,6 +219,7 @@ CREATE TABLE investment_transactions (
     cash_basis_leg TEXT,
     cash_remainder_leg TEXT,
     cash_transfer_leg TEXT,
+    contribution_tax_year INTEGER,
     native_cash_balance TEXT NOT NULL,
     native_cash_balance_numeric REAL GENERATED ALWAYS AS (CAST(native_cash_balance AS REAL)) VIRTUAL,
     investment_amount_cents INTEGER GENERATED ALWAYS AS (CAST(ROUND(CAST(investment_amount AS REAL) * 100) AS INTEGER)) VIRTUAL,
@@ -852,7 +853,7 @@ def write_transactions(
         connection.executemany(
             "INSERT INTO metadata(key, value) VALUES (?, ?)",
             [
-                ("schema_version", "80"),
+                ("schema_version", "81"),
                 ("export_date", dt.date.today().isoformat()),
             ]
             + ([("source_name", source_name)] if source_name else [])
