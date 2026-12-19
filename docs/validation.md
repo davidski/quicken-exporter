@@ -18,10 +18,10 @@ file with known contents. The run took place on 2026-12-19.
   a copy. Quicken's ending balances match the export's to the cent in all
   eight accounts. The file Quicken saved exports with the same accounts,
   categories and rows, and Validate passed its internal consistency checks.
-- Ten saved report definitions were reproduced from a copy of the export.
-  All 12 checks of their output against independently computed values pass.
-  Every output row matches, not only the totals. An eleventh, an Investment
-  Transactions report, cannot be reproduced yet (see Limitations).
+- Eleven saved report definitions were reproduced from a copy of the export.
+  All 13 checks of their output against independently computed values pass.
+  Every output row matches, not only the totals. In the Investment
+  Transactions report, only the cash is checked (see Limitations).
 
 Exporter version: commit `a29706d` on `main` (`v0.5.0-61-ga29706d`).
 
@@ -345,10 +345,11 @@ than 10 days in the future.
 Eleven saved report definitions were set up against the test data's accounts
 and categories and added to a copy of the export. All eleven were reproduced
 from that copy with `scripts/reproduce_qdb_report.py`. Every output row
-(labels, amounts and counts) of the first ten was then compared with values
-computed independently from the test file's known contents. All 12 checks
-pass, covering 1,523 output rows. Brokerage transactions 2025 was checked by
-its cash only (see Limitations).
+(labels, amounts and counts) was then compared with values computed
+independently from the test file's known contents. All 13 checks pass,
+covering 1,549 output rows. In Brokerage transactions 2025, the check covers
+each entry's cash, the net cash of each day, the total and the closing
+balance row.
 
 | Report | Type | Filters and settings | Rows | Headline total | Status |
 | --- | --- | --- | ---: | --- | --- |
@@ -394,9 +395,8 @@ The report totals agree with the export checks above:
 - Investment income categories are not compared as categories.
 - The export does not carry the tax year of a contribution (ContribX), so the
   tax year of the 52 paycheck contributions was not checked.
-- Brokerage transactions 2025 is not in the 12 report checks. Its net cash
-  per day, total cash and closing cash and value were compared with the test
-  data separately. Its share and Amount Invested columns were not checked.
+- The Brokerage transactions 2025 check covers cash only. Its Shares and
+  Amount Invested columns were not checked.
 - The test file holds no saved reports of its own. The report definitions were added to
   a copy of the export, so the export of report definitions was not checked.
 - Reports are reproduced by the exporter's own reproduction code. The report
