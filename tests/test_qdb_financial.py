@@ -10,6 +10,7 @@ from qdb_fixtures import write_catalog
 from qdf_tools.qdb_financial import (
     QDB_INTERNAL_ACCOUNT_NAMES,
     _investment_cash_delta,
+    _link_statements,
     _read_qdb_investment_native_balances,
     _read_qdb_investment_register_rows,
     export_qdb_financial_to_sqlite,
@@ -771,6 +772,91 @@ def test_investment_transactions_decode_lot_and_transfer_fields(tmp_path):
         (5, 0, None, "-99.99", -9999, 900, 88),
         (6, 0, None, None, None, None, None),
     ]
+
+
+def test_investment_transactions_target_shares(tmp_path):
+    destination = tmp_path / "export.sqlite"
+    write_transactions(destination, [])
+    write_catalog(tmp_path, (77, 8, "Brokerage"))
+
+    def register(ref, flags):
+        record = bytearray(211)
+        struct.pack_into("<IH", record, 0, ref, 77)
+        struct.pack_into("<I", record, 0x5F, flags)
+        return record
+
+    def companion(ref, shares):
+        record = bytearray(360)
+        struct.pack_into("<I", record, 0, ref)
+        struct.pack_into("<Q", record, 0x118, shares)
+        return record
+
+    registers = [register(951, 0x00040000), register(952, 0x00040000), register(953, 0)]
+    companions = [
+        companion(951, (1 << 63) | (50_000_000 << 32) | 12),  # 12.5 shares
+        companion(952, (1 << 63) | (1 << 31) | 3),  # -3 shares
+        companion(953, 0),
+    ]
+    (tmp_path / "qdb-type-0f7.bin").write_bytes(
+        struct.pack("<II", 211, len(registers)) + b"".join(registers)
+    )
+    (tmp_path / "qdb-type-0f8.bin").write_bytes(
+        struct.pack("<II", 360, len(companions)) + b"".join(companions)
+    )
+    (tmp_path / "qdb-investment-transactions.tsv").write_text(
+        "register_ref\taccount\tkey\tsecurity_ref\tshares\tprice\tinvestment_amount\t"
+        "transaction_amount\tbackfill_pair\tis_backfill_cash\ttransfer_qid\t"
+        "xfer_account\tstart_location\tdestination_location\tnative_cash_balance\t"
+        "inv_txn_type\tinv_txn_type_name\tis_cash\ttransaction_date\n"
+        "951\t77\t1\t0\t1\t0\t0\t0\t0\t0\t0\t0\t\t\t0\t0\tAdded\t0\t2010-01-06\n"
+        "952\t77\t2\t0\t-1\t0\t0\t0\t0\t0\t0\t0\t\t\t0\t0\tRemoved\t0\t2010-01-07\n"
+        "953\t77\t3\t0\t1\t0\t0\t0\t0\t0\t0\t0\t\t\t0\t0\tAdded\t0\t2010-01-08\n",
+        encoding="utf-8",
+    )
+
+    assert write_qdb_investment_transactions_to_sqlite(tmp_path, destination) == (3, 0)
+    with sqlite3.connect(destination) as db:
+        rows = db.execute(
+            "SELECT register_key, has_target_shares, target_shares, target_shares_numeric "
+            "FROM investment_transactions ORDER BY register_key"
+        ).fetchall()
+
+    assert rows == [(1, 1, "12.50000000", 12.5), (2, 1, "-3.00000000", -3.0), (3, 0, None, None)]
+
+
+def test_link_statements_resolves_only_existing_statements(tmp_path):
+    destination = tmp_path / "export.sqlite"
+    write_transactions(destination, [])
+
+    def companion(ref, key):
+        record = bytearray(360)
+        struct.pack_into("<II", record, 0, ref, 0)
+        struct.pack_into("<I", record, 0x48, key)
+        return record
+
+    companions = [companion(1, 7), companion(2, 0), companion(3, 99), companion(4, 7)]
+    (tmp_path / "qdb-type-0f8.bin").write_bytes(
+        struct.pack("<II", 360, len(companions)) + b"".join(companions)
+    )
+    with sqlite3.connect(destination) as db:
+        db.execute("INSERT INTO accounts(id, name, account_type) VALUES (1, 'Checking', 'Banking')")
+        db.execute(
+            "INSERT INTO account_reconciliations(id, account_id, account_record_qid, "
+            "opening_balance, ending_balance) VALUES (7, 1, 5, '0.00', '10.00')"
+        )
+        db.executemany(
+            "INSERT INTO transactions(id, account_id, transaction_date, amount, qdb_register_ref) "
+            "VALUES (?, 1, '2024-01-02', '1.00', ?)",
+            [(1, 1), (2, 2), (3, 3), (4, 4), (5, 5)],
+        )
+        _link_statements(tmp_path, db)
+        assert db.execute("SELECT id, statement_id FROM transactions ORDER BY id").fetchall() == [
+            (1, 7),
+            (2, None),  # key 0: not reconciled
+            (3, None),  # key names no statement
+            (4, 7),
+            (5, None),  # no companion record
+        ]
 
 
 def test_investment_transactions_cash_legs_and_no_basis_sale(tmp_path):

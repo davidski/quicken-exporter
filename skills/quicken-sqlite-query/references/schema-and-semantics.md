@@ -165,7 +165,9 @@ statement (balance `NULL` for investment accounts). `account_reconciliations`
 holds one row per completed reconciliation with opening and ending balances,
 ordered by `id` within an account. Quicken also writes one when an account is
 created, with opening balance 0.00 and the account's opening balance as the
-ending balance. `last_cleared_date` is the latest marked transaction's date,
+ending balance. `transactions.statement_id` links a reconciled (`R`) row to
+the statement that marked it; it is `NULL` on unreconciled rows and on some
+reconciled ones. `last_cleared_date` is the latest marked transaction's date,
 not the statement date; don't call it a statement date. `account_id` is `NULL`
 for deleted accounts.
 
@@ -447,7 +449,12 @@ Investment amounts and transfer names:
   basis paid or received, then gain, dividend, income or plain cash, then the
   transfer to or from another account. Realized gain on a `Sold` is
   `cash_remainder_leg`.
-- `cost_basis_amount` is 0 on a `Sold` or `SoldX` out of lots with no basis.
+- `cost_basis_amount` is 0 on a `Sold` or `SoldX` out of lots with no basis. On
+  `Sold` and `SoldX` it equals `-cash_basis_leg`; use it as the stored basis,
+  not a FIFO replay of lots (replays can differ by a few cents).
+- `has_target_shares` and `target_shares` mark a stored "target shares" count
+  on old `Added` and `Removed` rows. Its meaning is unknown; don't use it as a
+  position or lot size.
 - `transactions.transfer_account` names the other account on investment rows,
   from the linked leg or the transfer handle. It is never the row's own account.
 - `investment_transactions.transfer_account_qdb_handle` is a QDB account handle. Join
