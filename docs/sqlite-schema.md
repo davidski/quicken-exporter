@@ -513,7 +513,14 @@ a `loans` row. Some `Loan` accounts are plain liability accounts.
 Quicken computes the current balance, rate, next due date and remaining term,
 so they aren't exported. The balance is the loan account's register balance.
 The rate and payment are the latest `loan_rate_changes` row on or before a
-date. The next due date is the linked schedule's `next_date`.
+date, or the earliest row when none is that early: a loan set up after its
+opening date can have its only row dated at the first payment due after setup.
+The next due date is the linked schedule's `next_date`.
+
+A loan set up with a past opening date also gets a `Balance Adjustment` row in
+its register, dated the day it was set up. It holds the principal of the
+payments Quicken assumed were made since the opening date, and it is not a
+payment.
 
 | `loans` column | Meaning |
 |---|---|
@@ -524,7 +531,7 @@ date. The next due date is the linked schedule's `next_date`.
 | `original_length`, `length_unit` | Original term as entered: `original_length` in `length_unit` (`years`, `months`, `weeks` or `payment periods`). |
 | `original_years` | `original_length` when `length_unit` is `years`, otherwise `NULL`. |
 | `compounding_period` | `monthly`, `semi-annually` or `daily`. |
-| `interest_category_id` | → `categories.id`, the category of payment split line 1 when the loan was created or last saved with two or more lines. `NULL` when unset (common) or the category is gone. Probable meaning, not confirmed against Quicken's screens. |
+| `interest_category_id` | → `categories.id`, the category of payment split line 1 when the loan was created or last saved with two or more lines. `NULL` when unset (common) or the category is gone. Probable meaning, not confirmed against Quicken's screens. `NULL` even on a new loan with an interest line, so read the interest category from `loan_payment_splits` line 1. |
 | `payments_per_year` | 12 for monthly. |
 | `opening_date` | Opening date. |
 | `payment_kind` | `scheduled` (see `scheduled_transactions.loan_id`) or `memorized`. |
@@ -535,7 +542,7 @@ date. The next due date is the linked schedule's `next_date`.
 |---|---|
 | `record_qid` | Primary key. Not in date order. |
 | `loan_id` | → `loans.id`. |
-| `effective_date` | Date the rate or payment takes effect. The earliest row is the initial rate. |
+| `effective_date` | Date the rate or payment takes effect. The earliest row is the initial rate, which may be dated after the opening date (at the first payment due after the loan was set up). |
 | `rate_percent` | 6.8 means 6.8%. |
 | `payment_cents` | Payment from that date. |
 

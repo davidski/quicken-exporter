@@ -671,19 +671,25 @@ ORDER BY p.name, p.qdb_handle, i.line_number;
 `lender`, `original_balance_cents`, `original_length` in `length_unit`
 (`original_years` only when that unit is years; inferred),
 `compounding_period` (`monthly`, `semi-annually`, `daily`),
-`interest_category_id` (category of payment line 1; usually NULL), `payments_per_year`, `opening_date`, `payment_kind` and `pay_from_account_id`.
+`interest_category_id` (category of payment line 1; usually NULL, so read
+`loan_payment_splits` line 1 instead), `payments_per_year`, `opening_date`, `payment_kind` and `pay_from_account_id`.
 `loan_rate_changes` (`loan_id`, `effective_date`, `rate_percent`,
 `payment_cents`) is the rate and payment history; the current rate is the
-latest row dated on or before the as-of date. `loan_payment_splits` is the
-saved payment template (line 0 principal → loan account, line 1 interest
-category, line 2 extra principal, then other amounts); it is not the next
-payment's split. `scheduled_transactions.loan_id` marks the loan's payment
+latest row dated on or before the as-of date, else the earliest row (a loan
+set up after its opening date can have its only row at the first payment due
+after setup). `loan_payment_splits` is the saved payment template (line 0 the
+loan account, holding the full payment; line 1 the interest category, holding
+the next payment's interest; line 2 extra principal; then other amounts); it
+is not the next payment's split. `scheduled_transactions.loan_id` marks the loan's payment
 schedule; its `next_date` is the next due date. Balances are not stored: use
 the loan account's register balance (see Other non-investment accounts), which
 matches Quicken's balance reports. `original_balance_cents` is already in the
 register as the opening row or rows, so never add it again. Payments post only
 principal to the loan register; interest is a category line on the paying
-account. Label any amortization you compute as your own.
+account. A loan set up with a past opening date has a `Balance Adjustment` row
+in its register, dated the setup day: the principal of the payments Quicken
+assumed since opening, not a payment. Label any amortization you compute as
+your own.
 
 ## Saved reports
 
