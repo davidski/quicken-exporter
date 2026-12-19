@@ -1,13 +1,21 @@
 # Integrations
 
-Scripts in [`integrations/`](../integrations/) read an export's SQLite file and
-load it into another app. They are not part of the Windows bundle. Run them from
-a source checkout. They only read the export.
+These scripts read an export's SQLite file and load it into another app. They
+are not part of the Windows bundle. Run them from the root of a source checkout.
+They only read the export.
+
+Both are experimental and best-effort. Each carries over accounts, categories,
+transactions with their splits and transfers, and investment activity, and the
+Sure script adds budgets. Both have been checked against a real Quicken file
+and the synthetic test data, and each comes with a script that compares
+balances after conversion. Neither has been tested in depth, and both apps
+change quickly, so expect to adjust a script for your file or a newer app
+version. Each section below lists what has and hasn't been checked.
 
 | App | Status | Folder |
 |---|---|---|
-| [Sure](https://sure.am) | Experimental | [`integrations/sure/`](../integrations/sure/) |
-| [Monize](https://github.com/kenlasko/monize) | Experimental | [`integrations/monize/`](../integrations/monize/) |
+| [Sure](https://sure.am) | Experimental | [`sure/`](sure/) |
+| [Monize](https://github.com/kenlasko/monize) | Experimental | [`monize/`](monize/) |
 
 ## Sure (experimental)
 
