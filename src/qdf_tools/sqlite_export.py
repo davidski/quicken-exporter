@@ -166,7 +166,10 @@ CREATE TABLE securities (
     cusip_id TEXT,
     is_watched INTEGER CHECK (is_watched IN (0, 1)),
     is_hidden INTEGER CHECK (is_hidden IN (0, 1)),
-    download_quotes INTEGER CHECK (download_quotes IN (0, 1))
+    download_quotes INTEGER CHECK (download_quotes IN (0, 1)),
+    bond_type_code INTEGER,
+    bond_type TEXT,
+    coupon_rate REAL
 ) STRICT;
 CREATE TABLE security_prices (
     security_id INTEGER NOT NULL REFERENCES securities(id) ON DELETE CASCADE,
@@ -452,10 +455,14 @@ CREATE TABLE loans (
     lender TEXT,
     original_balance_cents INTEGER NOT NULL,
     original_years REAL,
+    original_length REAL,
+    length_unit TEXT NOT NULL CHECK (length_unit IN ('years', 'months', 'weeks', 'payment periods')),
     payments_per_year INTEGER NOT NULL,
     opening_date TEXT CHECK (date(opening_date) IS opening_date),
     payment_kind TEXT NOT NULL CHECK (payment_kind IN ('scheduled', 'memorized')),
-    pay_from_account_id INTEGER REFERENCES accounts(id) ON DELETE SET NULL
+    pay_from_account_id INTEGER REFERENCES accounts(id) ON DELETE SET NULL,
+    compounding_period TEXT NOT NULL CHECK (compounding_period IN ('monthly', 'semi-annually', 'daily')),
+    interest_category_id INTEGER REFERENCES categories(id) ON DELETE SET NULL
 ) STRICT;
 CREATE TABLE loan_rate_changes (
     record_qid INTEGER PRIMARY KEY,

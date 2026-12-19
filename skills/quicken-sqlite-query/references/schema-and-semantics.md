@@ -314,6 +314,11 @@ Lot rules for `investment_transactions`:
 unknown; `security_type_code` is the code and `security_type_index` the raw byte). These
 are NULL for extracts without the 0x0f2 record.
 
+`securities.bond_type` (with `bond_type_code`) is set only for Bond and US Savings
+Bond securities (Corporate, Municipal, Treasury Note, Zero Coupon and so on); a
+default 0 reads as Corporate, so it may be unset. `securities.coupon_rate` is
+NULL when the stored value is 0 and has not yet been seen nonzero in a real file.
+
 `securities.cusip_id` is the security's current ID from the Security List
 CUSIP field. It may hold a CUSIP, a ticker or another ID, so check its shape
 before treating it as a CUSIP.
@@ -643,8 +648,10 @@ ORDER BY p.name, p.qdb_handle, i.line_number;
 ## Loans
 
 `loans` has one row per loan account (`account_id`), with
-`lender`, `original_balance_cents`, `original_years` (inferred),
-`payments_per_year`, `opening_date`, `payment_kind` and `pay_from_account_id`.
+`lender`, `original_balance_cents`, `original_length` in `length_unit`
+(`original_years` only when that unit is years; inferred),
+`compounding_period` (`monthly`, `semi-annually`, `daily`),
+`interest_category_id` (category of payment line 1; usually NULL), `payments_per_year`, `opening_date`, `payment_kind` and `pay_from_account_id`.
 `loan_rate_changes` (`loan_id`, `effective_date`, `rate_percent`,
 `payment_cents`) is the rate and payment history; the current rate is the
 latest row dated on or before the as-of date. `loan_payment_splits` is the

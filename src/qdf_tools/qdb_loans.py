@@ -18,6 +18,12 @@ LOAN_SIZE = 2560
 RATE_SIZE = 28
 SPLITS_AT, SPLIT_SIZE = 0xA3, 77  # u16 line count at +0xa1
 PAYMENT_KINDS = {0: "scheduled", 1: "memorized"}  # +0x32: paid by a 0xfc or 0x106 item
+COMPOUNDING = {
+    0: "monthly",
+    1: "semi-annually",
+    2: "daily",
+}  # +0x28; Quicken reads others as monthly
+LENGTH_UNITS = {1: "years", 2: "months", 3: "weeks"}  # +0x9f8; any other value is payment periods
 
 
 def _records(path: Path, size: int) -> list[bytes]:
@@ -48,13 +54,17 @@ def parse_loan(record: bytes) -> dict:
     kind = struct.unpack_from("<H", record, 0x32)[0]
     if kind not in PAYMENT_KINDS:
         raise ValueError(f"loan {qid} has unknown payment kind {kind}")
-    years = struct.unpack_from("<i", record, 0x1A)[0]
+    length = struct.unpack_from("<i", record, 0x1A)[0]
+    unit = LENGTH_UNITS.get(record[0x9F8], "payment periods")
     lender = record[0x38 : 0x38 + 65].split(b"\0", 1)[0].decode("cp1252", errors="replace")
     return {
         "record_qid": qid,
         "account_handle": handle,
         "original_balance_cents": struct.unpack_from("<q", record, 0x12)[0],
-        "original_years": years / 100 if years > 0 else None,
+        "original_length": length / 100 if length > 0 else None,
+        "length_unit": unit,
+        "compounding_period": COMPOUNDING.get(struct.unpack_from("<H", record, 0x28)[0], "monthly"),
+        "interest_category_handle": struct.unpack_from("<I", record, 0x2A)[0],
         "payments_per_year": struct.unpack_from("<H", record, 0x22)[0],
         "opening_date": _date(record, 0x24),
         "payment_kind": PAYMENT_KINDS[kind],
@@ -104,18 +114,23 @@ def write_qdb_loans_to_sqlite(source: str | Path, destination: str | Path) -> in
         for loan in loans:
             loan_ids[loan["record_qid"]] = connection.execute(
                 "INSERT INTO loans(record_qid, account_id, lender, original_balance_cents, "
-                "original_years, payments_per_year, opening_date, payment_kind, "
-                "pay_from_account_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                "original_years, original_length, length_unit, payments_per_year, opening_date, "
+                "payment_kind, pay_from_account_id, compounding_period, "
+                "interest_category_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (
                     loan["record_qid"],
                     accounts.get(loan["account_handle"]),
                     loan["lender"],
                     loan["original_balance_cents"],
-                    loan["original_years"],
+                    loan["original_length"] if loan["length_unit"] == "years" else None,
+                    loan["original_length"],
+                    loan["length_unit"],
                     loan["payments_per_year"],
                     loan["opening_date"],
                     loan["payment_kind"],
                     accounts.get(loan["pay_from_handle"]),
+                    loan["compounding_period"],
+                    categories.get(loan["interest_category_handle"]),  # 0 or unknown: NULL
                 ),
             ).lastrowid
             # Categories and accounts share the 0x80 handle space; an account wins.
