@@ -1,6 +1,6 @@
 ---
 name: quicken-sqlite-query
-description: Query user-selected SQLite databases containing Quicken extracts for transactions, accounts, budgets, reports, and related ledger data. Use for read-only inspection or financial analysis of an existing extract; never query a network-mounted (non-local) extract directly (cache it first). Do not use for editing Quicken files or reverse-engineering protected QDF files.
+description: Use when answering questions from a Quicken SQLite extract (QUICKEN_DB_PATH or a user-given .sqlite export): spending, transactions, splits, categories, transfers, account balances, investments and lots, budgets, scheduled bills, paychecks, or saved reports. Not for editing Quicken files or reverse-engineering QDF files.
 ---
 
 # Quicken SQLite Query
@@ -64,12 +64,10 @@ description: Query user-selected SQLite databases containing Quicken extracts fo
    - Transfers: pair transfer legs with `transfer_transaction_id`. A transfer
      line inside a split uses `transaction_splits.transfer_transaction_id`,
      which is `NULL` when the pairing is ambiguous.
-7. **Use effective balances.** For an as-of date, bind `:account_name` and
-   ISO `:as_of_date`, validate the date, and apply both interval boundaries.
-   Never substitute a future balance. Use integer banking cents for arithmetic and
-   divide by `100.0` only for display. Use investment account totals and
-   position periods for their respective results, and report unanchored cash
-   provenance when present.
+7. **Use effective balances.** Follow Effective-dated balances below. Use
+   integer banking cents for arithmetic and divide by `100.0` only for display.
+   Use investment account totals and position periods for their respective
+   results, and report unanchored cash provenance when present.
 8. **Disambiguate budgets and limit report claims.** Enumerate budget coverage
    before reading amounts; if multiple budgets overlap the requested range, ask
    the user to choose. Preserve category hierarchy: parent categories carry
@@ -162,28 +160,42 @@ start and end dates. Also check for:
 - Unusually high implied returns, which should trigger a search for missing
   flows before reporting.
 
+## Common mistakes
+
+| Mistake | Instead |
+| --- | --- |
+| Summing the `--Split--` parent and its split rows | Sum split rows; use the transaction row only when unsplit |
+| Adding parent rollup budget rows to their children | Exclude `is_parent_rollup = 1` unless `is_whole_parent = 1` |
+| Matching categories by name prefix | Walk `categories.parent_id` |
+| Using `investment_transactions.transaction_amount` as cash | Use `transactions.amount` on the investment row |
+| Joining across exports on `qdb_handle` | Join on `accounts.id`; handles change between exports |
+| Reading `export_date` as the end of the data | Check `MAX(transaction_date)` for coverage |
+| Treating `NULL` flags, dates or prices as false or zero | Report them as unknown |
+| Querying the NAS file directly | Cache it first (Network snapshot) |
+
 ## Query workflow
 
-1. Resolve, validate, and if needed snapshot the exact database path.
-2. Establish one read-only connection; inspect schema, provenance, and relevant
-   representative rows without exposing unrelated financial data.
-3. Choose the narrowest ledger/table query, applying account, split, transfer,
+1. Apply rules 2, 3 and 10: resolve, cache if needed, open one read-only
+   connection and validate. Look at representative rows only as needed, without
+   exposing unrelated financial data.
+2. Choose the narrowest ledger/table query, applying account, split, transfer,
    date, and source-family rules.
-4. Validate the result with an independent grouping or reconciliation (for
+3. Validate the result with an independent grouping or reconciliation (for
    transfer-sensitive totals, check `unpaired_transfers` when present and compare
    its count with a prior extract); state
    date coverage, exclusions, assumptions, and optional-data limits.
-5. Return only the needed rows or aggregates, enough evidence to reproduce any
+4. Return only the needed rows or aggregates, enough evidence to reproduce any
    non-obvious classification, and clear distinctions between facts and
    Quicken-semantic assumptions.
 
 ## Network snapshot
 
-For a network-mounted (non-local) extract, resolve the bundled helper and
-run it once with the exact path to the found database:
+For a network-mounted (non-local) extract, run the bundled helper once with
+the exact path to the found database. The helper is `scripts/cache_sqlite.py`
+in this skill's base directory (the directory that holds this `SKILL.md`):
 
 ```sh
-python3 /path/to/quicken-sqlite-query/scripts/cache_sqlite.py \
+python3 <skill-base-dir>/scripts/cache_sqlite.py \
   "/absolute/path/to/found/quicken.sqlite"
 ```
 

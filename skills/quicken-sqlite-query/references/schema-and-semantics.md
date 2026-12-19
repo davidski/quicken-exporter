@@ -2,6 +2,25 @@
 
 The parent `SKILL.md` names the supported table families. Use these focused query patterns after opening the user-selected database read-only, adapting names only if schema inspection shows a deliberate variant.
 
+## Contents
+
+- [Inventory](#inventory)
+- [Transaction analysis](#transaction-analysis)
+- [Budgets and reports](#budgets-and-reports)
+- [Evidence boundaries](#evidence-boundaries)
+- [Export-specific provenance](#export-specific-provenance)
+- [Account details](#account-details)
+- [Banking balance provenance](#banking-balance-provenance)
+- [Tags](#tags)
+- [Notes, flags and attachments](#notes-flags-and-attachments)
+- [Security lot sales](#security-lot-sales)
+- [Category hierarchy and transfer pairing](#category-hierarchy-and-transfer-pairing)
+- [Transaction, investment, and balance provenance](#transaction-investment-and-balance-provenance)
+- [Budgets](#budgets)
+- [Loans](#loans)
+- [Saved reports](#saved-reports)
+- [Source-family reconciliation](#source-family-reconciliation)
+
 ## Inventory
 
 ```sql
