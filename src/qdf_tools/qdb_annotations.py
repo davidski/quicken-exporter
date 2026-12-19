@@ -27,6 +27,7 @@ import struct
 from pathlib import Path, PurePosixPath, PureWindowsPath
 
 from .qdb_budgets import _read_variable_records
+from .text import decode_cp1252
 
 NOTE_FLAG_FILE = "qdb-type-113-full.bin"
 ATTACHMENT_LIST_FILE = "qdb-type-14e-full.bin"
@@ -50,7 +51,7 @@ TRANSACTION_ITEM_TYPE = 1
 
 
 def _cstring(record: bytes, start: int, length: int) -> str | None:
-    text = record[start : start + length].split(b"\0", 1)[0].decode("cp1252", errors="replace")
+    text = decode_cp1252(record[start : start + length].split(b"\0", 1)[0])
     return text or None
 
 

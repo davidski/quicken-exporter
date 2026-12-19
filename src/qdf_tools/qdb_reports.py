@@ -8,6 +8,8 @@ from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
 
+from .text import decode_cp1252
+
 REPORT_MAGIC = b"QRPT"
 REPORT_EXTRACT_VERSION = 1
 REPORT_HEADER_SIZE = 0x78
@@ -599,7 +601,7 @@ class QdbSavedReport:
 
 
 def _cstring(data: bytes) -> str:
-    return data.split(b"\0", 1)[0].decode("cp1252", errors="replace").strip()
+    return decode_cp1252(data.split(b"\0", 1)[0]).strip()
 
 
 def _decode_custom_date(settings: bytes, month_day_offset: int, year_offset: int) -> date | None:

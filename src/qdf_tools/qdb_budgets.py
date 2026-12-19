@@ -11,6 +11,8 @@ from dataclasses import dataclass
 from decimal import Decimal
 from pathlib import Path
 
+from .text import decode_cp1252
+
 BUDGET_HEADER_SIZE = 256
 BUDGET_ITEM_SIZE = 256
 # Group rows of these kinds have no name record; Quicken shows fixed UI text.
@@ -151,7 +153,7 @@ def _check_budget_month_overlaps(years: list[QdbBudgetYear]) -> None:
 
 
 def _cstring(value: bytes) -> str:
-    return value.split(b"\0", 1)[0].decode("cp1252", errors="replace").strip()
+    return decode_cp1252(value.split(b"\0", 1)[0]).strip()
 
 
 def _read_fixed_records(path: Path, expected_size: int) -> list[bytes]:

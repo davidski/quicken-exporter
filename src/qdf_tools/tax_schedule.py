@@ -8,6 +8,8 @@ import sqlite3
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from .text import decode_cp1252
+
 # "<ref> <three-character code> <label>"; other lines (such as "End") do not match.
 _LINE = re.compile(r"^\s*(\d+)\s+(\S)\S{2}\s+(.+?)\s*$")
 # The code's first letter is the entry's level. The other two letters are not decoded.
@@ -33,7 +35,7 @@ def read_tax_schedule(path: str | Path) -> TaxSchedule:
     data = Path(path).read_bytes()
     labels: dict[int, str] = {}
     levels: dict[int, str] = {}
-    for line in data.decode("cp1252").splitlines():
+    for line in decode_cp1252(data).splitlines():
         match = _LINE.match(line)
         if match:
             ref = int(match.group(1))

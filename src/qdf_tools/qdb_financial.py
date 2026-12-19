@@ -17,6 +17,7 @@ from .qdb_paychecks import REGISTER_COMPANION_SIZE
 from .qif import QifSplit, QifTransaction
 from .sqlite_export import _finite, _money, _quantity
 from .tax_schedule import TaxSchedule, write_tax_line_labels
+from .text import decode_cp1252
 
 TYPE_13C = 0x13C
 TAG_CATALOG_TYPE = 0x7F
@@ -145,7 +146,7 @@ QDB_INTERNAL_ACCOUNT_NAMES = frozenset(
 
 def _cstring(record: bytes, start: int, end: int) -> str | None:
     value = record[start:end].split(b"\x00", 1)[0]
-    text = value.decode("cp1252", errors="replace").strip()
+    text = decode_cp1252(value).strip()
     return text or None
 
 
@@ -1731,10 +1732,7 @@ def _register_check_number(record: bytes) -> str:
     display code.  The i32 at 0x0A is only the register sort key.
     """
     if struct.unpack_from("<I", record, 0x2C)[0]:
-        try:
-            text = record[0x2C:0x38].split(b"\0", 1)[0].decode("cp1252")
-        except UnicodeDecodeError:
-            return ""
+        text = decode_cp1252(record[0x2C:0x38].split(b"\0", 1)[0])
         return text.strip() if text.isprintable() else ""
     value = struct.unpack_from("<i", record, 0x30)[0]
     # -11 (online transfer) uses display text not yet confirmed, so it stays blank.

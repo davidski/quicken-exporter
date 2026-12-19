@@ -12,6 +12,8 @@ import sqlite3
 import struct
 from pathlib import Path
 
+from .text import decode_cp1252
+
 LOAN_RECORD = "qdb-type-0cb.bin"
 RATE_RECORD = "qdb-type-0cc.bin"
 LOAN_SIZE = 2560
@@ -56,7 +58,7 @@ def parse_loan(record: bytes) -> dict:
         raise ValueError(f"loan {qid} has unknown payment kind {kind}")
     length = struct.unpack_from("<i", record, 0x1A)[0]
     unit = LENGTH_UNITS.get(record[0x9F8], "payment periods")
-    lender = record[0x38 : 0x38 + 65].split(b"\0", 1)[0].decode("cp1252", errors="replace")
+    lender = decode_cp1252(record[0x38 : 0x38 + 65].split(b"\0", 1)[0])
     return {
         "record_qid": qid,
         "account_handle": handle,
