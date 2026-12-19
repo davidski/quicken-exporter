@@ -269,9 +269,12 @@ matters. Follow-up alert dates are not in the export.
 
 `transaction_attachments` lists each attached file: `transaction_id`,
 `qdb_qid`, `attachment_type`, `original_filename`, `extension`,
-`attachment_date`, and `exported_path` (relative to the database's
+`attachment_date` (the file-name date), `second_date` (the date Quicken
+added the attachment), and `exported_path` (relative to the database's
 directory). `exported_path`, `size_bytes` and `sha256` are `NULL` unless the
 export wrote the file (`-ExportAttachments`).
+Quicken stores the files encrypted; exported copies are decrypted, so
+`size_bytes` and `sha256` describe the original file.
 Never open an exported file unless the user asks; it may hold private
 documents.
 
@@ -333,8 +336,10 @@ ORDER BY c.transaction_date, acquired;
   describe the native category catalog; `group_id` → `category_groups.id`
   (`sort_index`, `name`). `tax_line_item_ref`
   is a numeric tax reference; `tax_line_item_label` is the displayed
-  line-item label from Quicken's tax schedule. Both can be `NULL` when
-  unavailable; the label is `NULL` unless the export had the schedule. Check
+  line-item label from Quicken's tax schedule, and `tax_line_item_level` is
+  that line's level in the schedule (`section`, `part` or `line`). Both can be
+  `NULL` when unavailable; label and level are `NULL` unless the export had
+  the schedule. Check
   `metadata.tax_schedule_sha256` to see whether one was used.
 - `categories.is_hidden` is 1 when Quicken hides the category in
   the Category List and 0 otherwise. It is non-null, and hidden categories
@@ -488,6 +493,14 @@ investment materialization, not ordinary signed share deltas.
 
 Identify the budget, period grain, category/account dimension, and whether amounts are planned, actual, or variance. Do not compare budget and actual totals until their date range, sign convention, and category hierarchy are aligned.
 
+`budget_amount` carries the register's cash-flow sign, whatever `is_income`
+says: outflows (expense categories, transfers out, loan payments) are
+negative, and inflows (income categories, transfers in, paycheck lines) are
+positive. An expense category on the income side, such as a payroll
+deduction, is still negative. Quicken prints magnitudes, so negate expense
+lines to match its reports. A few expense lines are positive (budgeted
+refunds). Transfer-in lines are `target_kind = 1`.
+
 `year` and `month` are the calendar month of each amount.
 A budget can start in any month: `budget_date` is the first day of each budget
 year and `fiscal_year` is Quicken's label for it, the calendar year for a
@@ -521,8 +534,9 @@ A parent category with children has three rows per month:
   between it and the parent.
 - `is_everything_else = 1`: the parent's own amount (Quicken's "Everything
   Else" line under that parent).
-- A row with neither flag: Quicken's "Other" line for the parent. Like the
-  Everything Else row, it can be budgeted and counts toward the rollup.
+- `is_summary_row = 1` with `is_group_row = 0`: Quicken's "Other" line for the
+  parent. Like the Everything Else row, it can be budgeted and counts toward
+  the rollup.
 
 Exception: a rollup row with `is_whole_parent = 1` is a budget for the whole
 parent. Its `budget_amount` is the parent's stored budget, its subcategories
@@ -588,8 +602,11 @@ when the definition has no lines. `paycheck_splits` preserves every ordered
 line, its raw target handle, `line_type` and signed amount. Resolve
 `category_id` or `account_id` to the target name (`target_kind` is `category`
 or `account`). `target_kind = 'unresolved'` retains a target not present in
-either catalog. The meanings of line types other than 1, 2, and 6 remain
-unknown; 2 and 6 are recognized by Quicken's 401(k) account updater. The
+either catalog. `line_type_name` names the confirmed types: `gross_pay` (1),
+`employee_deduction` (2, a deduction or contribution, negative),
+`tax_or_other_deduction` (3, always a category, negative) and
+`employer_contribution` (6, a transfer to the plan account plus an offsetting
+income line). It is `NULL` for the other types, whose roles are unknown. The
 layout was decoded from one Quicken build; treat values from other builds with
 care.
 
@@ -634,7 +651,7 @@ ORDER BY month;
 ```sql
 SELECT p.qdb_handle, p.name, p.gross_amount,
        i.line_number, i.target_kind, i.category_id, i.account_id,
-       i.line_type, i.amount
+       i.line_type, i.line_type_name, i.amount
 FROM paychecks AS p
 LEFT JOIN paycheck_splits AS i ON i.paycheck_qdb_handle = p.qdb_handle
 ORDER BY p.name, p.qdb_handle, i.line_number;

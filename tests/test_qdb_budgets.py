@@ -129,6 +129,11 @@ def test_write_qdb_budgets_materializes_all_budgets_and_preserves_category_join(
             "SELECT category_name, rollover_enabled, has_manual_rollover_amount "
             "FROM budget_lines WHERE month = 1 ORDER BY budget_qid"
         ).fetchall() == [("Groceries", 1, 1), ("Utilities", 0, 0)]
+        # Flag 0x0200 marks a summary row; the 0x0810 item above is not one.
+        assert connection.execute(
+            "SELECT category_name, is_summary_row FROM budget_lines "
+            "WHERE month = 1 ORDER BY budget_qid"
+        ).fetchall() == [("Groceries", 0), ("Utilities", 1)]
         table_columns = [row[1] for row in connection.execute("PRAGMA table_info(budgets)")]
         assert "category_name" not in table_columns
         assert table_columns.index("month") == table_columns.index("year") + 1
@@ -169,6 +174,7 @@ def test_write_qdb_budgets_materializes_all_budgets_and_preserves_category_join(
             "is_budgeted",
             "is_parent_rollup",
             "is_everything_else",
+            "is_summary_row",
             "is_whole_parent",
             "is_income",
             "rollover_enabled",

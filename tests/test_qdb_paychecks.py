@@ -41,7 +41,13 @@ def test_paychecks_decode_lines_and_gross(tmp_path):
                 2,
                 8001,
                 "Example Payroll",
-                [(7001, 12_345, 1), (7002, -2_300, 2), (7999, 500, 6)],
+                [
+                    (7001, 12_345, 1),
+                    (7002, -2_300, 2),
+                    (7999, 500, 6),
+                    (7001, -100, 3),
+                    (7001, 5, 4),
+                ],
                 gross_cents=88_888,
             ),
             _record(3, 8003, "Example Local", gross_cents=4_321),
@@ -58,7 +64,7 @@ def test_paychecks_decode_lines_and_gross(tmp_path):
             "VALUES ('Example Transfer', 'Banking', 7002)"
         )
 
-    assert write_qdb_paychecks_to_sqlite(tmp_path, destination) == (2, 3)
+    assert write_qdb_paychecks_to_sqlite(tmp_path, destination) == (2, 5)
     with sqlite3.connect(destination) as connection:
         assert connection.execute(
             "SELECT qdb_handle, record_qid, name, gross_amount, gross_amount_cents "
@@ -74,6 +80,17 @@ def test_paychecks_decode_lines_and_gross(tmp_path):
             (1, 7001, "category", 1, None, 1, "123.45", 12_345),
             (2, 7002, "account", None, 1, 2, "-23.00", -2_300),
             (3, 7999, "unresolved", None, None, 6, "5.00", 500),
+            (4, 7001, "category", 1, None, 3, "-1.00", -100),
+            (5, 7001, "category", 1, None, 4, "0.05", 5),
+        ]
+        assert connection.execute(
+            "SELECT line_type, line_type_name FROM paycheck_splits ORDER BY line_number"
+        ).fetchall() == [
+            (1, "gross_pay"),
+            (2, "employee_deduction"),
+            (6, "employer_contribution"),
+            (3, "tax_or_other_deduction"),
+            (4, None),
         ]
 
 
