@@ -2,6 +2,7 @@
 
 Issues and pull requests are welcome. For questions or anything private, see
 [Contact](README.md#contact).
+Everyone taking part follows the [Code of Conduct](CODE_OF_CONDUCT.md).
 
 ## Never share real financial data
 
