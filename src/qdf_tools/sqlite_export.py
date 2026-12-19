@@ -379,9 +379,18 @@ CREATE TABLE scheduled_transactions (
     transfer_account TEXT,
     transfer_account_id INTEGER REFERENCES accounts(id) ON DELETE SET NULL,
     frequency TEXT,
-    method TEXT CHECK (method IN ('Payment', 'Deposit', 'Transfer', 'Paycheck Deposit')),
+    method TEXT CHECK (method IN (
+        'Payment', 'Deposit', 'Printed Check', 'Transaction Group', 'Online Payment',
+        'Repeating Payment', 'Customer Invoice', 'Vendor Invoice', 'Customer Payment',
+        'Vendor Payment', 'Bill Manager', 'Transfer', 'Investment Txn', 'Paycheck Deposit',
+        'Dividend Deposit', 'Interest Deposit'
+    )),
     entry_mode TEXT NOT NULL CHECK (entry_mode IN ('remind', 'auto_enter')),
     lead_days INTEGER,
+    schedule_group INTEGER CHECK (schedule_group BETWEEN 1 AND 14),
+    delivery_method INTEGER,
+    average_payment_count INTEGER,
+    list_state TEXT CHECK (list_state IN ('normal', 'other')),
     loan_id INTEGER REFERENCES loans(id) ON DELETE SET NULL,
     amount_numeric REAL GENERATED ALWAYS AS (CAST(amount AS REAL)) VIRTUAL,
     stored_amount_numeric REAL GENERATED ALWAYS AS (CAST(stored_amount AS REAL)) VIRTUAL,
@@ -397,6 +406,40 @@ CREATE TABLE scheduled_transaction_splits (
     transfer_account TEXT,
     transfer_account_id INTEGER REFERENCES accounts(id) ON DELETE SET NULL,
     amount TEXT,
+    amount_numeric REAL GENERATED ALWAYS AS (CAST(amount AS REAL)) VIRTUAL,
+    amount_cents INTEGER GENERATED ALWAYS AS (CAST(ROUND(CAST(amount AS REAL) * 100) AS INTEGER)) VIRTUAL,
+    UNIQUE(scheduled_transaction_id, line_number)
+) STRICT;
+CREATE TABLE scheduled_transaction_amount_history (
+    id INTEGER PRIMARY KEY,
+    scheduled_transaction_id INTEGER NOT NULL REFERENCES scheduled_transactions(id) ON DELETE CASCADE,
+    position INTEGER NOT NULL,
+    amount TEXT,
+    amount_numeric REAL GENERATED ALWAYS AS (CAST(amount AS REAL)) VIRTUAL,
+    amount_cents INTEGER GENERATED ALWAYS AS (CAST(ROUND(CAST(amount AS REAL) * 100) AS INTEGER)) VIRTUAL,
+    UNIQUE(scheduled_transaction_id, position)
+) STRICT;
+CREATE TABLE scheduled_transaction_skipped_occurrences (
+    id INTEGER PRIMARY KEY,
+    scheduled_transaction_id INTEGER NOT NULL REFERENCES scheduled_transactions(id) ON DELETE CASCADE,
+    line_number INTEGER NOT NULL,
+    occurrence_date TEXT CHECK (date(occurrence_date) IS occurrence_date),
+    amount TEXT,
+    amount_numeric REAL GENERATED ALWAYS AS (CAST(amount AS REAL)) VIRTUAL,
+    amount_cents INTEGER GENERATED ALWAYS AS (CAST(ROUND(CAST(amount AS REAL) * 100) AS INTEGER)) VIRTUAL,
+    UNIQUE(scheduled_transaction_id, line_number)
+) STRICT;
+CREATE TABLE scheduled_transaction_adjustments (
+    id INTEGER PRIMARY KEY,
+    scheduled_transaction_id INTEGER NOT NULL REFERENCES scheduled_transactions(id) ON DELETE CASCADE,
+    line_number INTEGER NOT NULL,
+    scheduled_date TEXT CHECK (date(scheduled_date) IS scheduled_date),
+    new_date TEXT CHECK (date(new_date) IS new_date),
+    amount TEXT,
+    category TEXT,
+    category_id INTEGER REFERENCES categories(id) ON DELETE SET NULL,
+    transfer_account TEXT,
+    transfer_account_id INTEGER REFERENCES accounts(id) ON DELETE SET NULL,
     amount_numeric REAL GENERATED ALWAYS AS (CAST(amount AS REAL)) VIRTUAL,
     amount_cents INTEGER GENERATED ALWAYS AS (CAST(ROUND(CAST(amount AS REAL) * 100) AS INTEGER)) VIRTUAL,
     UNIQUE(scheduled_transaction_id, line_number)
@@ -456,6 +499,8 @@ CREATE INDEX ix_transaction_splits_category_id ON transaction_splits(category_id
 CREATE INDEX ix_scheduled_transactions_category_id ON scheduled_transactions(category_id);
 CREATE INDEX ix_scheduled_transaction_splits_category_id
     ON scheduled_transaction_splits(category_id);
+CREATE INDEX ix_scheduled_transaction_adjustments_category_id
+    ON scheduled_transaction_adjustments(category_id);
 CREATE INDEX ix_budgets_category ON budgets(target_qdb_handle);
 CREATE INDEX ix_security_prices_date ON security_prices(price_date);
 CREATE INDEX ix_investment_transactions_account_date
@@ -604,6 +649,7 @@ CATEGORY_LINKED_TABLES = (
     "transaction_splits",
     "scheduled_transactions",
     "scheduled_transaction_splits",
+    "scheduled_transaction_adjustments",
 )
 
 # (table, id column, name column, catalog): ids filled from the names at the end of the export.

@@ -470,6 +470,9 @@ def test_money_and_quantities_have_fixed_scale(tmp_path):
             "transaction_splits": {"amount_cents"},
             "scheduled_transactions": {"amount_cents", "stored_amount_cents"},
             "scheduled_transaction_splits": {"amount_cents"},
+            "scheduled_transaction_amount_history": {"amount_cents"},
+            "scheduled_transaction_skipped_occurrences": {"amount_cents"},
+            "scheduled_transaction_adjustments": {"amount_cents"},
             "transaction_downloads": {"amount_cents"},
             "investment_account_balances": {
                 "cash_balance_cents",

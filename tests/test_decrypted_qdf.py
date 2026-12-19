@@ -326,6 +326,166 @@ def test_decrypted_qdf_exports_register_memos_splits_investments(tmp_path, monke
         ).fetchall() == [(0, "Groceries", "-6.00"), (1, "Groceries", "-4.00")]
 
 
+def _schedule_records(qid, body_fields=None, *, account, flags=0):
+    """Invented ``0x0fc`` and ``0x105`` records; ``body_fields`` are ``(format, offset)`` values."""
+    return [
+        (
+            0x0FC,
+            qid,
+            0,
+            _record(
+                211,
+                ("<I", 0, (qid,)),
+                ("<H", 4, (account,)),
+                ("<BBH", 6, (1, 2, 126)),
+                ("<q", 0x24, (-1000,)),
+            ),
+        ),
+        (
+            0x105,
+            qid,
+            0,
+            _record(
+                280,
+                ("<I", 0x66, (flags,)),
+                *((fmt, offset, value) for (fmt, offset), value in (body_fields or {}).items()),
+            ),
+        ),
+    ]
+
+
+def test_decrypted_qdf_exports_schedule_details(tmp_path, monkeypatch):
+    checking, groceries = 1, 2
+    date = lambda day, month, year: struct.pack("<BBH", day, month, year - 1900)  # noqa: E731
+    adjustments = bytearray(0x28 + 0x34 * 2)
+    struct.pack_into("<II", adjustments, 0, 81, 2)
+    # Moved, amount and category overridden; then a bare entry that overrides nothing.
+    struct.pack_into(
+        "<I4s4sqI", adjustments, 0x28, 0b10011, date(2, 3, 2027), date(9, 3, 2027), -4250, groceries
+    )
+    struct.pack_into("<I4s", adjustments, 0x5C, 0, date(2, 4, 2027))
+    skipped = bytearray(0x28 + 0x7B * 2)
+    struct.pack_into("<II", skipped, 0, 81, 2)
+    for line, (cents, when) in enumerate([(-1000, date(2, 1, 2027)), (-1200, date(2, 2, 2027))]):
+        struct.pack_into("<q4s", skipped, 0x28 + 0x7B * line, cents, when)
+    ten = bytearray(778)
+    struct.pack_into("<IHh", ten, 0, 84, 0, 10)
+    for n in range(10):
+        struct.pack_into("<IIIq", ten, 8 + 77 * n, groceries, 0, 0, -100 - n)
+    eleventh = bytearray(778)
+    struct.pack_into("<IHh", eleventh, 0, 84, 1, 1)
+    struct.pack_into("<IIIq", eleventh, 8, groceries, 0, 0, -111)
+    records = [
+        (
+            0x080,
+            checking,
+            0,
+            _record(850, ("<I", 0, (checking,)), ("B", 4, (3,)), ("", 5, b"Checking")),
+        ),
+        (0x080, groceries, 0, _record(850, ("<I", 0, (groceries,)), ("", 5, b"Groceries"))),
+        # Schedule 80: group 2, amount from the two memorized rows in group 2 (not the one in 0).
+        *_schedule_records(80, {("<H", 0x0E): (2,), ("B", 0x10): (3,)}, account=checking),
+        *(
+            record
+            for qid, cents, word_a in ((1, -300, 2), (2, -450, 2), (3, -999, 0))
+            for record in (
+                (0x106, qid, 0, _record(211, ("<I", 0, (qid,)), ("<q", 0x24, (cents,)))),
+                (0x10F, qid, 0, _record(190, ("<I", 0, (qid,)), ("<I", 4, (word_a,)))),
+            )
+        ),
+        # Schedule 81: Repeating Payment (its amount type reads as fixed), four stored amounts, an
+        # adjustment list and a skipped list that its flags say are in use.
+        *_schedule_records(
+            81,
+            {
+                ("B", 0x10): (5,),
+                ("<H", 0x24): (3,),
+                ("<H", 0x26): (4,),
+                ("<4q", 0x28): (-100, -200, -300, -400),
+                ("<2q", 0x48): (-1, -1),
+                ("B", 0xBE): (6,),
+            },
+            account=checking,
+            flags=0x80 | 0x1000,
+        ),
+        (0x121, 81, 0, bytes(adjustments)),
+        (0x158, 81, 0, bytes(skipped)),
+        # Schedule 82: a candidate and 83: a rejected proposal. Schedule 85 has state 1.
+        *_schedule_records(82, {("<H", 0x20): (3,)}, account=checking),
+        *_schedule_records(83, {("<H", 0x20): (4,)}, account=checking),
+        *_schedule_records(85, {("<H", 0x20): (1,)}, account=checking),
+        # Schedule 84: eleven lines in two records. Its adjustment list is ignored
+        # because the flags do not say it is in use.
+        *_schedule_records(84, account=checking),
+        (0x100, 84, 0, bytes(ten)),
+        (0x100, 84, 1, bytes(eleventh)),
+        (0x121, 84, 0, bytes(adjustments)),
+    ]
+    monkeypatch.setattr(decrypted_qdf, "read_stream", lambda path: _stream(records))
+    monkeypatch.setattr(decrypted_qdf, "read_qph_stream", lambda path: _qph([]))
+    extract = tmp_path / "extract"
+    decrypted_qdf.write_extraction("invented.QDF", extract)
+
+    def lines(name):
+        return (extract / name).read_bytes().decode().splitlines()[1:]
+
+    assert [row.split("\t")[-4:] for row in lines("qdb-scheduled-transactions.tsv")] == [
+        ["2", "0", "0", "normal"],
+        ["0", "6", "3", "normal"],
+        ["0", "0", "0", "candidate"],
+        ["0", "0", "0", "rejected"],
+        ["0", "0", "0", "normal"],
+        ["0", "0", "0", "other"],
+    ]
+    assert lines("qdb-scheduled-transaction-amounts.tsv") == [
+        "81\t1\t-100",
+        "81\t2\t-200",
+        "81\t3\t-300",
+        "81\t4\t-400",
+    ]
+    assert lines("qdb-scheduled-transaction-adjustments.tsv") == [
+        f"81\t0\t2027-03-02\t2027-03-09\t-4250\t{groceries}",
+        "81\t1\t2027-04-02\t\t\t",
+    ]
+    assert lines("qdb-scheduled-transaction-skipped.tsv") == [
+        "81\t0\t2027-01-02\t-1000",
+        "81\t1\t2027-02-02\t-1200",
+    ]
+    assert [row.split("\t")[:2] for row in lines("qdb-scheduled-transaction-splits.tsv")] == [
+        ["84", str(n)] for n in range(11)
+    ]
+
+    output = tmp_path / "out.sqlite"
+    export_qdb_financial_to_sqlite(extract, output)
+    with sqlite3.connect(output) as connection:
+        assert connection.execute(
+            "SELECT qdb_qid, schedule_group, method, amount, delivery_method, "
+            "average_payment_count, list_state FROM scheduled_transactions ORDER BY 1"
+        ).fetchall() == [
+            (80, 2, "Transaction Group", "-7.50", 0, None, "normal"),
+            (81, None, "Repeating Payment", "-10.00", 6, 3, "normal"),
+            (84, None, "Payment", "-10.00", 0, None, "normal"),
+            (85, None, "Payment", "-10.00", 0, None, "other"),
+        ]
+        assert connection.execute(
+            "SELECT position, amount FROM scheduled_transaction_amount_history ORDER BY position"
+        ).fetchall() == [(1, "-1.00"), (2, "-2.00"), (3, "-3.00"), (4, "-4.00")]
+        assert connection.execute(
+            "SELECT line_number, scheduled_date, new_date, amount, category, category_id IS NOT NULL "
+            "FROM scheduled_transaction_adjustments ORDER BY 1"
+        ).fetchall() == [
+            (0, "2027-03-02", "2027-03-09", "-42.50", "Groceries", 1),
+            (1, "2027-04-02", None, None, None, 0),
+        ]
+        assert connection.execute(
+            "SELECT line_number, occurrence_date, amount "
+            "FROM scheduled_transaction_skipped_occurrences ORDER BY 1"
+        ).fetchall() == [(0, "2027-01-02", "-10.00"), (1, "2027-02-02", "-12.00")]
+        assert connection.execute(
+            "SELECT COUNT(*) FROM scheduled_transaction_splits"
+        ).fetchone() == (11,)
+
+
 def test_decrypted_qdf_requires_marker_and_drops_damaged_pages():
     stream = _stream(_invented_qdf(), damaged=True)
     assert decrypted_qdf.index_records(decrypted_qdf.read_pages(stream)) == {}

@@ -2883,6 +2883,8 @@ SCHEDULED_AMOUNT_TYPES = {0: "fixed", 1: "estimated", 2: "card_balance"}
 SCHEDULED_ENTRY_MODES = {0: "remind", 1: "auto_enter"}
 # GetRemainingPayments returns 999 for schedules with no payment limit.
 SCHEDULED_UNLIMITED_PAYMENTS = 999
+# Candidate and rejected schedules are proposals Quicken suggested, not the user's schedules.
+SCHEDULED_PROPOSAL_STATES = frozenset({"candidate", "rejected"})
 
 
 def _read_tsv(path: Path) -> list[dict[str, str]]:
@@ -2903,6 +2905,13 @@ def write_qdb_scheduled_transactions_to_sqlite(source: str | Path, destination: 
     rows = _read_tsv(path)
     split_path = directory / "qdb-scheduled-transaction-splits.tsv"
     splits = _read_tsv(split_path) if split_path.is_file() else []
+
+    def optional_rows(name: str) -> list[dict[str, str]]:
+        return _read_tsv(directory / name) if (directory / name).is_file() else []
+
+    amounts = optional_rows("qdb-scheduled-transaction-amounts.tsv")
+    adjustments = optional_rows("qdb-scheduled-transaction-adjustments.tsv")
+    skipped = optional_rows("qdb-scheduled-transaction-skipped.tsv")
     with sqlite3.connect(destination) as connection:
         account_ids = {
             h: i
@@ -2947,6 +2956,8 @@ def write_qdb_scheduled_transactions_to_sqlite(source: str | Path, destination: 
         ids: dict[int, int] = {}
         for row in rows:
             qid = int(row["qid"])
+            if row.get("list_state") in SCHEDULED_PROPOSAL_STATES:
+                continue
             category, transfer = target(int(row["category"]), int(row["transfer_account"]))
             remaining = int(row["remaining_payments"])
             amount_type = SCHEDULED_AMOUNT_TYPES.get(int(row["amount_type"]))
@@ -2965,8 +2976,9 @@ def write_qdb_scheduled_transactions_to_sqlite(source: str | Path, destination: 
             cursor = connection.execute(
                 "INSERT INTO scheduled_transactions(qdb_qid, account_id, next_date, end_date, "
                 "remaining_payments, amount, stored_amount, amount_type, payee, memo, category, "
-                "category_id, transfer_account, frequency, method, entry_mode, lead_days, loan_id) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
+                "category_id, transfer_account, frequency, method, entry_mode, lead_days, loan_id, "
+                "schedule_group, delivery_method, average_payment_count, list_state) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
                 "ON CONFLICT(qdb_qid) DO NOTHING",
                 (
                     qid,
@@ -2987,6 +2999,10 @@ def write_qdb_scheduled_transactions_to_sqlite(source: str | Path, destination: 
                     entry_mode,
                     int(row["lead_days"]),
                     loan_id,
+                    int(row.get("schedule_group") or 0) or None,
+                    _optional_int(row.get("delivery_method")),
+                    int(row.get("average_payment_count") or 0) or None,
+                    row.get("list_state") or None,
                 ),
             )
             if cursor.rowcount:
@@ -3008,7 +3024,51 @@ def write_qdb_scheduled_transactions_to_sqlite(source: str | Path, destination: 
                     cents(split["amount_cents"]),
                 ),
             )
+        for amount in amounts:
+            if (parent := ids.get(int(amount["qid"]))) is not None:
+                connection.execute(
+                    "INSERT INTO scheduled_transaction_amount_history("
+                    "scheduled_transaction_id, position, amount) VALUES (?, ?, ?)",
+                    (parent, int(amount["position"]), cents(amount["amount_cents"])),
+                )
+        for entry in skipped:
+            if (parent := ids.get(int(entry["qid"]))) is not None:
+                connection.execute(
+                    "INSERT INTO scheduled_transaction_skipped_occurrences("
+                    "scheduled_transaction_id, line_number, occurrence_date, amount) "
+                    "VALUES (?, ?, ?, ?)",
+                    (
+                        parent,
+                        int(entry["line"]),
+                        entry["occurrence_date"] or None,
+                        cents(entry["amount_cents"]),
+                    ),
+                )
+        for entry in adjustments:
+            if (parent := ids.get(int(entry["qid"]))) is None:
+                continue
+            handle = int(entry["category"]) if entry["category"] else None
+            category, transfer = target(handle, 0) if handle is not None else (None, None)
+            connection.execute(
+                "INSERT INTO scheduled_transaction_adjustments("
+                "scheduled_transaction_id, line_number, scheduled_date, new_date, amount, "
+                "category, category_id, transfer_account) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                (
+                    parent,
+                    int(entry["line"]),
+                    entry["scheduled_date"] or None,
+                    entry["new_date"] or None,
+                    cents(entry["amount_cents"]) if entry["amount_cents"] else None,
+                    category,
+                    category_id(handle) if handle is not None else None,
+                    transfer,
+                ),
+            )
     return len(ids)
+
+
+def _optional_int(value: str | None) -> int | None:
+    return int(value) if value not in (None, "") else None
 
 
 def parse_qdb_transaction_downloads(source: str | Path) -> list[QifTransaction]:

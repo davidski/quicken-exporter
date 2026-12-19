@@ -57,6 +57,9 @@ erDiagram
     loans |o--o{ scheduled_transactions : loan_id
     category_groups |o--o{ categories : group_id
     scheduled_transactions ||--o{ scheduled_transaction_splits : scheduled_transaction_id
+    scheduled_transactions ||--o{ scheduled_transaction_amount_history : scheduled_transaction_id
+    scheduled_transactions ||--o{ scheduled_transaction_skipped_occurrences : scheduled_transaction_id
+    scheduled_transactions ||--o{ scheduled_transaction_adjustments : scheduled_transaction_id
     transactions ||--o{ transaction_splits : transaction_id
     transactions ||--o| transaction_notes : transaction_id
     transactions ||--o{ transaction_attachments : transaction_id
@@ -69,6 +72,7 @@ erDiagram
     categories |o--o{ transaction_splits : category_id
     categories |o--o{ scheduled_transactions : category_id
     categories |o--o{ scheduled_transaction_splits : category_id
+    categories |o--o{ scheduled_transaction_adjustments : category_id
     tags |o--o{ transactions : tag_id
     tags |o--o{ transaction_splits : tag_id
     accounts |o--o{ transactions : transfer_account_id
@@ -454,15 +458,34 @@ schedule. Past instances are ordinary rows in `transactions`.
 | `category`, `category_id` | Category name and → `categories.id`. |
 | `transfer_account`, `transfer_account_id` | Other account of a transfer. |
 | `frequency` | Quicken's text, such as `Monthly` or `Every 4 weeks`. |
-| `method` | `Payment`, `Paycheck Deposit`, `Deposit` or `Transfer`. |
+| `method` | Quicken's transaction type: `Payment`, `Deposit`, `Printed Check`, `Transaction Group`, `Online Payment`, `Repeating Payment`, `Customer Invoice`, `Vendor Invoice`, `Customer Payment`, `Vendor Payment`, `Bill Manager`, `Transfer`, `Investment Txn`, `Paycheck Deposit`, `Dividend Deposit` or `Interest Deposit`. A `Repeating Payment` always reads as `amount_type` `fixed` (not yet seen in a real file). |
 | `entry_mode` | `remind` or `auto_enter`. |
 | `lead_days` | Days before `next_date` that Quicken reminds you or enters it. |
 | `loan_id` | → `loans.id` when this schedule is a loan's payment. |
+| `schedule_group` | Schedule group number 1-14, or `NULL` for none. A grouped schedule is a `Transaction Group` whose `amount` is the sum of the memorized transactions in that group. Not yet seen in a real file. |
+| `delivery_method` | Quicken's numeric delivery-method code for online bill payment. `0` is the usual value; the other codes are not named. `NULL` if the extraction does not carry it. |
+| `average_payment_count` | For `estimated` schedules, how many recent payments Quicken averages (the average uses the lesser of this and the stored history, see below). `NULL` when unset. |
+| `list_state` | `normal`, or `other` for a state Quicken stores but this export does not name (seen on a few live schedules). `NULL` if the extraction does not carry it. |
 | `qdb_qid` | Quicken's schedule ID. Unique. |
 
 A split schedule's lines are in `scheduled_transaction_splits`:
 `scheduled_transaction_id`, `line_number`, `category`, `category_id`,
-`transfer_account`, `transfer_account_id` and `amount`.
+`transfer_account`, `transfer_account_id` and `amount`. Schedules with more
+than ten lines continue in further records; their lines are numbered on
+(`line_number` above 9 is not yet seen in a real file).
+
+Quicken suggests schedules it detects in your register and keeps the ones you
+decline. Those proposals (list states `candidate` and `rejected`) are not your
+schedules, so they and their detail rows are not exported.
+
+The remaining detail tables each have one row per entry, keyed by
+`scheduled_transaction_id` and a position:
+
+| Table | Columns | Meaning |
+|---|---|---|
+| `scheduled_transaction_amount_history` | `position`, `amount` | The up to six amounts Quicken keeps for an `estimated` schedule, newest first (`position` 1). `amount_type` `estimated` averages the first `average_payment_count` of them. |
+| `scheduled_transaction_skipped_occurrences` | `line_number`, `occurrence_date`, `amount` | Occurrences of the schedule you skipped, as far as the layout is decoded (the amount and the occurrence date). Only written when the schedule says it has a skip list. Not yet seen in a real file. |
+| `scheduled_transaction_adjustments` | `line_number`, `scheduled_date`, `new_date`, `amount`, `category`, `category_id`, `transfer_account`, `transfer_account_id` | Changes to a single occurrence: it moves to `new_date`, or takes a different `amount` or category. A column is `NULL` when that part is not changed. Memo, tag and split changes are not exported. Only written when the schedule says it has adjustments. Not yet seen in a real file. |
 
 ### `loans`, `loan_rate_changes`, `loan_payment_splits`
 
