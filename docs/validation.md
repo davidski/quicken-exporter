@@ -13,8 +13,9 @@ file with known contents. The run took place on 2026-12-19.
   category totals overall and per year, yearly income, spending and net
   change, investment actions per account, share holdings and open lots.
 - The test data file was opened in Quicken, and Quicken's Validate file ran on
-  a copy. Quicken's balances as of 2026-12-19 match the export's to the cent
-  in every account, and Validate passed its internal consistency checks.
+  a copy. Quicken's banking ending balances and
+  investment cash balances match the export's to the cent, and Validate
+  passed its internal consistency checks.
 - Ten saved report definitions were reproduced from a copy of the export.
   All 12 checks of their output against independently computed values pass.
   Every output row matches, not only the totals. An eleventh, an Investment
@@ -241,22 +242,25 @@ their basis of record. Open shares and basis per account and security:
 
 ### Quicken
 
-Quicken's account list shows balances as of the current date, 2026-12-19, so
-rows dated after it are not counted. The export's balances on that date are
-compared below. Investment accounts show cash plus the market value of the
-holdings at the latest price. Their cash on that date leaves out the
-late-December rows: dividends, interest, the last paycheck contribution, a
-reinvested dividend and the capital gain. The last column gives the ending
-values after the last row on 2026-12-31.
+Quicken's figures were read for the balances below. Banking accounts were
+compared at their ending balance, after the last row on 2026-12-31.
+Investment accounts were compared by cash: Quicken's cash balance shows the
+current date, 2026-12-19, which leaves out the late-December rows (dividends,
+interest, the last paycheck contribution, a reinvested dividend and the
+capital gain). The cash on each register's last row was also read. Investment
+totals with market value were not read from Quicken.
 
-| Account | Quicken | Export | Result | Ending, export |
-| --- | ---: | ---: | --- | ---: |
-| Checking | 11,431.97 | 11,431.97 | pass | 9,460.75 |
-| Savings | 72,301.75 | 72,301.75 | pass | 76,003.89 |
-| Visa | -398.79 | -398.79 | pass | -610.43 |
-| Brokerage | 8,823.87 | 8,823.87 | pass | 8,850.85 |
-| Brokerage 2 | 1,372.84 | 1,372.84 | pass | 1,377.13 |
-| IRA | 11,436.12 | 11,436.12 | pass | 11,783.29 |
+| Account | Quicken | Export | Result |
+| --- | ---: | ---: | --- |
+| Checking, ending | 9,460.75 | 9,460.75 | pass |
+| Savings, ending | 76,003.89 | 76,003.89 | pass |
+| Visa, ending | -610.43 | -610.43 | pass |
+| Brokerage cash, 2026-12-19 | 5,552.25 | 5,552.25 | pass |
+| Brokerage cash, last row | 5,579.23 | 5,579.23 | pass |
+| Brokerage 2 cash, 2026-12-19 | 25.90 | 25.90 | pass |
+| Brokerage 2 cash, last row | 30.19 | 30.19 | pass |
+| IRA cash, 2026-12-19 | 25.22 | 25.22 | pass |
+| IRA cash, last row | 329.33 | 329.33 | pass |
 
 First open and Validate file both passed. On first open, Quicken created six
 reminders of its own. Validate file reported no read errors and passed all
