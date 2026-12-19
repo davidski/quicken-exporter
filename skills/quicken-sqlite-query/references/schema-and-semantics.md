@@ -143,8 +143,9 @@ Keep `ira_type = 'Unspecified'` distinct from Traditional, Roth and NULL.
 `is_tax_deferred` records Quicken's setting independently of the designation.
 NULL flags mean unknown.
 
-Use positive `credit_limit_cents` values for credit utilization. Match balance
-units before dividing and report missing or zero limits separately. The limit
+Use positive `credit_limit_cents` values for credit utilization. A limit of 0
+means the card has no limit, so leave those cards out of utilization and say so.
+Match balance units before dividing. The limit
 is a snapshot, so historical utilization needs independent limit history.
 
 `accounts.fi_bid` is Quicken's financial-institution ID (the

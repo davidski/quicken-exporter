@@ -121,7 +121,7 @@ One row per Quicken account, including closed and hidden ones.
 | `ira_type` | For IRA accounts: `Unspecified`, `Traditional`, `Roth`, `Coverdell ESA`, `Keogh`, `SEP` or `SIMPLE`. |
 | `is_tax_deferred` | Quicken's tax-deferred setting. |
 | `is_single_mutual_fund` | Account holds a single mutual fund. |
-| `credit_limit_cents` | Credit card limit. 0 may mean unset. `NULL` for other accounts. |
+| `credit_limit_cents` | Credit card limit. 0 means no limit: Quicken stores no separate unset value. `NULL` for other accounts. |
 | `fi_bid` | The institution's "Quicken BID" from its contact details. Not an OFX `FID`. A disconnected account may keep its last BID. |
 | `is_positions_only` | Investment account that uses positions-only (simple) tracking. `NULL` for other accounts. |
 | `is_reconciled` | Account has been reconciled at least once. |
