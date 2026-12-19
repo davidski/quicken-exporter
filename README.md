@@ -22,23 +22,24 @@ The exporter captures the following data from your Quicken QDF file:
 - **Transactions** - Spending and investment transactions, splits, categories,
   tags, notes, flags, and attachments.
 - **Accounts** - Account subtypes, IRA designations, tax-deferred and single
-  mutual fund flags, and credit card limits.
-- **Investments** - Security price history, asset classes, security types,
-  CUSIP IDs, and lot-to-sale matches. Also includes the average-cost, watch,
-  hide, and download-quotes flags. Includes per-transaction cost basis, so
-  realized gains can be rebuilt lot by lot.
+  mutual fund flags, credit card limits, reconciliations, and balance history.
+- **Investments** - Securities with their types, asset classes, CUSIPs, price
+  history, and settings such as average cost and watch list. Per-transaction
+  cost basis and lot-to-sale matches, so you can rebuild realized gains lot by
+  lot.
 - **Categories** - Category groups and tax-line assignments, with tax-line
   labels from the `TAX.SCD` file in your Quicken installation.
 - **Budgets** - Calendar-year and fiscal-year budgets, including custom start
   months and the category group each budget line belongs to.
 - **Loans** - Lender, original balance and term, rate and payment history,
-  the saved payment split, and the linked payment schedule. Current balances
-  are not computed.
+  the saved payment split, and the linked payment schedule.
+- **Scheduled transactions** - Bills, deposits, and transfers from Bills &
+  Income.
 - **Paychecks** - Saved paycheck definitions.
 - **Reports** - Saved report definitions.
 
-Exported saved reports can be rerun to produce TSV, CSV, or XLSX output (see
-[Reproduce a saved report](#reproduce-a-saved-report)).
+You can rerun exported saved reports to produce TSV, CSV, or XLSX output (see
+[reproduce a saved report](#reproduce-a-saved-report)).
 
 You can also export data from the deprecated (but still working) Quicken
 Home Inventory into a standalone SQLite database.
