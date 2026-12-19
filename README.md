@@ -22,7 +22,7 @@ The exporter captures the following data from your Quicken QDF file:
 - **Transactions** - Spending and investment transactions, splits, categories,
   tags, notes, flags, and attachments.
 - **Accounts** - Account subtypes, IRA designations, tax-deferred and single
-  mutual fund flags, and credit card limits.
+  mutual fund flags, credit card limits, reconciliations, and daily balances.
 - **Investments** - Security price history, asset classes, security types,
   CUSIP IDs, and lot-to-sale matches. Also includes the average-cost, watch,
   hide, and download-quotes flags. Includes per-transaction cost basis, so
@@ -32,8 +32,9 @@ The exporter captures the following data from your Quicken QDF file:
 - **Budgets** - Calendar-year and fiscal-year budgets, including custom start
   months and the category group each budget line belongs to.
 - **Loans** - Lender, original balance and term, rate and payment history,
-  the saved payment split, and the linked payment schedule. Current balances
-  are not computed.
+  the saved payment split, and the linked payment schedule.
+- **Scheduled transactions** - Bills, deposits, and transfers from Bills &
+  Income.
 - **Paychecks** - Saved paycheck definitions.
 - **Reports** - Saved report definitions.
 
