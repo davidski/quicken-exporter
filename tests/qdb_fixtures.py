@@ -8,7 +8,7 @@ CATALOG_RECORD_SIZE = 850
 def write_catalog(directory, *records):
     """Write qdb-type-080.bin from (handle, type_code, name) records.
 
-    type_code 1 is a category, 3 a bank account, 6 an asset, 8 an investment account.
+    type_code 0 is an income category, 1 an expense category, 3 a bank account, 6 an asset, 8 an investment account.
     """
     data = bytearray(struct.pack("<II", CATALOG_RECORD_SIZE, len(records)))
     for handle, type_code, name in records:

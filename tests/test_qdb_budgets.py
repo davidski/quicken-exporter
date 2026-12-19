@@ -263,6 +263,32 @@ def test_category_catalog_exports_hidden_and_visible_flags(tmp_path):
         ).fetchall() == [(9001, 1), (9002, 0)]
 
 
+def test_category_catalog_exports_income_or_expense(tmp_path):
+    # 0x80 +0x04: 0 income, 1 expense; a sub-category repeats its root's type.
+    write_catalog(
+        tmp_path,
+        (9001, 0, "Example Wages"),
+        (9002, 1, "Example Travel"),
+        (9003, 1, "Example Travel:Ferry"),
+        (9004, 1, "Example Parentless:Child"),
+    )
+
+    destination = tmp_path / "categories.sqlite"
+    write_transactions(destination, [])
+    write_qdb_category_catalog_to_sqlite(tmp_path, destination)
+
+    with sqlite3.connect(destination) as connection:
+        assert connection.execute(
+            "SELECT name, is_income FROM categories ORDER BY name"
+        ).fetchall() == [
+            ("Example Parentless", None),  # only part of a child's name
+            ("Example Parentless:Child", 0),
+            ("Example Travel", 0),
+            ("Example Travel:Ferry", 0),
+            ("Example Wages", 1),
+        ]
+
+
 def test_budget_only_nested_category_gets_parent_and_resolves_in_budget_lines(tmp_path):
     # Synthetic: the child is referenced only by a budget row, and its parent is
     # not in the native catalog at all.  The parent must still be materialized.

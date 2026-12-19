@@ -109,7 +109,7 @@ timestamp as a substitute.
 `source_as_of` is the source QDF's modification time: use it to say
 how fresh the data is, and report it as unavailable when absent.
 
-`schema_version` identifies the export; this reference describes 81. Tables
+`schema_version` identifies the export; this reference describes 82. Tables
 are `STRICT`; a `malformed database schema` error means the reader's SQLite is
 older than 3.37. The saved-report tables always exist (empty without
 reports). Native account handles appear only when the QDF
@@ -357,6 +357,10 @@ ORDER BY c.transaction_date, acquired;
 - `categories.is_hidden` is 1 when Quicken hides the category in
   the Category List and 0 otherwise. It is non-null, and hidden categories
   remain in the export.
+- `categories.is_income` is 1 for an income category and 0 for an expense
+  category; a sub-category has its top-level category's type. It is `NULL`
+  for a category with no type in Quicken's catalog, such as a parent known
+  only from a child's name. Use it instead of guessing from names or signs.
 - `category_id` on `transactions`, `transaction_splits`,
   `scheduled_transactions`, and `scheduled_transaction_splits` →
   `categories.id`. It is `NULL` for transfers, `--Split--` parents, and
@@ -614,7 +618,8 @@ that budget rows reference (`record_qid` is the record's own QDB ID, a different
 number; don't join on it). `gross_amount`
 is computed from line type 1 amounts, falling back to Quicken's stored gross
 when the definition has no lines. `paycheck_splits` preserves every ordered
-line, its raw target handle, `line_type` and signed amount. Resolve
+line, its raw target handle, `line_type`, signed amount and `memo` (`NULL` when
+the line has none). Resolve
 `category_id` or `account_id` to the target name (`target_kind` is `category`
 or `account`). `target_kind = 'unresolved'` retains a target not present in
 either catalog. `line_type_name` names the confirmed types: `gross_pay` (1),

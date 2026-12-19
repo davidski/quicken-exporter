@@ -10,16 +10,18 @@ from qdf_tools.sqlite_export import write_transactions
 def _record(record_qid, paycheck_id, name, lines=(), gross_cents=0):
     # Type-0xc6 layout: +0x00 record QID, +0x04 name, +0x47 stored gross,
     # +0x53 paycheck ID (what budgets reference), +0x5B line count, lines from
-    # +0x61 every 0x4D bytes (target +0x00, cents +0x0C, flags +0x14).
+    # +0x61 every 0x4D bytes (target +0x00, memo string ID +0x08, cents +0x0C,
+    # flags +0x14).
     record = bytearray(0xA01)
     struct.pack_into("<I", record, 0x00, record_qid)
     record[0x04 : 0x04 + len(name)] = name.encode("ascii")
     struct.pack_into("<q", record, 0x47, gross_cents)
     struct.pack_into("<I", record, 0x53, paycheck_id)
     struct.pack_into("<H", record, 0x5B, len(lines))
-    for index, (target, amount_cents, line_type) in enumerate(lines):
+    for index, (target, amount_cents, line_type, *memo_ref) in enumerate(lines):
         offset = 0x61 + index * 0x4D
         struct.pack_into("<I", record, offset + 0x00, target)
+        struct.pack_into("<I", record, offset + 0x08, memo_ref[0] if memo_ref else 0)
         struct.pack_into("<q", record, offset + 0x0C, amount_cents)
         struct.pack_into("<I", record, offset + 0x14, line_type << 6)
     return record
@@ -92,6 +94,22 @@ def test_paychecks_decode_lines_and_gross(tmp_path):
             (3, None),
             (4, None),
         ]
+
+
+def test_paycheck_lines_carry_their_memo(tmp_path):
+    _write_extract(
+        tmp_path,
+        [_record(2, 8001, "Example Payroll", [(7001, 1_000, 1, 501), (7001, -10, 3, 0)])],
+    )
+    (tmp_path / "qdb-string-map.tsv").write_text("501\tExample bonus\n", encoding="utf-8")
+    destination = tmp_path / "paychecks.sqlite"
+    write_transactions(destination, [])
+
+    write_qdb_paychecks_to_sqlite(tmp_path, destination)
+    with sqlite3.connect(destination) as connection:
+        assert connection.execute(
+            "SELECT line_number, memo FROM paycheck_splits ORDER BY line_number"
+        ).fetchall() == [(1, "Example bonus"), (2, None)]
 
 
 def test_missing_paycheck_extract_raises(tmp_path):

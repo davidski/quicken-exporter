@@ -6,7 +6,7 @@ What the export database contains. The source of truth is `SCHEMA` in
 The home inventory export is a separate database. See
 [qhi-sqlite-schema.md](qhi-sqlite-schema.md).
 
-Current `schema_version`: **81**. Every export has the same tables. The
+Current `schema_version`: **82**. Every export has the same tables. The
 saved-report tables are empty when the source has no saved reports. Schema
 changes in each release are listed in the [changelog](../CHANGELOG.md).
 
@@ -183,6 +183,7 @@ One row per category, including hidden ones.
 | `tax_line_item_label` | Tax-line label from Quicken's `TAX.SCD`. The Windows wrapper finds the file in the Quicken directory. Elsewhere, pass `--tax-schedule`. `NULL` without it. |
 | `tax_line_item_level` | Level of that tax line in the schedule: `section`, `part` or `line`, from the first letter of its code in `TAX.SCD` (`S`, `P`, `L`). `NULL` without the schedule or for a reference the file lacks. |
 | `is_hidden` | Hidden in Quicken's Category List. |
+| `is_income` | 1 for an income category, 0 for an expense category. A sub-category has its top-level category's type. `NULL` for a category Quicken's catalog gives no income or expense type, such as a parent that exists only as part of a child's name. |
 | `qdb_handle` | Quicken's category handle. Unique. `NULL` for a parent that exists only as part of a child's name. |
 
 Text columns are `NULL` when Quicken's text for them can't be resolved.
@@ -459,6 +460,7 @@ Saved paycheck definitions and their lines. Decoded from Quicken 27.1 only.
 | `line_type` | Quicken's line type. 1 counts toward gross, and 2 and 6 are 401(k) lines. Other values are unknown. |
 | `line_type_name` | Name of the line type: `gross_pay` (1), `employee_deduction` (2, a deduction or contribution, negative) or `employer_contribution` (6, a transfer to the plan account and an offsetting income line). `NULL` for other types, whose roles are not confirmed. |
 | `amount` | Line amount. |
+| `memo` | Line memo. Paychecks entered from the definition copy it to their split lines. `NULL` when the line has none. |
 
 ### `scheduled_transactions`
 

@@ -17,6 +17,7 @@ PAYCHECK_QID_OFFSET = 0x53
 PAYCHECK_GROSS_OFFSET = 0x47
 PAYCHECK_LINE_COUNT_OFFSET = 0x5B
 PAYCHECK_LINE_SIZE = 0x4D
+PAYCHECK_LINE_MEMO_OFFSET = 0x08  # u32 string ID, 0 = none
 PAYCHECK_LINE_AMOUNT_OFFSET = 0x0C
 PAYCHECK_LINE_FLAGS_OFFSET = 0x14
 PAYCHECK_GROSS_LINE_TYPE = 1
@@ -64,12 +65,14 @@ def parse_qdb_paychecks(path: str | Path) -> list[dict[str, object]]:
             target_qdb_handle = struct.unpack_from("<I", line)[0]
             amount_cents = struct.unpack_from("<q", line, PAYCHECK_LINE_AMOUNT_OFFSET)[0]
             flags = struct.unpack_from("<I", line, PAYCHECK_LINE_FLAGS_OFFSET)[0]
+            memo_ref = struct.unpack_from("<I", line, PAYCHECK_LINE_MEMO_OFFSET)[0]
             lines.append(
                 {
                     "line_number": line_index + 1,
                     "target_qdb_handle": target_qdb_handle,
                     "amount_cents": amount_cents,
                     "line_type": (flags >> 6) & 0xF,
+                    "memo_ref": memo_ref,
                 }
             )
         gross_cents = (
@@ -123,7 +126,10 @@ def write_qdb_paychecks_to_sqlite(source: str | Path, destination: str | Path) -
     if not path.is_file():
         # The extractor writes this file even when there are no paychecks.
         raise FileNotFoundError(f"paycheck extract missing: {path}")
+    from .qdb_financial import STRING_MAP_NAME, parse_qdb_string_map
+
     paychecks = parse_qdb_paychecks(path)
+    strings = parse_qdb_string_map(Path(source) / STRING_MAP_NAME)
     line_rows = []
     for paycheck in paychecks:
         for line in paycheck["lines"]:
@@ -134,6 +140,7 @@ def write_qdb_paychecks_to_sqlite(source: str | Path, destination: str | Path) -
                     line["target_qdb_handle"],
                     line["line_type"],
                     _dollars(line["amount_cents"]),
+                    strings.get(line["memo_ref"]) or None,
                 )
             )
     with sqlite3.connect(destination) as connection:
@@ -169,9 +176,9 @@ def write_qdb_paychecks_to_sqlite(source: str | Path, destination: str | Path) -
         )
         connection.executemany(
             "INSERT INTO paycheck_splits("
-            "paycheck_qdb_handle, line_number, target_qdb_handle, line_type, amount, "
+            "paycheck_qdb_handle, line_number, target_qdb_handle, line_type, amount, memo, "
             "target_kind, category_id, account_id) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (
                 (
                     (*row, "account", None, account_ids[row[2]])
