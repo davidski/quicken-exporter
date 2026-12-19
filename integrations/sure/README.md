@@ -15,10 +15,56 @@ Quicken file, and Sure's format changes often. Expect to adjust it.
 | Categories | Categories. Sure nests one level, so third-level categories go under their top-level parent as `Parent: Name`. |
 | Tags, payees | Tags, merchants |
 | Transactions and splits | Transactions with split lines |
-| Linked transfers | Transfers, including transfers from a split line |
-| Investment actions | Trades for buys, sells, reinvestments, share moves and stock splits. Cash transactions for income, cash moves and the cash side of `X` actions. |
+| Linked transfers | Transfers. See [Transfers](#transfers) for how the two sides are found. |
+| Investment actions | Trades for buys, sells, reinvestments, share moves and stock splits. Cash transactions for income, cash moves and the cash side of `X` actions. Income with no category goes to an `Investment Income` category. |
 | House, vehicle and other asset accounts | Valuations: the running balance on each day it changes. Sure values these accounts from valuations. |
 | One budget | Monthly budgets with category amounts. A parent's Other and Everything Else lines are added together into the parent. |
+
+## Transfers
+
+Sure links two transactions in different accounts whose amounts are exactly
+opposite and at most 30 days apart. The converter finds the other side of a
+transfer this way:
+
+- **Rows** link to the row they point at, even when the two are dated a few
+  days apart. The cash side of an `X` action links even when its own register
+  row nets to 0.00, such as an `IntIncX` paid out on the same day.
+- **Split lines** link to the row the line points at, then to a row on the same
+  day that points back at the split, then to a row on the same day that only
+  names the split's account. A 401(k) deposit for a paycheck line is often
+  recorded that last way.
+- **Several split lines to one account** that Quicken keeps as one row for their
+  sum, such as principal and extra principal to a loan, become one split line,
+  `Principal + Extra principal`, linked to that row.
+
+A transfer that can't be linked keeps a transfer kind, as in Quicken, so it
+stays out of income and spending. Sure has no equity or holding account to put
+the other side in, so the kind is the closest match. The converter prints a
+count of each case:
+
+- The other side is not imported (a house, vehicle or other asset account, or a
+  row before `--start`), or its amount differs: the leg keeps
+  `funds_movement`, or Sure's own kind for a payment out to a loan, credit card
+  or investment account.
+- A row or split line whose transfer account is its own account is an opening
+  balance: `funds_movement`.
+- Cash that an `X` action (`BoughtX`, `SoldX`, `XIn`, `XOut`, and others) moves
+  to or from no account came from outside the file, for example payroll
+  contributions to a 401(k): `funds_movement`.
+
+A row or split line with no category and no transfer stays uncategorized, in
+Sure's own Uncategorized, which is how Quicken reports it.
+
+## Investments
+
+- A stock split scales every holding in the account with the security's
+  symbol, because Sure merges securities by ticker. Holdings in other accounts
+  are not changed.
+- A reinvestment of under a cent (shares for $0.00) and a dividend paid in
+  shares as well as cash add their shares at no cost.
+- A buy or sale of 0 shares for cash becomes a 0-share trade: it moves cash
+  only, as Sure does for cash-only investment events. Sure keeps cost basis in
+  lots, so it can't add the amount to the holding's cost basis.
 
 ## Limits
 
@@ -29,9 +75,11 @@ Quicken file, and Sure's format changes often. Expect to adjust it.
 - **Prices.** No security prices are imported, so Sure values holdings at
   trade prices. Cash balances and share counts match. Market values do not.
 - **Transfers into house, vehicle and other asset accounts** keep only the
-  paying side, because those accounts take valuations, not transactions.
-- **Skipped:** investment actions with neither shares nor cash, transfer
-  pairs whose two sides do not match to the cent, saved reports, attachments,
+  paying side, because those accounts take valuations, not transactions. That
+  side keeps a transfer kind.
+- **Transfers Sure can't link** (amounts that differ, more than 30 days apart,
+  0.00) are imported unlinked, with a transfer kind.
+- **Skipped:** investment actions with neither shares nor cash, saved reports, attachments,
   scheduled transactions, lots and Home Inventory data. The converter prints
   a count for each skipped kind.
 - **Currency:** everything is imported as USD.

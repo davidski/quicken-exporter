@@ -128,7 +128,10 @@ def convert(db, budget_name, start):
     for s in q("select * from transaction_splits order by transaction_id, line_number"):
         splits[s["transaction_id"]].append(s)
 
-    sure_amt = {}  # emitted transaction id -> (account, Sure amount)
+    # Emitted transaction or split line id -> (account, Sure amount, date, its record), and the
+    # account each one names as its transfer account (None: names none).
+    legs, xacct = {}, {}
+    cash_legs = set()  # the cash side of investment actions
 
     valued = {
         a["id"]
@@ -146,19 +149,19 @@ def convert(db, budget_name, start):
                 pre_start[account_id] += amount
                 return
             date = start
-        sure_amt[tid] = (account_id, amount)
-        emit(
-            "Transaction",
-            {
-                "id": tid,
-                "account_id": f"a{account_id}",
-                "date": date,
-                "amount": str(amount),
-                "currency": "USD",
-                "name": name or "(no payee)",
-                **kw,
-            },
-        )
+        data = {
+            "id": tid,
+            "account_id": f"a{account_id}",
+            "date": date,
+            "amount": str(amount),
+            "currency": "USD",
+            "name": name or "(no payee)",
+            **kw,
+        }
+        legs[tid] = (account_id, amount, date, data)
+        for line in kw.get("split_lines", []):
+            legs[line["id"]] = (account_id, D(line["amount"]), date, line)
+        emit("Transaction", data)
 
     # Banking-style rows: everything not described by investment_transactions.
     inv_linked = {
@@ -167,7 +170,8 @@ def convert(db, budget_name, start):
             "select transaction_id from investment_transactions where transaction_id is not null"
         )
     }
-    for t in q("select * from transactions order by id"):
+    tx = {t["id"]: t for t in q("select * from transactions order by id")}
+    for t in tx.values():
         if t["id"] in inv_linked:
             continue
         amount = -D(t["amount"])
@@ -192,7 +196,8 @@ def convert(db, budget_name, start):
                     for s in lines
                 ]
                 for s in lines:
-                    sure_amt[f"s{s['id']}"] = (t["account_id"], -D(s["amount"]))
+                    xacct[f"s{s['id']}"] = s["transfer_account_id"]
+        xacct[f"t{t['id']}"] = t["transfer_account_id"]
         txn(
             f"t{t['id']}",
             t["account_id"],
@@ -208,6 +213,20 @@ def convert(db, budget_name, start):
 
     # Investment actions -> trades plus the cash transactions that keep cash right.
     sec = {s["id"]: s for s in q("select * from securities")}
+
+    income_made = []
+
+    def income_cat(i):  # investment income Quicken leaves uncategorized gets its own category
+        if cat(i["category_id"]):
+            return cat(i["category_id"])
+        if not income_made:
+            income_made.append(True)
+            emit(
+                "Category",
+                {"id": "c-income", "name": "Investment Income", "classification": "income"},
+            )
+        return "c-income"
+
     ticker = lambda sid: (sec[sid]["symbol"] or f"Q{sid}").upper() if sid in sec else None  # noqa: E731
     for i in q(
         "select i.*, t.payee, t.memo, t.category_id from investment_transactions i "
@@ -220,7 +239,9 @@ def convert(db, budget_name, start):
         name = f"{kind} {sec[i['security_id']]['name']}" if i["security_id"] in sec else kind
 
         def trade(amount, lot_cost=None):
-            if not ticker(i["security_id"]) or shares == 0:
+            # A buy or sale of 0 shares for cash changes cost basis only: Sure keeps it as a
+            # 0-share trade, as it does cash-only investment events.
+            if not ticker(i["security_id"]) or shares == 0 and not (kind in TRADE_CASH and amount):
                 if amount:
                     txn(f"r{i['id']}", acct, date, amount, name, notes=i["memo"])
                 else:
@@ -244,14 +265,19 @@ def convert(db, budget_name, start):
 
         if kind in TRADE_CASH:
             trade(-ia)
-        elif kind in REINVEST:
-            txn(f"i{i['id']}", acct, date, -ia, name, category_id=cat(i["category_id"]))
+        elif kind in REINVEST:  # a money fund can reinvest under a cent: shares for $0.00
+            if ia:
+                txn(f"i{i['id']}", acct, date, -ia, name, category_id=income_cat(i))
             trade(ia)
         elif kind in NO_CASH_SHARES and shares != 0:
             trade(Decimal(0), lot_cost=abs(ia) if kind == "Added" else None)
         elif kind in INCOME or kind in X_LEG and kind not in TRADE_CASH:
-            txn(f"i{i['id']}", acct, date, -ia, name, category_id=cat(i["category_id"]))
+            txn(f"i{i['id']}", acct, date, -ia, name, category_id=income_cat(i))
+            if shares:  # income paid in shares as well as cash
+                trade(Decimal(0))
         elif kind in CASH_MOVE:
+            xacct[f"t{tid}"] = tx[tid]["transfer_account_id"]
+            cash_legs.add(f"t{tid}")
             txn(f"t{tid}", acct, date, -ia, i["payee"] or name, notes=i["memo"])
         elif kind == "StkSplit":
             same = [
@@ -275,35 +301,24 @@ def convert(db, budget_name, start):
         if kind in X_LEG:  # the matching cash transfer to/from another account
             leg = D(i["cash_transfer_leg"])
             if leg:
+                xacct[f"t{tid}"] = tx[tid]["transfer_account_id"]
+                cash_legs.add(f"t{tid}")
                 txn(f"t{tid}", acct, date, -leg, i["payee"] or name, notes=i["memo"])
 
-    # Transfers: both legs emitted, opposite amounts, different accounts.
-    # Split lines first, so a counterpart paired with a split line is not retried
-    # against the split's parent.
+    # Transfers. Sure links two transactions in different accounts, with exactly opposite
+    # amounts, at most 30 days apart (a confirmed transfer).
     paired = set()
-    pairs = [
-        (f"s{s}", f"t{u}")
-        for s, u in q(
-            "select id, transfer_transaction_id from transaction_splits "
-            "where transfer_transaction_id is not null"
-        )
-    ]
-    pairs += [
-        (f"t{t}", f"t{u}")
-        for t, u in q(
-            "select id, transfer_transaction_id from transactions "
-            "where transfer_transaction_id is not null"
-        )
-    ]
-    for a, b in pairs:
-        if a in paired or b in paired:
-            continue
-        if a not in sure_amt or b not in sure_amt:
-            continue
-        (acct_a, amt_a), (acct_b, amt_b) = sure_amt[a], sure_amt[b]
-        if acct_a == acct_b or amt_a + amt_b != 0 or amt_a == 0:
-            warn["transfer pair not matchable"] += 1
-            continue
+
+    def link(a, b, aid=None):
+        """Link legs a and b, b in account aid if given; return whether Sure accepts it."""
+        if a in paired or b in paired or a not in legs or b not in legs:
+            return False
+        (acct_a, amt_a, day_a, _), (acct_b, amt_b, day_b, _) = legs[a], legs[b]
+        apart = datetime.date.fromisoformat(day_a) - datetime.date.fromisoformat(day_b)
+        if acct_a == acct_b or amt_a + amt_b or not amt_a or abs(apart.days) > 30:
+            return False
+        if aid is not None and acct_b != aid:
+            return False
         paired.update((a, b))
         out_id, in_id = (a, b) if amt_a > 0 else (b, a)
         emit(
@@ -314,6 +329,102 @@ def convert(db, budget_name, start):
                 "status": "confirmed",
             },
         )
+        return True
+
+    # Split lines first. The row in the other account points at the line, or back at the
+    # split's parent, or (a plan deposit for a paycheck line) only names the split's account.
+    back, loose = defaultdict(list), defaultdict(list)
+    for t in tx.values():
+        if t["transfer_transaction_id"] in splits:
+            back[t["transfer_transaction_id"]].append(t)
+        elif t["transfer_account_id"] is not None and t["transfer_transaction_id"] is None:
+            loose[t["account_id"], t["transaction_date"]].append(t)
+    for pid, ls in splits.items():
+        if f"s{ls[0]['id']}" not in legs:
+            continue  # the lines were not imported
+        home, day = tx[pid]["account_id"], tx[pid]["transaction_date"]
+        unlinked = lambda: [  # noqa: E731
+            s
+            for s in ls
+            if s["transfer_account_id"] not in (None, home) and f"s{s['id']}" not in paired
+        ]
+        for s in unlinked():
+            link(f"s{s['id']}", f"t{s['transfer_transaction_id']}", s["transfer_account_id"])
+        for s in unlinked():
+            for c in back[pid]:
+                if c["transaction_date"] == day and link(
+                    f"s{s['id']}", f"t{c['id']}", s["transfer_account_id"]
+                ):
+                    break
+        for s in unlinked():
+            for c in loose[s["transfer_account_id"], day]:
+                if c["transfer_account_id"] == home and link(f"s{s['id']}", f"t{c['id']}"):
+                    break
+        # Quicken keeps one row for several lines to the same account (principal plus extra
+        # principal to a loan), for their sum. Sure links one line to one row, so the lines
+        # become one line.
+        groups = defaultdict(list)
+        for s in unlinked():
+            groups[s["transfer_account_id"]].append(f"s{s['id']}")
+        for aid, ids in groups.items():
+            total = sum(legs[x][1] for x in ids)
+            for c in back[pid]:
+                x = f"t{c['id']}"
+                if (
+                    len(ids) > 1
+                    and c["account_id"] == aid
+                    and c["transaction_date"] == day
+                    and x in legs
+                    and x not in paired
+                    and legs[x][1] == -total
+                ):
+                    first, parent = legs[ids[0]][3], legs[f"t{pid}"][3]
+                    first["name"] = " + ".join(dict.fromkeys(legs[i][3]["name"] for i in ids))
+                    first["amount"] = str(total)
+                    legs[ids[0]] = (home, total, legs[ids[0]][2], first)
+                    for i in ids[1:]:
+                        parent["split_lines"].remove(legs.pop(i)[3])
+                    link(ids[0], x)
+                    break
+    for t in tx.values():
+        if t["transfer_transaction_id"] not in splits:
+            link(f"t{t['id']}", f"t{t['transfer_transaction_id']}")
+
+    # A leg Sure can't link keeps a transfer kind, as in Quicken, so it stays out of income
+    # and spending: a transfer whose other side is not imported or differs in amount, a row
+    # or split line to its own account (an opening balance), and cash an investment action
+    # moves to or from no account (it came from outside the file). Sure has no account for
+    # either, so this is the closest it gets to an opening balance or an untracked transfer.
+    sure_type = {
+        a["id"]: ACCOUNT_TYPES.get(a["account_type"], ("OtherAsset",))[0] for a in accounts
+    }
+    for x, other in xacct.items():
+        if x in paired or x not in legs:
+            continue
+        acct, amount, _, data = legs[x]
+        if data.get("split_lines"):
+            continue  # its lines carry the transfers
+        if other is None and x not in cash_legs:
+            # No category and no transfer in Quicken either: Sure's own Uncategorized.
+            if amount and not data["category_id"]:
+                warn["uncategorized row or split line (left uncategorized)"] += 1
+            continue
+        data["kind"] = "funds_movement"
+        if other is None:
+            why = "cash move with no transfer account"
+        elif other == acct:
+            why = "row or split line to its own account (opening balance)"
+        else:
+            why = "transfer with no matching row in the other account"
+            if amount > 0:  # the outflow's kind follows the destination, as Sure does
+                dest = sure_type.get(other)
+                data["kind"] = {"Loan": "loan_payment", "CreditCard": "cc_payment"}.get(dest) or (
+                    "investment_contribution"
+                    if dest == "Investment" and sure_type[acct] != "Investment"
+                    else "funds_movement"
+                )
+        if amount:
+            warn[f"{why} (unlinked, kind {data['kind']})"] += 1
 
     # Budgets: one named Quicken budget, monthly, leaf (non-rollup) budgeted lines.
     if budget_name is None:
