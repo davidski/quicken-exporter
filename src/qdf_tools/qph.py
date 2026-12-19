@@ -33,6 +33,8 @@ from pathlib import Path
 
 import olefile
 
+from .text import decode_cp1252
+
 QPH_PREFIX_SIZE = 32
 QPH_SERIES_SIZE = 51
 QPH_ROW_SIZE = 54
@@ -90,7 +92,7 @@ def _ticker(series: bytes) -> str:
     end = raw.find(b"\x00")
     if end >= 0:
         raw = raw[:end]
-    return raw.decode("cp1252", errors="replace").strip()
+    return decode_cp1252(raw).strip()
 
 
 def _chain(data: bytes, first: int, size: int, seen: set[int]) -> list[int]:

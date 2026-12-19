@@ -22,6 +22,7 @@ import olefile
 
 from .qdb_financial import _register_date
 from .qph import handle_price_rows, read_qph_stream
+from .text import decode_cp1252
 
 MARKER = b"Q09PLAIN"
 MARKER_OFFSET = 608
@@ -65,8 +66,6 @@ STRING_TEXT = 10
 SECURITY_SYMBOL = 0x91
 # 0x080 catalog family -> Quicken's native account type code.
 NATIVE_ACCOUNT_TYPES = {3: 0, 4: 3, 5: 1, 6: 2, 7: 4, 8: 5}
-# Windows-1252 as Quicken reads it: the five unassigned bytes keep their code point.
-CP1252 = {i: bytes([i]).decode("cp1252", "ignore") or chr(i) for i in range(0x80, 0xA0)}
 
 REGISTER_MEMO = 0x67  # 0x0f7 u32 string ID, 0 = no memo
 INVESTMENT_FAMILY = 8  # 0x080 +4
@@ -232,7 +231,7 @@ def _fixed_file(rows: list[bytes], size: int) -> bytes:
 
 
 def _cstring(data: bytes) -> str:
-    return data.split(b"\0", 1)[0].decode("latin-1").translate(CP1252)
+    return decode_cp1252(data.split(b"\0", 1)[0])
 
 
 def share64(raw: int) -> Decimal:

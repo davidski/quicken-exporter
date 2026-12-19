@@ -7,6 +7,8 @@ import struct
 from decimal import Decimal
 from pathlib import Path
 
+from .text import decode_cp1252
+
 PAYCHECK_RECORD = "qdb-type-0c6.bin"
 PAYCHECK_HEADER_SIZE = 0x61
 # +0x00 is the record's own QID (QDBNewQid; the key PCQ_GetPaycheckInfo uses).
@@ -31,7 +33,7 @@ def _dollars(cents: int) -> str:
 
 
 def _cstring(record: bytes, start: int, end: int) -> str:
-    return record[start:end].split(b"\0", 1)[0].decode("cp1252", errors="replace").strip()
+    return decode_cp1252(record[start:end].split(b"\0", 1)[0]).strip()
 
 
 def parse_qdb_paychecks(path: str | Path) -> list[dict[str, object]]:
