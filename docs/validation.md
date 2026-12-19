@@ -15,8 +15,9 @@ file with known contents. The run took place on 2026-12-19.
   mortgage: each payment's principal and interest and the loan balance after
   it, from an amortization of the loan's exported terms.
 - The test data file was opened in Quicken, and Quicken's Validate file ran on
-  a copy. The file Quicken saved exports with the same accounts, categories
-  and rows, and Validate passed its internal consistency checks.
+  a copy. Quicken's ending balances match the export's to the cent in all
+  eight accounts. The file Quicken saved exports with the same accounts,
+  categories and rows, and Validate passed its internal consistency checks.
 - Ten saved report definitions were reproduced from a copy of the export.
   All 12 checks of their output against independently computed values pass.
   Every output row matches, not only the totals. An eleventh, an Investment
@@ -314,12 +315,26 @@ The file was opened in Quicken and saved, and a second copy was checked with
 Validate file. The opened copy exports with the same accounts, categories and
 rows as the original, so its balances are the ones above. The validated copy
 differs only in two transfers between Brokerage and Savings, whose category
-now names the other account; their amounts and links are unchanged.
+now names the other account. Their amounts and links are unchanged.
+
+Quicken's Account Bar, set to ending balances, matches the export in every
+account. Investment accounts show cash plus holdings at the latest price.
+
+| Account | Quicken | Export | Result |
+| --- | ---: | ---: | --- |
+| Checking | 23,288.97 | 23,288.97 | pass |
+| Savings | 76,003.89 | 76,003.89 | pass |
+| Visa | -610.43 | -610.43 | pass |
+| Brokerage | 8,850.85 | 8,850.85 | pass |
+| Brokerage 2 | 1,377.13 | 1,377.13 | pass |
+| IRA | 11,783.29 | 11,783.29 | pass |
+| House | 320,000.00 | 320,000.00 | pass |
+| Hearthstone Lending | -293,376.28 | -293,376.28 | pass |
 
 First open and Validate file both passed. On first open, Quicken changed no
 transaction, loan or loan reminder record. It created six reminders of its own.
 The loan reminder's split keeps the two zero lines Quicken saved with it (extra
-principal and an other amount); the 23 payments have four lines each. Validate
+principal and an other amount). The 23 payments have four lines each. Validate
 file reported no read errors and passed all internal consistency checks. It
 reported correcting the paycheck reminder, but it changed no
 scheduled-transaction data. Its only warning was a security price dated more
