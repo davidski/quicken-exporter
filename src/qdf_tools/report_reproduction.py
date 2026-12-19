@@ -1937,11 +1937,46 @@ INVESTMENT_TRANSACTION_COLUMNS = (
 )
 # Actions that move shares: Cash and Amount Invested carry the cost basis.
 _INVESTMENT_SHARE_ACTIONS = frozenset(
-    {"Added", "Bought", "ReinvDiv", "Removed", "ShtSell", "Sold", "SoldX"}
+    {
+        "Added",
+        "Bought",
+        "BoughtX",
+        "CvrShrt",
+        "CvrShrtX",
+        "ReinvDiv",
+        "ReinvInt",
+        "ReinvLg",
+        "ReinvMd",
+        "ReinvSh",
+        "Removed",
+        "ShtSell",
+        "ShtSellX",
+        "Sold",
+        "SoldX",
+    }
 )
-# Cash-only actions: the amount is cash, nothing is invested.
-_INVESTMENT_CASH_ACTIONS = frozenset({"ContribX", "Div", "IntIncX", "WithdrwX", "XIn", "XOut"})
-_INVESTMENT_INCOME_CATEGORIES = {"Div": "_DivInc", "ReinvDiv": "_DivInc", "IntIncX": "_IntInc"}
+# Cash-only transfer actions: the amount is cash booked to the other account.
+_INVESTMENT_CASH_ACTIONS = frozenset({"Cash", "ContribX", "WithdrwX", "XIn", "XOut"})
+# Income and expense actions print one cash line in Quicken's own category (MiscInc
+# and MiscExp in the row's); an X form adds the [account] line the cash moved to.
+_INVESTMENT_INCOME_CATEGORIES = {
+    "CGLong": "_LT CapGnDst",
+    "CGMid": "_MT CapGnDst",
+    "CGShort": "_ST CapGnDst",
+    "Div": "_DivInc",
+    "IntInc": "_IntInc",
+    "MargInt": "_IntExp",
+    "MiscExp": None,
+    "MiscInc": None,
+}
+# A reinvestment's remainder is income in the category of the matching cash action.
+_INVESTMENT_REINVEST_INCOME = {
+    "ReinvDiv": "Div",
+    "ReinvInt": "IntInc",
+    "ReinvLg": "CGLong",
+    "ReinvMd": "CGMid",
+    "ReinvSh": "CGShort",
+}
 
 
 def _price_text(value: str | None) -> str | None:
@@ -1999,24 +2034,42 @@ def _investment_transaction_rows(account: str, row: sqlite3.Row) -> list[tuple[o
             if transferred:
                 line(own, transferred, None)
             return lines
-        category = transfer if action == "SoldX" else None
-        line(category, basis_cash, -basis_cash, main=True)
-        if action == "ReinvDiv":
-            line("_DivInc", remainder, None)
-        elif action in ("Sold", "SoldX"):
+        # ponytail: short-sale rows follow Sold/SoldX by analogy; no Quicken sample has one.
+        moved = action.endswith("X")
+        line(transfer if moved else None, basis_cash, -basis_cash, main=True)
+        if action in _INVESTMENT_REINVEST_INCOME:
+            line(
+                _INVESTMENT_INCOME_CATEGORIES[_INVESTMENT_REINVEST_INCOME[action]], remainder, None
+            )
+        elif action in ("CvrShrt", "CvrShrtX", "Sold", "SoldX"):
             if remainder:
                 line("_RlzdGain", remainder, Decimal(0))
-            if action == "SoldX":
-                line(transfer, transferred, Decimal(0))
-        elif action == "Bought" and remainder:
+        elif action in ("Bought", "BoughtX") and remainder:
             # ponytail: Quicken prints a small Bought remainder as a 0.00 line; why is unknown.
             line(None, Decimal(0), Decimal(0))
+        if moved:
+            line(transfer, transferred, Decimal(0))
         return lines
-    if action in _INVESTMENT_CASH_ACTIONS or action == "Cash":
-        category = _INVESTMENT_INCOME_CATEGORIES.get(action) or transfer or row["category"]
-        line(category, amount or None, None, main=True)
-        if action == "IntIncX":
+    base = action.removesuffix("X")
+    if action in _INVESTMENT_CASH_ACTIONS:
+        line(transfer or row["category"], amount or None, None, main=True)
+        return lines
+    if base in _INVESTMENT_INCOME_CATEGORIES:
+        line(
+            _INVESTMENT_INCOME_CATEGORIES[base] or row["category"], amount or None, None, main=True
+        )
+        if action != base:
             line(transfer, -amount, None)
+        return lines
+    if base == "RtrnCap":
+        # Return of capital is cash out of the invested basis.
+        line(transfer if action != base else None, amount, -amount, main=True)
+        if action != base:
+            line(transfer, -amount, Decimal(0))
+        return lines
+    if action == "StkSplit":
+        # A split changes shares only: the main line, with no cash.
+        line(None, None, None, main=True)
         return lines
     raise UnsupportedReportError(
         f"investment transactions: {action} on {row['transaction_date']} is not modelled"

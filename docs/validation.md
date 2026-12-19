@@ -343,10 +343,12 @@ than 10 days in the future.
 ## Saved reports
 
 Eleven saved report definitions were set up against the test data's accounts
-and categories and added to a copy of the export. Ten were reproduced from that
-copy with `scripts/reproduce_qdb_report.py`. Every output row (labels, amounts
-and counts) was then compared with values computed independently from the
-test file's known contents. All 12 checks pass, covering 1,523 output rows.
+and categories and added to a copy of the export. All eleven were reproduced
+from that copy with `scripts/reproduce_qdb_report.py`. Every output row
+(labels, amounts and counts) of the first ten was then compared with values
+computed independently from the test file's known contents. All 12 checks
+pass, covering 1,523 output rows. Brokerage transactions 2025 was checked by
+its cash only (see Limitations).
 
 | Report | Type | Filters and settings | Rows | Headline total | Status |
 | --- | --- | --- | ---: | --- | --- |
@@ -360,7 +362,7 @@ test file's known contents. All 12 checks pass, covering 1,523 output rows.
 | Spending by category 2025 | Spending (32) | All categories except Home:Mortgage, 2025 | 51 | Spending 473,162.87 over 755 entries, transfers out included (303,065.32 of it to the loan, see Limitations) | matches |
 | Checking expenses, last 12 months | Expense Summary, graph (14) | Checking only, all categories except Tax:Property Tax, last 12 months to the export date (2025-12-20 to 2026-12-19), all transfers excluded, no subtotal | 37 | Spending 90,997.14 over 476 entries | matches |
 | Capital gains | Capital Gains (11) | Brokerage, Brokerage 2 and IRA, 2025-01-01 to 2026-12-31 | 3 | Realized gain 46.72: two short-term lots (one sold by specific lot) and one long-term lot after a 2-for-1 split | matches |
-| Brokerage transactions 2025 | Investment Transactions (9) | Brokerage only, 2025 | | | not reproduced: the renderer does not model plain IntInc rows |
+| Brokerage transactions 2025 | Investment Transactions (9) | Brokerage only, 2025 | 26 | Cash 7,980.15 over 21 entries, equal to the 2025-12-31 cash balance | cash matches |
 
 The report totals agree with the export checks above:
 
@@ -392,9 +394,9 @@ The report totals agree with the export checks above:
 - Investment income categories are not compared as categories.
 - The export does not carry the tax year of a contribution (ContribX), so the
   tax year of the 52 paycheck contributions was not checked.
-- The Investment Transactions report renderer does not model plain IntInc,
-  BoughtX or CGLong rows, so no investment account in the test data can be
-  reproduced as that report type.
+- Brokerage transactions 2025 is not in the 12 report checks. Its net cash
+  per day, total cash and closing cash and value were compared with the test
+  data separately. Its share and Amount Invested columns were not checked.
 - The test file holds no saved reports of its own. The report definitions were added to
   a copy of the export, so the export of report definitions was not checked.
 - Reports are reproduced by the exporter's own reproduction code. The report
