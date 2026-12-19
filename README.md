@@ -152,11 +152,9 @@ on another computer, copy the whole `demos` folder, including `vendor`. See
 ### Load it into another app
 
 Scripts in [`integrations/`](integrations/README.md) convert an export into
-other self-hosted personal finance apps. They carry over accounts, categories,
-transactions with splits and transfers, and investment activity, and each
-comes with a script that compares balances afterwards. They are experimental
-and best-effort: checked against real and synthetic data, but not in depth, so
-expect some adjustment for your file.
+other self-hosted personal finance apps. They are experimental and best-effort:
+checked against real and synthetic data, but not in depth, so expect some
+adjustment for your file.
 
 ### Roll your own queries
 
