@@ -1,6 +1,6 @@
 ---
 name: quicken-sqlite-query
-description: Use when answering questions from a Quicken SQLite extract (QUICKEN_DB_PATH or a user-given .sqlite export): spending, transactions, splits, categories, transfers, account balances, investments and lots, budgets, scheduled bills, paychecks, or saved reports. Not for editing Quicken files or reverse-engineering QDF files.
+description: "Use when answering questions from a Quicken SQLite extract (QUICKEN_DB_PATH or a user-given .sqlite export): spending, transactions, splits, categories, transfers, account balances, investments and lots, budgets, scheduled bills, paychecks, or saved reports. Not for editing Quicken files or reverse-engineering QDF files."
 ---
 
 # Quicken SQLite Query
