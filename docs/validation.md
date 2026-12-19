@@ -6,9 +6,9 @@ file with known contents. The run took place on 2026-12-19.
 ## Summary
 
 - The exporter read the test data file and wrote 1,507 transactions with
-  `schema_version` 80. The file has banking, credit card, investment, loan and
+  `schema_version` 81. The file has banking, credit card, investment, loan and
   asset accounts.
-- All 261 checks of the export against independently computed values pass.
+- All 263 checks of the export against independently computed values pass.
   They cover account balances and row counts, splits, transfer pairing,
   category totals overall and per year, yearly income, spending and net
   change, investment actions per account, share holdings, open lots and the
@@ -285,7 +285,13 @@ was set up, before the payments were added.
 | IRA | Bought 24, CGLong 2, ContribX 52, ReinvDiv 8 | pass |
 
 The share move from Brokerage to Brokerage 2 appears as Removed in one and
-Added in the other. Every IRA contribution comes from a paycheck split line.
+Added in the other. Every IRA contribution comes from a paycheck split line,
+and its tax year is the paycheck's year.
+
+| Contribution tax year | Expected rows | Export rows | Result |
+| --- | ---: | ---: | --- |
+| 2025 | 26 | 26 | pass |
+| 2026 | 26 | 26 | pass |
 
 | Account | Security | Expected shares | Export shares | Result |
 | --- | --- | ---: | ---: | --- |
@@ -393,8 +399,8 @@ The report totals agree with the export checks above:
   account and security (open shares and basis), not lot by lot. Every lot's
   acquisition and every sale's basis of record are checked.
 - Investment income categories are not compared as categories.
-- The export does not carry the tax year of a contribution (ContribX), so the
-  tax year of the 52 paycheck contributions was not checked.
+- Every paycheck contribution has its own year as its tax year. A prior-year
+  contribution was checked only by a typed Quicken control, not in this file.
 - The Brokerage transactions 2025 check covers cash only. Its Shares and
   Amount Invested columns were not checked.
 - The test file holds no saved reports of its own. The report definitions were added to

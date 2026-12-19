@@ -729,11 +729,19 @@ def test_investment_transactions_decode_lot_and_transfer_fields(tmp_path):
         register(803, 0, 12345),  # Added with a Date Acquired
         register(804, 0, 700),  # Added without one
         register(805, 0, -9999),  # Bought; +0xE0 means something else here
+        register(807, 0, 0),  # ContribX, tax year as 31 December (day, month)
+        register(808, 0, 0),  # ContribX, 31 December stored month, day
+        register(809, 0, 0),  # ContribX, the typed row date
+        register(810, 0, 0),  # ContribX, unset
     ]
     companions = [
         companion(803, 15, 3, 2019),
         companion(804, 0, 0, 1900),
         companion(805, 4, 1, 2024),
+        companion(807, 31, 12, 2023),
+        companion(808, 12, 31, 2022),
+        companion(809, 12, 2, 2024),
+        companion(810, 0, 0, 1900),
     ]
     (tmp_path / "qdb-type-0f7.bin").write_bytes(
         struct.pack("<II", 211, len(registers)) + b"".join(registers)
@@ -751,12 +759,19 @@ def test_investment_transactions_decode_lot_and_transfer_fields(tmp_path):
         "803\t77\t3\t0\t10\t20\t20000\t20000\t0\t0\t803\t77\t\t\t0\t0\tAdded\t0\t2024-01-06\n"
         "804\t77\t4\t0\t1\t20\t2000\t2000\t0\t0\t804\t77\t\t\t0\t0\tAdded\t0\t2024-01-06\n"
         "805\t77\t5\t0\t5\t20\t-10000\t-10000\t0\t0\t900\t88\t\t\t0\t0\tBoughtX\t0\t2024-01-07\n"
-        "806\t77\t6\t0\t0\t0\t100\t100\t0\t0\t0\t0\t\t\t100\t0\tXIn\t1\t2024-01-08\n",
+        "806\t77\t6\t0\t0\t0\t100\t100\t0\t0\t0\t0\t\t\t100\t0\tXIn\t1\t2024-01-08\n"
+        "807\t77\t7\t0\t0\t0\t100\t100\t0\t0\t0\t0\t\t\t200\t0\tContribX\t1\t2024-02-01\n"
+        "808\t77\t8\t0\t0\t0\t100\t100\t0\t0\t0\t0\t\t\t300\t0\tContribX\t1\t2023-03-01\n"
+        "809\t77\t9\t0\t0\t0\t100\t100\t0\t0\t0\t0\t\t\t400\t0\tContribX\t1\t2024-02-20\n"
+        "810\t77\t10\t0\t0\t0\t100\t100\t0\t0\t0\t0\t\t\t500\t0\tContribX\t1\t2024-03-01\n",
         encoding="utf-8",
     )
 
-    assert write_qdb_investment_transactions_to_sqlite(tmp_path, destination) == (6, 0)
+    assert write_qdb_investment_transactions_to_sqlite(tmp_path, destination) == (10, 0)
     with sqlite3.connect(destination) as db:
+        tax_years = db.execute(
+            "SELECT contribution_tax_year FROM investment_transactions ORDER BY register_key"
+        ).fetchall()
         rows = db.execute(
             """SELECT register_key, is_shares_transfer_out, acquired_date, cost_basis_amount,
                       cost_basis_amount_cents, transfer_qdb_register_ref,
@@ -771,7 +786,13 @@ def test_investment_transactions_decode_lot_and_transfer_fields(tmp_path):
         (4, 0, None, "7.00", 700, None, None),
         (5, 0, None, "-99.99", -9999, 900, 88),
         (6, 0, None, None, None, None, None),
+        (7, 0, None, "0.00", 0, None, None),
+        (8, 0, None, "0.00", 0, None, None),
+        (9, 0, None, "0.00", 0, None, None),
+        (10, 0, None, "0.00", 0, None, None),
     ]
+    # Only ContribX rows carry a tax year: the year of +0xE0, whatever its day order.
+    assert [y for (y,) in tax_years] == [None] * 6 + [2023, 2022, 2024, None]
 
 
 def test_link_statements_resolves_only_existing_statements(tmp_path):

@@ -109,7 +109,7 @@ timestamp as a substitute.
 `source_as_of` is the source QDF's modification time: use it to say
 how fresh the data is, and report it as unavailable when absent.
 
-`schema_version` identifies the export; this reference describes 80. Tables
+`schema_version` identifies the export; this reference describes 81. Tables
 are `STRICT`; a `malformed database schema` error means the reader's SQLite is
 older than 3.37. The saved-report tables always exist (empty without
 reports). Native account handles appear only when the QDF
@@ -296,6 +296,11 @@ its share count). Sells with no rows were matched FIFO, or at average cost
 when `securities.uses_average_cost` = 1 (probable meaning), at report time.
 Open lots and remaining shares are not in the export; if asked, say so, and
 label anything derived from these rows as your own computation.
+
+IRA contributions: `investment_transactions.contribution_tax_year` is the
+tax year of a `ContribX` row (`NULL` elsewhere and when unset). For
+contributions per tax year, group by it, not by `transaction_date`: a
+contribution made early in the year can count for the year before.
 
 Lot rules for `investment_transactions`:
 
