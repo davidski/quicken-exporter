@@ -146,6 +146,9 @@ oldest stored statement on.
 | `last_cleared_date` | Date of the latest transaction marked in that reconciliation. Not the statement date, which is not stored for past statements. |
 | `opening_balance`, `ending_balance` | The statement's opening and ending balances. |
 
+`transactions.statement_id` points back at a statement from the transactions
+it reconciled.
+
 Quicken also writes one row when an account is created, from 0.00 to the
 opening balance. For one account, a statement's opening balance normally equals
 the previous statement's ending balance. Ending balances often differ from the
@@ -220,6 +223,7 @@ accounts, plus the cash side of investment entries.
 | `cleared` | `R` reconciled, `c` cleared, `NULL` uncleared. |
 | `qdb_internal_id`, `qdb_register_ref` | Quicken's IDs. `qdb_register_ref` is unique. |
 | `transfer_qdb_register_ref` | Quicken's raw transfer reference. Also set on rows that are not transfers, so use `transfer_transaction_id`. |
+| `statement_id` | → `account_reconciliations.id`: the reconciliation that marked this transaction `R`. `NULL` when the row is not reconciled, or when Quicken kept no link (about 17% of reconciled rows). |
 | `is_paycheck` | 1 for a paycheck deposit, including deposits of paychecks whose definition was later deleted. |
 | `paycheck_qdb_handle` | → `paychecks.qdb_handle` of the paycheck that made this deposit. NULL when the row is not a paycheck or its definition no longer exists. |
 
@@ -361,8 +365,16 @@ Investment register actions.
 | `transfer_account_qdb_handle` | Other account of a cash transfer, as `accounts.qdb_handle`. `NULL` when the row has none. |
 | `is_shares_transfer_out` | 1 on a `Removed` row that transferred shares to another account. Quicken leaves these out of realized gains. 0 on every other row. The incoming `Added` rows have no flag and no link back. |
 | `acquired_date` | Date Acquired of an `Added` lot. `NULL` on other actions, and on `Added` rows where it is unset. |
+| `has_target_shares`, `target_shares` | 1 and a share count when Quicken stored a "target shares" value on the row, otherwise 0 and `NULL`. Seen only on old `Added` and `Removed` rows. Quicken's own meaning for the value is not known: it is not the position before or after the row. |
 | `cost_basis_amount` | Cost basis Quicken carries on the row, signed as stored (`Added` positive, `Removed` and `Sold` negative). 0 on a `Sold` or `SoldX` out of lots with no basis. On share transfers it differs from `investment_amount`, which is the market value. `NULL` when the register row was not extracted. |
 | `cash_basis_leg`, `cash_remainder_leg`, `cash_transfer_leg` | The row's effect on the account's cash, split the way Quicken's Investment Transactions report prints it. `cash_basis_leg` is the cash paid for or received as basis (Amount Invested is its negation). `cash_remainder_leg` is the realized gain, reinvested dividend, income or plain cash amount. `cash_transfer_leg` is the amount moved to or from another account (or booked to the account itself on `Added` and `Removed`). `NULL` when the register row was not extracted. |
+
+`cost_basis_amount` and `cash_basis_leg` are the basis Quicken stored on the
+row, from two separate fields. On `Sold` and `SoldX` rows they are
+negations of each other (`cost_basis_amount_cents = -cash_basis_leg_cents`).
+Use them as the basis of record. FIFO or average-cost replay of lots
+(`security_lot_sales` and the `Added`/buy rows) is only a cross-check and can
+differ by a few cents of rounding.
 
 Lots from `Added` rows: the acquired date is `COALESCE(acquired_date,
 transaction_date)`, which can be earlier than the row date, and the basis is

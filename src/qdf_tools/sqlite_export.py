@@ -206,6 +206,9 @@ CREATE TABLE investment_transactions (
     cash_basis_leg TEXT,
     cash_remainder_leg TEXT,
     cash_transfer_leg TEXT,
+    has_target_shares INTEGER NOT NULL DEFAULT 0 CHECK (has_target_shares IN (0, 1)),
+    target_shares TEXT,
+    target_shares_numeric REAL GENERATED ALWAYS AS (CAST(target_shares AS REAL)) VIRTUAL,
     native_cash_balance TEXT NOT NULL,
     native_cash_balance_numeric REAL GENERATED ALWAYS AS (CAST(native_cash_balance AS REAL)) VIRTUAL,
     investment_amount_cents INTEGER GENERATED ALWAYS AS (CAST(ROUND(CAST(investment_amount AS REAL) * 100) AS INTEGER)) VIRTUAL,
@@ -215,6 +218,7 @@ CREATE TABLE investment_transactions (
     cash_basis_leg_cents INTEGER GENERATED ALWAYS AS (CAST(ROUND(CAST(cash_basis_leg AS REAL) * 100) AS INTEGER)) VIRTUAL,
     cash_remainder_leg_cents INTEGER GENERATED ALWAYS AS (CAST(ROUND(CAST(cash_remainder_leg AS REAL) * 100) AS INTEGER)) VIRTUAL,
     cash_transfer_leg_cents INTEGER GENERATED ALWAYS AS (CAST(ROUND(CAST(cash_transfer_leg AS REAL) * 100) AS INTEGER)) VIRTUAL,
+    CHECK ((has_target_shares = 1) = (target_shares IS NOT NULL)),
     UNIQUE(account_id, register_key)
 ) STRICT;
 CREATE TABLE investment_account_balance_periods (
@@ -288,6 +292,7 @@ CREATE TABLE transactions (
     qdb_internal_id INTEGER,
     qdb_register_ref INTEGER,
     transfer_qdb_register_ref INTEGER,
+    statement_id INTEGER REFERENCES account_reconciliations(id) ON DELETE SET NULL,
     is_paycheck INTEGER NOT NULL DEFAULT 0 CHECK (is_paycheck IN (0, 1)),
     paycheck_qdb_handle INTEGER REFERENCES paychecks(qdb_handle) ON DELETE SET NULL,
     amount_cents INTEGER GENERATED ALWAYS AS (CAST(ROUND(CAST(amount AS REAL) * 100) AS INTEGER)) VIRTUAL,

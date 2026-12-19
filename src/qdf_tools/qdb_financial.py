@@ -28,6 +28,9 @@ ACCOUNT_INDEX_TYPE = 0x134
 ACCOUNT_INDEX_SIZE = 211
 # 0x0f7 flags u32 at +0x5F: bit 25 marks a Removed row as shares transferred out.
 SHARES_TRANSFER_OUT_FLAG = 0x02000000
+HAS_TARGET_SHARES_FLAG = 0x00040000  # 0x0f7 u32 at +0x5F: 0x0f8 +0x118 holds a share64
+TARGET_SHARES_OFFSET = 0x118
+STATEMENT_KEY_OFFSET = 0x48  # 0x0f8 u32: key of the row's 0x09c reconciliation
 # 0x0f8 QDB date at +0xE0: an Added row's Date Acquired (zero when unset).
 COMPANION_ACQUIRED_DATE_OFFSET = 0xE0
 REGISTER_TRANSACTION_TYPE = 0xF7
@@ -1845,11 +1848,15 @@ def write_qdb_investment_transactions_to_sqlite(
                 transaction_ids_by_fit[str(transaction_fit_id)].add(int(transaction_id))
         register_fit_ids = _read_qdb_register_fit_ids(directory)
         register_canonical_links = _read_qdb_register_canonical_links(directory)
-        # Register ref -> (shares-transfer-out flag, carried cost basis cents at +0x24).
+        from .decrypted_qdf import share64
+
+        # Register ref -> (shares-transfer-out flag, carried cost basis cents at +0x24,
+        # has-target-shares flag).
         register_fields = {
             struct.unpack_from("<I", record)[0]: (
                 int(bool(struct.unpack_from("<I", record, 0x5F)[0] & SHARES_TRANSFER_OUT_FLAG)),
                 struct.unpack_from("<q", record, 0x24)[0],
+                int(bool(struct.unpack_from("<I", record, 0x5F)[0] & HAS_TARGET_SHARES_FLAG)),
             )
             for record in (
                 _read_fixed_records(directory / "qdb-type-0f7.bin", ACCOUNT_INDEX_SIZE)
@@ -1860,6 +1867,16 @@ def write_qdb_investment_transactions_to_sqlite(
         # 0x0f8 cash legs, i64 cents at +310 (basis), +318 (remainder) and +326 (transfer).
         cash_legs = {
             struct.unpack_from("<I", record)[0]: struct.unpack_from("<3q", record, 310)
+            for record in (
+                _read_fixed_records(directory / "qdb-type-0f8.bin", REGISTER_COMPANION_SIZE)
+                if (directory / "qdb-type-0f8.bin").is_file()
+                else []
+            )
+        }
+        target_shares = {
+            struct.unpack_from("<I", record)[0]: struct.unpack_from(
+                "<Q", record, TARGET_SHARES_OFFSET
+            )[0]
             for record in (
                 _read_fixed_records(directory / "qdb-type-0f8.bin", REGISTER_COMPANION_SIZE)
                 if (directory / "qdb-type-0f8.bin").is_file()
@@ -1951,7 +1968,14 @@ def write_qdb_investment_transactions_to_sqlite(
                 if transfer_account in (0, account_handle):
                     transfer_account = None
                 transaction_type = row["inv_txn_type_name"].strip()
-                is_shares_transfer_out, basis_cents = register_fields.get(register_ref, (0, None))
+                is_shares_transfer_out, basis_cents, has_target = register_fields.get(
+                    register_ref, (0, None, 0)
+                )
+                target = None
+                if has_target:
+                    if register_ref not in target_shares:
+                        raise ValueError(f"register row {register_ref} has no 0x0f8 target shares")
+                    target = share64(target_shares[register_ref])
                 # A sale out of lots with no basis stores its proceeds (positive) there.
                 if transaction_type in ("Sold", "SoldX") and basis_cents and basis_cents > 0:
                     basis_cents = 0
@@ -1998,6 +2022,8 @@ def write_qdb_investment_transactions_to_sqlite(
                         basis_leg,
                         remainder_leg,
                         transfer_leg,
+                        has_target,
+                        None if target is None else _quantity(target),
                     )
                 )
             connection.executemany(
@@ -2007,8 +2033,9 @@ def write_qdb_investment_transactions_to_sqlite(
                     transaction_amount, backfill_pair_ref, is_backfill_cash,
                     transfer_qdb_register_ref, transfer_account_qdb_handle, native_cash_balance,
                     transaction_type, is_shares_transfer_out, acquired_date, cost_basis_amount,
-                    cash_basis_leg, cash_remainder_leg, cash_transfer_leg
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                    cash_basis_leg, cash_remainder_leg, cash_transfer_leg,
+                    has_target_shares, target_shares
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                 rows,
             )
             connection.execute(
@@ -2631,6 +2658,28 @@ def write_qdb_register_balance_periods_to_sqlite(
     return len(period_rows)
 
 
+def _link_statements(directory: Path, connection: sqlite3.Connection) -> None:
+    """Set ``transactions.statement_id`` from each ``0x0f8`` row's +0x48 statement key."""
+    path = directory / "qdb-type-0f8.bin"
+    if not path.is_file():
+        return
+    statements = {row[0] for row in connection.execute("SELECT id FROM account_reconciliations")}
+    connection.executemany(
+        "UPDATE transactions SET statement_id = ? WHERE qdb_register_ref = ?",
+        (
+            (key, ref)
+            for record in _read_fixed_records(path, REGISTER_COMPANION_SIZE)
+            for ref, key in [
+                (
+                    struct.unpack_from("<I", record)[0],
+                    struct.unpack_from("<I", record, STATEMENT_KEY_OFFSET)[0],
+                )
+            ]
+            if key in statements
+        ),
+    )
+
+
 def export_qdb_financial_to_sqlite(
     source: str | Path,
     destination: str | Path,
@@ -2853,6 +2902,7 @@ def export_qdb_financial_to_sqlite(
         from .qdb_lots import write_qdb_security_lot_sales_to_sqlite
 
         write_qdb_security_lot_sales_to_sqlite(directory, connection)
+        _link_statements(directory, connection)
         count = connection.execute("SELECT COUNT(*) FROM transactions").fetchone()[0]
         connection.execute(
             "UPDATE metadata SET value = ? WHERE key = 'transaction_count'", (str(count),)
