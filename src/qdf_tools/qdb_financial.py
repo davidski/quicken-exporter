@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import csv
 import datetime as dt
+import math
 import sqlite3
 import struct
 from bisect import bisect_right
@@ -56,6 +57,21 @@ SECURITY_TYPE_LABELS = {
     11: "Crypto",  # 0x2f34
     12: "Inv Partnership",  # 0x2f35
     13: "RSU",  # 0x2f36
+}
+# 0xf2 +0x10E bond type (AddBondInfoTags). Only Bond (2) and US Savings Bond (9) securities
+# carry one; the field reads 0 on every other security, so it is NULL there.
+BOND_SECURITY_TYPE_CODES = {2, 9}
+BOND_TYPES = {
+    0: "Corporate",
+    1: "Fannie Mae",
+    2: "Freddie Mac",
+    3: "Ginnie Mae",
+    4: "Municipal",
+    5: "Treasury Bill",
+    6: "Treasury Bond",
+    7: "Treasury Note",
+    8: "Other",
+    9: "Zero Coupon",
 }
 PRICE_HISTORY_NAME = "qdb-price-history.tsv"
 INVESTMENT_TRANSACTIONS_NAME = "qdb-investment-transactions.tsv"
@@ -827,7 +843,9 @@ def _security_record_columns(directory: Path, strings: dict[int, str]) -> list[d
     1-based into the QDB file header's investment table, not resolved here);
     ``0xB4`` bit ``0x10`` Hide and bit ``0x80`` Download Quotes; ``0xC0`` u16
     asset-class code; ``0xD4`` u32 string-pool reference: the security's current
-    ID from the Security List CUSIP field (a CUSIP, ticker or other ID).
+    ID from the Security List CUSIP field (a CUSIP, ticker or other ID);
+    ``0x10E`` i32 bond type (only for Bond and US Savings Bond types);
+    ``0x13E`` f64 coupon rate (NULL when 0).
     """
     path = directory / SECURITY_NAME_RECORD_NAME
     if not path.is_file():
@@ -842,6 +860,12 @@ def _security_record_columns(directory: Path, strings: dict[int, str]) -> list[d
         cusip_ref = struct.unpack_from("<I", record, 0xD4)[0]
         sidecar_index, sidecar_code = types.get(security_ref, (None, None))
         type_code, type_label = _decode_security_type(record[0xB3], sidecar_index, sidecar_code)
+        bond_code = (
+            struct.unpack_from("<i", record, 0x10E)[0]
+            if type_code in BOND_SECURITY_TYPE_CODES
+            else None
+        )
+        coupon_rate = struct.unpack_from("<d", record, 0x13E)[0]
         rows.append(
             {
                 "qdb_security_ref": security_ref,
@@ -854,6 +878,10 @@ def _security_record_columns(directory: Path, strings: dict[int, str]) -> list[d
                 "is_watched": int(bool(record[0xB2] & 0x40)),
                 "is_hidden": int(bool(record[0xB4] & 0x10)),
                 "download_quotes": int(bool(record[0xB4] & 0x80)),
+                "bond_type_code": bond_code,
+                "bond_type": BOND_TYPES.get(bond_code),
+                # Never seen nonzero in a real file; 0 means unset.
+                "coupon_rate": coupon_rate if coupon_rate and math.isfinite(coupon_rate) else None,
             }
         )
     return rows
@@ -1539,7 +1567,9 @@ def write_qdb_security_prices_to_sqlite(
                    asset_class_code = :asset_class_code, asset_class = :asset_class,
                    cusip_id = :cusip_id,
                    is_watched = :is_watched, is_hidden = :is_hidden,
-                   download_quotes = :download_quotes
+                   download_quotes = :download_quotes,
+                   bond_type_code = :bond_type_code, bond_type = :bond_type,
+                   coupon_rate = :coupon_rate
                WHERE qdb_security_ref = :qdb_security_ref""",
             _security_record_columns(directory, parse_qdb_string_map(directory / STRING_MAP_NAME)),
         )
