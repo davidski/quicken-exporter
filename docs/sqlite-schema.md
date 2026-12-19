@@ -474,7 +474,7 @@ schedule. Past instances are ordinary rows in `transactions`.
 | `remaining_payments` | Payments left, or `NULL` if unlimited. |
 | `amount` | Amount for the next instance. |
 | `stored_amount` | Amount stored on the schedule. Differs from `amount` unless `amount_type` is `fixed`. |
-| `amount_type` | `fixed`, `estimated` (from recent payments) or `card_balance`. |
+| `amount_type` | `fixed`, `estimated` (from recent payments), `card_balance`, `invalid`, `prior_year` (the payee's amount about a year earlier) or `stored`. `amount` is the stored amount for `fixed` and `stored`. It is 0 for `invalid` and `prior_year`, which the export does not compute. |
 | `payee`, `memo` | As entered. |
 | `category`, `category_id` | Category name and → `categories.id`. |
 | `transfer_account`, `transfer_account_id` | Other account of a transfer. |

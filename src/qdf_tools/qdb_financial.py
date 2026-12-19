@@ -2958,7 +2958,14 @@ def export_qdb_financial_to_sqlite(
 
 
 # SchedTransaction::GetAmountType: how Quicken computes the amount it shows.
-SCHEDULED_AMOUNT_TYPES = {0: "fixed", 1: "estimated", 2: "card_balance"}
+SCHEDULED_AMOUNT_TYPES = {
+    0: "fixed",
+    1: "estimated",
+    2: "card_balance",
+    3: "invalid",
+    4: "prior_year",
+    5: "stored",
+}
 # SchedTransaction::GetRemindType: "Remind me" or "Automatically enter".
 SCHEDULED_ENTRY_MODES = {0: "remind", 1: "auto_enter"}
 # GetRemainingPayments returns 999 for schedules with no payment limit.

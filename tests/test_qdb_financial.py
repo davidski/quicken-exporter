@@ -1722,7 +1722,7 @@ def test_investment_leg_links_to_split_parent_named_only_by_sidecar(tmp_path, mo
 
 @pytest.mark.parametrize(
     ("amount_type", "remind_type", "error"),
-    [("0", "2", "unknown remind type 2"), ("3", "0", "unknown amount type 3")],
+    [("0", "2", "unknown remind type 2"), ("6", "0", "unknown amount type 6")],
 )
 def test_scheduled_transactions_reject_unknown_codes(tmp_path, amount_type, remind_type, error):
     destination = tmp_path / "out.sqlite"
@@ -1741,6 +1741,31 @@ def test_scheduled_transactions_reject_unknown_codes(tmp_path, amount_type, remi
 
     with pytest.raises(ValueError, match=error):
         write_qdb_scheduled_transactions_to_sqlite(tmp_path, destination)
+
+
+def test_scheduled_transactions_name_amount_types_3_to_5(tmp_path):
+    destination = tmp_path / "out.sqlite"
+    write_transactions(destination, [])
+    rows = "".join(
+        f"{code}\t0\t0\t0\t2026-09-10\t\t999\t-100\t-100\t{code}\tPayee\t\tMonthly\tPayment\t3\t0\n"
+        for code in (3, 4, 5)
+    )
+    (tmp_path / "qdb-scheduled-transactions.tsv").write_text(
+        "qid\taccount\ttransfer_account\tcategory\tnext_date\tend_date\tremaining_payments\t"
+        "amount_cents\tstored_amount_cents\tamount_type\tpayee\tmemo\tfrequency\tmethod\t"
+        "lead_days\tremind_type\n" + rows,
+        encoding="utf-8",
+    )
+    (tmp_path / "qdb-scheduled-transaction-splits.tsv").write_text(
+        "qid\tline\tcategory\ttransfer\tamount_cents\n", encoding="utf-8"
+    )
+
+    assert write_qdb_scheduled_transactions_to_sqlite(tmp_path, destination) == 3
+    with sqlite3.connect(destination) as db:
+        types = db.execute(
+            "SELECT amount_type FROM scheduled_transactions ORDER BY qdb_qid"
+        ).fetchall()
+    assert types == [("invalid",), ("prior_year",), ("stored",)]
 
 
 def _unknown_account_type_status(tmp_path):

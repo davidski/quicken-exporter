@@ -390,7 +390,9 @@ CREATE TABLE scheduled_transactions (
     remaining_payments INTEGER,
     amount TEXT,
     stored_amount TEXT,
-    amount_type TEXT NOT NULL CHECK (amount_type IN ('fixed', 'estimated', 'card_balance')),
+    amount_type TEXT NOT NULL CHECK (
+        amount_type IN ('fixed', 'estimated', 'card_balance', 'invalid', 'prior_year', 'stored')
+    ),
     payee TEXT,
     memo TEXT,
     category TEXT,
