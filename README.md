@@ -151,9 +151,13 @@ on another computer, copy the whole `demos` folder, including `vendor`. See
 
 ### Load it into another app
 
-[Integrations](docs/integrations.md) convert an export for other personal
-finance apps. [Sure](https://sure.am) and [Monize](https://github.com/kenlasko/monize)
-are supported, as experimental integrations.
+Scripts in [`integrations/`](integrations/README.md) convert an export
+into another self-hosted personal finance app: [Sure](https://sure.am) and
+[Monize](https://github.com/kenlasko/monize). They carry over accounts,
+categories, transactions with splits and transfers, and investment activity,
+and each comes with a script that compares balances afterwards. Both are
+experimental and best-effort: they have been checked against real and
+synthetic data, but not in depth, so expect some adjustment for your file.
 
 ### Roll your own queries
 
