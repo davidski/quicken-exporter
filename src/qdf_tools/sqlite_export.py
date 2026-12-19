@@ -73,6 +73,7 @@ CREATE TABLE categories (
     group_name TEXT,
     tax_line_item_ref INTEGER,
     tax_line_item_label TEXT,
+    tax_line_item_level TEXT CHECK (tax_line_item_level IN ('section', 'part', 'line')),
     is_hidden INTEGER NOT NULL DEFAULT 0 CHECK (is_hidden IN (0, 1))
 ) STRICT;
 CREATE TABLE category_groups (
@@ -107,6 +108,15 @@ CREATE TABLE paycheck_splits (
     line_number INTEGER NOT NULL,
     target_qdb_handle INTEGER NOT NULL,
     line_type INTEGER NOT NULL,
+    -- Types 0, 4, 5 and 7 and up have no confirmed role and stay NULL.
+    line_type_name TEXT GENERATED ALWAYS AS (
+        CASE line_type
+            WHEN 1 THEN 'gross_pay'
+            WHEN 2 THEN 'employee_deduction'
+            WHEN 3 THEN 'tax_or_other_deduction'
+            WHEN 6 THEN 'employer_contribution'
+        END
+    ) VIRTUAL,
     amount TEXT NOT NULL,
     target_kind TEXT NOT NULL CHECK (
         target_kind IN ('category', 'account', 'unresolved')
@@ -141,6 +151,7 @@ CREATE TABLE budgets (
     is_budgeted INTEGER NOT NULL CHECK (is_budgeted IN (0, 1)),
     is_parent_rollup INTEGER NOT NULL CHECK (is_parent_rollup IN (0, 1)),
     is_everything_else INTEGER NOT NULL CHECK (is_everything_else IN (0, 1)),
+    is_summary_row INTEGER NOT NULL DEFAULT 0 CHECK (is_summary_row IN (0, 1)),
     is_whole_parent INTEGER NOT NULL CHECK (is_whole_parent IN (0, 1)),
     is_income INTEGER NOT NULL CHECK (is_income IN (0, 1)),
     rollover_enabled INTEGER NOT NULL CHECK (rollover_enabled IN (0, 1)),
@@ -610,6 +621,7 @@ SELECT
     budgets.is_budgeted,
     budgets.is_parent_rollup,
     budgets.is_everything_else,
+    budgets.is_summary_row,
     budgets.is_whole_parent,
     budgets.is_income,
     budgets.rollover_enabled,

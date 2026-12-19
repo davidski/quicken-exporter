@@ -181,6 +181,7 @@ One row per category, including hidden ones.
 | `group_name` | Name of that group. |
 | `tax_line_item_ref` | Quicken's numeric tax-line code. |
 | `tax_line_item_label` | Tax-line label from Quicken's `TAX.SCD`. The Windows wrapper finds the file in the Quicken directory. Elsewhere, pass `--tax-schedule`. `NULL` without it. |
+| `tax_line_item_level` | Level of that tax line in the schedule: `section`, `part` or `line`, from the first letter of its code in `TAX.SCD` (`S`, `P`, `L`). `NULL` without the schedule or for a reference the file lacks. |
 | `is_hidden` | Hidden in Quicken's Category List. |
 | `qdb_handle` | Quicken's category handle. Unique. `NULL` for a parent that exists only as part of a child's name. |
 
@@ -287,11 +288,16 @@ Files attached to transactions. Rows are written even when the files are not.
 | `attachment_type` | `statement`, `check`, `receipt`, `invoice`, `confirmation`, `warranty` or `other`. |
 | `original_filename` | Name of the file that was attached. |
 | `extension` | Lower-case extension of Quicken's copy, such as `pdf`. |
-| `attachment_date` | Date Quicken recorded. |
-| `second_date` | A second recorded date. Always equal to `attachment_date` so far. Its role is unknown. |
+| `attachment_date` | Attachment date: the date in Quicken's stored file name. |
+| `second_date` | Date added: the day Quicken created the attachment record. It equals `attachment_date` when the file was attached the day it is dated. |
 | `size_bytes`, `sha256` | Size and SHA-256 of the file. `NULL` when the file was not exported. |
 | `exported_path` | Path of the exported file relative to the database, as `<db-stem>-attachments/<qdb_qid>_<name>`. `NULL` when not exported. |
 | `qdb_qid` | Quicken's attachment ID. Unique. |
+
+Quicken encrypts an attachment's stored file when the attachment's
+encrypted flag is set. The export writes decrypted copies, so `size_bytes`
+and `sha256` describe the original file, not Quicken's stored bytes. The
+flag itself is not exported.
 
 Files are written only with `-ExportAttachments` (`--export-attachments` for
 the Python script). The export never deletes them, so files from earlier
@@ -451,6 +457,7 @@ Saved paycheck definitions and their lines. Decoded from Quicken 27.1 only.
 | `account_id`, `category_id` | The resolved target. |
 | `target_qdb_handle` | Quicken's handle for the target. |
 | `line_type` | Quicken's line type. 1 counts toward gross, and 2 and 6 are 401(k) lines. Other values are unknown. |
+| `line_type_name` | Name of the line type: `gross_pay` (1), `employee_deduction` (2, a deduction or contribution, negative), `tax_or_other_deduction` (3, always a category, negative) or `employer_contribution` (6, a transfer to the plan account and an offsetting income line). `NULL` for other types, whose roles are not confirmed. |
 | `amount` | Line amount. |
 
 ### `scheduled_transactions`
@@ -564,10 +571,11 @@ Monthly budget amounts. Primary key `(budget_qid, year, month, item_index)`.
 | `is_budgeted` | 1 when the line is in the budget. |
 | `is_parent_rollup` | 1 for a parent category's rollup line. |
 | `is_everything_else` | 1 for a parent's own remainder line (Quicken's "Everything Else"). |
+| `is_summary_row` | 1 for a summary row: a group row, or a parent's "Other" line (`is_group_row = 0`). The role is inferred; the rows it marks are confirmed. |
 | `is_whole_parent` | 1 for a budgeted rollup line whose remainder is not budgeted: its own amount is the budget for the whole subtree. |
 | `is_income` | 1 for an income line. |
 | `rollover_enabled` | 1 when rollover is enabled. |
-| `budget_amount` | Budgeted amount. |
+| `budget_amount` | Budgeted amount, signed like register amounts (see below). |
 | `secondary_amount` | Manual rollover amount, if set. |
 
 | `target_kind` | Target | Join |
@@ -578,12 +586,20 @@ Monthly budget amounts. Primary key `(budget_qid, year, month, item_index)`.
 | 17 | Loan payment | `accounts.record_qid` |
 | 18 | Savings goal | `accounts.qdb_handle` |
 
+- **Sign.** Amounts carry the cash-flow sign whatever `is_income` says:
+  outflows (expense categories, transfers out, loan payments) are negative
+  and inflows (income categories, transfers in, paycheck lines) are
+  positive. An expense category listed on the income side, such as a
+  payroll deduction, is still negative. Quicken prints the magnitude. A few
+  expense lines hold positive amounts (budgeted refunds).
+- **Transfer in** is `target_kind = 1`. Quicken marks exactly those lines
+  with a flag, so no separate column exists.
 - **Rollup lines** (`is_parent_rollup = 1`) show what Quicken shows: the
   parent's own lines plus the lines of its in-budget descendants. Leave them
   out before summing, except whole-parent lines (`is_whole_parent = 1`): their
   amount is the parent's budget and nothing under them is budgeted.
 - **A parent with subcategories has two more lines of its own**, both with
-  the parent's `category_id`: Quicken's "Other" line, which has no flag, and
+  the parent's `category_id`: Quicken's "Other" line (`is_summary_row = 1`) and
   "Everything Else" (`is_everything_else = 1`). Either can be budgeted, and
   both count toward the rollup along with the subcategories' lines.
 - **Group membership is per year**, so a line can sit in a different group

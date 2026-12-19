@@ -11,14 +11,25 @@ from qdf_tools.tax_schedule import read_tax_schedule, write_tax_line_labels
 
 # Invented references and labels; the layout matches Quicken's TAX.SCD only in shape.
 TAX_SCD = (
-    "101 ABC Sample income line\r\n"
-    "102 ABC Sample expense line   \r\n"
+    "1 SNN Header with no level\r\n"
+    "100 SNN Sample schedule\r\n"
+    "101 LYA Sample income line\r\n"
+    "102 LNN Sample expense line   \r\n"
     "this line does not match\r\n"
-    "101 XYZ Duplicate that must lose\r\n"
+    "101 SYN Duplicate that must lose\r\n"
+    "150 PNP Sample part\r\n"
     "203 QWE Café allowance\r\n"
     "End\r\n"
 ).encode("cp1252")
-TAX_LABELS = {101: "Sample income line", 102: "Sample expense line", 203: "Café allowance"}
+TAX_LABELS = {
+    1: "Header with no level",
+    100: "Sample schedule",
+    101: "Sample income line",
+    102: "Sample expense line",
+    150: "Sample part",
+    203: "Café allowance",
+}
+TAX_LEVELS = {100: "section", 101: "line", 102: "line", 150: "part"}
 
 
 @pytest.fixture
@@ -52,6 +63,7 @@ def test_read_tax_schedule_keeps_the_first_line_per_reference(tmp_path):
     schedule = read_tax_schedule(path)
 
     assert schedule.labels == TAX_LABELS
+    assert schedule.levels == TAX_LEVELS
     assert schedule.sha256 == hashlib.sha256(TAX_SCD).hexdigest()
 
 
@@ -78,11 +90,11 @@ def test_write_tax_line_labels_leaves_absent_references_null(tmp_path, schedule)
         )
         write_tax_line_labels(connection, schedule)
         rows = connection.execute(
-            "SELECT name, tax_line_item_ref, tax_line_item_label FROM categories "
-            "WHERE tax_line_item_ref IS NOT NULL ORDER BY name"
+            "SELECT name, tax_line_item_ref, tax_line_item_label, tax_line_item_level "
+            "FROM categories WHERE tax_line_item_ref IS NOT NULL ORDER BY name"
         ).fetchall()
 
-    assert rows == [("Food", 101, "Sample income line"), ("Rent", 999, None)]
+    assert rows == [("Food", 101, "Sample income line", "line"), ("Rent", 999, None, None)]
 
 
 def test_export_fills_labels_and_hash_only_when_a_schedule_is_given(tmp_path, schedule):
@@ -94,18 +106,21 @@ def test_export_fills_labels_and_hash_only_when_a_schedule_is_given(tmp_path, sc
     export_qdb_financial_to_sqlite(source, without_labels)
 
     query = (
-        "SELECT name, tax_line_item_ref, tax_line_item_label FROM categories "
-        "WHERE tax_line_item_ref IS NOT NULL ORDER BY name"
+        "SELECT name, tax_line_item_ref, tax_line_item_label, tax_line_item_level "
+        "FROM categories WHERE tax_line_item_ref IS NOT NULL ORDER BY name"
     )
     with sqlite3.connect(with_labels) as db:
         assert db.execute(query).fetchall() == [
-            ("Food", 101, "Sample income line"),
-            ("Rent", 999, None),
+            ("Food", 101, "Sample income line", "line"),
+            ("Rent", 999, None, None),
         ]
         metadata = dict(db.execute("SELECT key, value FROM metadata"))
     assert metadata["tax_schedule_sha256"] == schedule.sha256
 
     with sqlite3.connect(without_labels) as db:
-        assert db.execute(query).fetchall() == [("Food", 101, None), ("Rent", 999, None)]
+        assert db.execute(query).fetchall() == [
+            ("Food", 101, None, None),
+            ("Rent", 999, None, None),
+        ]
         metadata = dict(db.execute("SELECT key, value FROM metadata"))
     assert "tax_schedule_sha256" not in metadata
