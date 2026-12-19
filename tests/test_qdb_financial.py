@@ -420,7 +420,8 @@ def test_write_qdb_account_status_rejects_old_header(tmp_path):
         write_qdb_account_status_to_sqlite(tmp_path, destination)
 
 
-def test_export_qdb_financial_always_excludes_internal_accounts(tmp_path):
+def test_export_excludes_internal_accounts_by_name_without_their_fields(tmp_path):
+    # No status sidecar and no 0x0a3 records: fall back to the US-English names.
     source = tmp_path / "extract"
     source.mkdir()
     (source / "qdb-type-0c6.bin").write_bytes(struct.pack("<II", 0x61, 0))  # no paychecks
@@ -432,18 +433,50 @@ def test_export_qdb_financial_always_excludes_internal_accounts(tmp_path):
     )
     (source / "qdb-type-134.bin").write_bytes(struct.pack("<II", 211, 0))
     (source / "qdb-account-map-134.bin").write_bytes(struct.pack("<4sIII", b"QATM", 1, 211, 0))
-    (source / "qdb-account-status.tsv").write_text(
-        "qdb_handle\taccount_type\taccount_subtype\tis_closed\tis_separate\t"
-        "is_hidden_in_bar\tis_hidden_in_list\n"
-        "1\t0\t0\t0\t0\t0\t0\n"
-        "2\t0\t0\t0\t0\t0\t0\n",
-        encoding="utf-8",
-    )
 
     destination = tmp_path / "financial.sqlite"
     assert export_qdb_financial_to_sqlite(source, destination) == 0
     with sqlite3.connect(destination) as connection:
         assert connection.execute("SELECT name FROM accounts").fetchall() == []
+        assert connection.execute("SELECT * FROM account_orphans").fetchall() == []
+
+
+def test_export_finds_internal_accounts_by_field_not_name(tmp_path):
+    # Invented, non-English names. The bill presentment placeholder (handle type 7,
+    # subtype 2) is only in the 0x0a3 records; the tax impact account (investing
+    # subtype 5) is in the status sidecar. "Tax Impact of 401(k) Accounts" is an
+    # ordinary brokerage here and stays.
+    source = tmp_path / "extract"
+    source.mkdir()
+    (source / "qdb-type-0c6.bin").write_bytes(struct.pack("<II", 0x61, 0))  # no paychecks
+    (source / "qdb-type-13c.bin").write_bytes(struct.pack("<II", 961, 0))
+    write_catalog(
+        source,
+        (0x0736, 3, "Platzhalter Rechnungen"),
+        (0x0501, 8, "Steuerauswirkung"),
+        (0x0502, 8, "Tax Impact of 401(k) Accounts"),
+    )
+    (source / "qdb-type-134.bin").write_bytes(struct.pack("<II", 211, 0))
+    (source / "qdb-account-map-134.bin").write_bytes(struct.pack("<4sIII", b"QATM", 1, 211, 0))
+    (source / "qdb-account-status.tsv").write_text(
+        "qdb_handle\taccount_type\taccount_subtype\tis_closed\tis_separate\t"
+        "is_hidden_in_bar\tis_hidden_in_list\n"
+        f"{0x0501}\t5\t5\t0\t0\t0\t0\n"
+        f"{0x0502}\t5\t0\t0\t0\t0\t0\n",
+        encoding="utf-8",
+    )
+    placeholder = bytearray(278)
+    struct.pack_into("<IH", placeholder, 0, 9001, 0x0736)
+    placeholder[0x66] = 2
+    (source / "qdb-type-0a3.bin").write_bytes(struct.pack("<II", 278, 1) + placeholder)
+
+    destination = tmp_path / "financial.sqlite"
+    export_qdb_financial_to_sqlite(source, destination)
+    with sqlite3.connect(destination) as connection:
+        assert connection.execute("SELECT name FROM accounts").fetchall() == [
+            ("Tax Impact of 401(k) Accounts",)
+        ]
+        assert connection.execute("SELECT * FROM account_orphans").fetchall() == []
 
 
 def test_export_keeps_catalog_accounts_missing_from_the_native_list(tmp_path):
@@ -455,7 +488,7 @@ def test_export_keeps_catalog_accounts_missing_from_the_native_list(tmp_path):
     (source / "qdb-type-13c.bin").write_bytes(struct.pack("<II", 961, 0))
     write_catalog(
         source,
-        (1, 3, "Tax Impact of 401(k) Accounts"),
+        (1, 8, "Tax Impact of 401(k) Accounts"),
         (5, 3, "Checking"),
         (6, 3, "ACCT_9"),
         (7, 1, "Food"),
@@ -465,7 +498,7 @@ def test_export_keeps_catalog_accounts_missing_from_the_native_list(tmp_path):
     (source / "qdb-account-status.tsv").write_text(
         "qdb_handle\taccount_type\taccount_subtype\tis_closed\tis_separate\t"
         "is_hidden_in_bar\tis_hidden_in_list\n"
-        "1\t0\t0\t0\t0\t0\t0\n"
+        "1\t5\t5\t0\t0\t0\t0\n"
         "5\t0\t0\t0\t0\t0\t0\n",
         encoding="utf-8",
     )
