@@ -3038,8 +3038,8 @@ def write_qdb_scheduled_transactions_to_sqlite(source: str | Path, destination: 
                 "INSERT INTO scheduled_transactions(qdb_qid, account_id, next_date, end_date, "
                 "remaining_payments, amount, stored_amount, amount_type, payee, memo, category, "
                 "category_id, transfer_account, frequency, method, entry_mode, lead_days, loan_id, "
-                "schedule_group, average_payment_count, list_state) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
+                "schedule_group, average_payment_count) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
                 "ON CONFLICT(qdb_qid) DO NOTHING",
                 (
                     qid,
@@ -3062,7 +3062,6 @@ def write_qdb_scheduled_transactions_to_sqlite(source: str | Path, destination: 
                     loan_id,
                     int(row.get("schedule_group") or 0) or None,
                     int(row.get("average_payment_count") or 0) or None,
-                    row.get("list_state") or None,
                 ),
             )
             if cursor.rowcount:

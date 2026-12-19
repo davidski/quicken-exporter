@@ -459,12 +459,12 @@ def test_decrypted_qdf_exports_schedule_details(tmp_path, monkeypatch):
     with sqlite3.connect(output) as connection:
         assert connection.execute(
             "SELECT qdb_qid, schedule_group, method, amount, "
-            "average_payment_count, list_state FROM scheduled_transactions ORDER BY 1"
+            "average_payment_count FROM scheduled_transactions ORDER BY 1"
         ).fetchall() == [
-            (80, 2, "Transaction Group", "-7.50", None, "normal"),
-            (81, None, "Repeating Payment", "-10.00", 3, "normal"),
-            (84, None, "Payment", "-10.00", None, "normal"),
-            (85, None, "Payment", "-10.00", None, "other"),
+            (80, 2, "Transaction Group", "-7.50", None),
+            (81, None, "Repeating Payment", "-10.00", 3),
+            (84, None, "Payment", "-10.00", None),
+            (85, None, "Payment", "-10.00", None),
         ]
         assert connection.execute(
             "SELECT position, amount FROM scheduled_transaction_amount_history ORDER BY position"

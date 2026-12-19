@@ -89,7 +89,7 @@ def test_paychecks_decode_lines_and_gross(tmp_path):
             (1, "gross_pay"),
             (2, "employee_deduction"),
             (6, "employer_contribution"),
-            (3, "tax_or_other_deduction"),
+            (3, None),
             (4, None),
         ]
 

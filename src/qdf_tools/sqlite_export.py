@@ -108,12 +108,11 @@ CREATE TABLE paycheck_splits (
     line_number INTEGER NOT NULL,
     target_qdb_handle INTEGER NOT NULL,
     line_type INTEGER NOT NULL,
-    -- Types 0, 4, 5 and 7 and up have no confirmed role and stay NULL.
+    -- Types 0, 3, 4, 5 and 7 and up have no confirmed role and stay NULL.
     line_type_name TEXT GENERATED ALWAYS AS (
         CASE line_type
             WHEN 1 THEN 'gross_pay'
             WHEN 2 THEN 'employee_deduction'
-            WHEN 3 THEN 'tax_or_other_deduction'
             WHEN 6 THEN 'employer_contribution'
         END
     ) VIRTUAL,
@@ -406,7 +405,6 @@ CREATE TABLE scheduled_transactions (
     lead_days INTEGER,
     schedule_group INTEGER CHECK (schedule_group BETWEEN 1 AND 14),
     average_payment_count INTEGER,
-    list_state TEXT CHECK (list_state IN ('normal', 'other')),
     loan_id INTEGER REFERENCES loans(id) ON DELETE SET NULL,
     amount_numeric REAL GENERATED ALWAYS AS (CAST(amount AS REAL)) VIRTUAL,
     stored_amount_numeric REAL GENERATED ALWAYS AS (CAST(stored_amount AS REAL)) VIRTUAL,

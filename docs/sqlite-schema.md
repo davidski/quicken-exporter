@@ -456,7 +456,7 @@ Saved paycheck definitions and their lines. Decoded from Quicken 27.1 only.
 | `account_id`, `category_id` | The resolved target. |
 | `target_qdb_handle` | Quicken's handle for the target. |
 | `line_type` | Quicken's line type. 1 counts toward gross, and 2 and 6 are 401(k) lines. Other values are unknown. |
-| `line_type_name` | Name of the line type: `gross_pay` (1), `employee_deduction` (2, a deduction or contribution, negative), `tax_or_other_deduction` (3, always a category, negative) or `employer_contribution` (6, a transfer to the plan account and an offsetting income line). `NULL` for other types, whose roles are not confirmed. |
+| `line_type_name` | Name of the line type: `gross_pay` (1), `employee_deduction` (2, a deduction or contribution, negative) or `employer_contribution` (6, a transfer to the plan account and an offsetting income line). `NULL` for other types, whose roles are not confirmed. |
 | `amount` | Line amount. |
 
 ### `scheduled_transactions`
@@ -484,7 +484,6 @@ schedule. Past instances are ordinary rows in `transactions`.
 | `loan_id` | → `loans.id` when this schedule is a loan's payment. |
 | `schedule_group` | Schedule group number 1-14, or `NULL` for none. A grouped schedule is a `Transaction Group` whose `amount` is the sum of the memorized transactions in that group. Not yet seen in a real file. |
 | `average_payment_count` | For `estimated` schedules, how many recent payments Quicken averages (the average uses the lesser of this and the stored history, see below). `NULL` when unset. |
-| `list_state` | `normal`, or `other` for a state Quicken stores but this export does not name (seen on a few live schedules). `NULL` if the extraction does not carry it. |
 | `qdb_qid` | Quicken's schedule ID. Unique. |
 
 A split schedule's lines are in `scheduled_transaction_splits`:

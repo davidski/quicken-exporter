@@ -612,8 +612,7 @@ line, its raw target handle, `line_type` and signed amount. Resolve
 `category_id` or `account_id` to the target name (`target_kind` is `category`
 or `account`). `target_kind = 'unresolved'` retains a target not present in
 either catalog. `line_type_name` names the confirmed types: `gross_pay` (1),
-`employee_deduction` (2, a deduction or contribution, negative),
-`tax_or_other_deduction` (3, always a category, negative) and
+`employee_deduction` (2, a deduction or contribution, negative) and
 `employer_contribution` (6, a transfer to the plan account plus an offsetting
 income line). It is `NULL` for the other types, whose roles are unknown. The
 layout was decoded from one Quicken build; treat values from other builds with
