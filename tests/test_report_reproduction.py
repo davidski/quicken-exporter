@@ -810,12 +810,89 @@ def test_investment_transactions_render_continuation_total_and_balance_rows(tmp_
     ]
 
 
+# (action, security, shares, price, amount, 0x0f8 cash legs, category, to Checking,
+#  expected lines between the opening balance and the total)
+_DAY = "2025-04-01|Brokerage"
+_ONE_ACTION_CASES = [
+    ("IntInc", None, "0", "0", "2.00", ("0.00", "2.00", "0.00"), "_IntInc", False,
+     [f"{_DAY}|IntInc|-Cash-||_IntInc|||||2.00||2.00"]),
+    ("DivX", 1, "0", "0", "3.00", ("0.00", "3.00", "-3.00"), None, True,
+     [f"{_DAY}|DivX|Fund|FND|_DivInc|||||3.00||3.00", "||||FND|[Checking]|||||-3.00||-3.00"]),
+    ("CGLong", 1, "0", "0", "5.00", ("0.00", "5.00", "0.00"), None, False,
+     [f"{_DAY}|CGLong|Fund|FND|_LT CapGnDst|||||5.00||5.00"]),
+    ("CGMid", 1, "0", "0", "4.00", ("0.00", "4.00", "0.00"), None, False,
+     [f"{_DAY}|CGMid|Fund|FND|_MT CapGnDst|||||4.00||4.00"]),
+    ("CGShortX", 1, "0", "0", "1.00", ("0.00", "1.00", "-1.00"), None, True,
+     [f"{_DAY}|CGShortX|Fund|FND|_ST CapGnDst|||||1.00||1.00",
+      "||||FND|[Checking]|||||-1.00||-1.00"]),
+    ("MiscInc", 1, "0", "0", "6.00", ("0.00", "6.00", "0.00"), "Other Income", False,
+     [f"{_DAY}|MiscInc|Fund|FND|Other Income|||||6.00||6.00"]),
+    ("MiscExpX", None, "0", "0", "-3.00", ("0.00", "-3.00", "3.00"), "Fees", True,
+     [f"{_DAY}|MiscExpX|-Cash-||Fees|||||-3.00||-3.00", "|||||[Checking]|||||3.00||3.00"]),
+    ("MargInt", None, "0", "0", "-0.50", ("0.00", "-0.50", "0.00"), None, False,
+     [f"{_DAY}|MargInt|-Cash-||_IntExp|||||-0.50||-0.50"]),
+    ("WithdrwX", None, "0", "0", "-7.00", ("0.00", "0.00", "-7.00"), None, True,
+     [f"{_DAY}|WithdrwX|-Cash-||[Checking]|||||-7.00||-7.00"]),
+    ("BoughtX", 1, "2", "10", "-20.00", ("-20.00", "0.00", "20.00"), None, True,
+     [f"{_DAY}|BoughtX|Fund|FND|[Checking]||10.000|2.000||-20.00|20.00",
+      "||||FND|[Checking]|||||20.00|0.00|20.00"]),
+    ("ReinvLg", 1, "0.5", "10", "5.00", ("-5.00", "5.00", "0.00"), None, False,
+     [f"{_DAY}|ReinvLg|Fund|FND|||10.000|0.500||-5.00|5.00",
+      "||||FND|_LT CapGnDst|||||5.00||5.00"]),
+    ("ReinvInt", 1, "0.1", "10", "1.00", ("-1.00", "1.00", "0.00"), None, False,
+     [f"{_DAY}|ReinvInt|Fund|FND|||10.000|0.100||-1.00|1.00",
+      "||||FND|_IntInc|||||1.00||1.00"]),
+    ("ShtSellX", 1, "-1", "10", "10.00", ("10.00", "0.00", "-10.00"), None, True,
+     [f"{_DAY}|ShtSellX|Fund|FND|[Checking]||10.000|-1.000||10.00|-10.00",
+      "||||FND|[Checking]|||||-10.00|0.00|-10.00"]),
+    ("CvrShrt", 1, "1", "8", "-8.00", ("-10.00", "2.00", "0.00"), None, False,
+     [f"{_DAY}|CvrShrt|Fund|FND|||8.000|1.000||-10.00|10.00",
+      "||||FND|_RlzdGain|||||2.00|0.00|2.00"]),
+    ("RtrnCap", 1, "0", "0", "4.00", ("4.00", "0.00", "0.00"), None, False,
+     [f"{_DAY}|RtrnCap|Fund|FND||||||4.00|-4.00"]),
+    ("RtrnCapX", 1, "0", "0", "4.00", ("4.00", "0.00", "-4.00"), None, True,
+     [f"{_DAY}|RtrnCapX|Fund|FND|[Checking]|||||4.00|-4.00",
+      "||||FND|[Checking]|||||-4.00|0.00|-4.00"]),
+    ("StkSplit", 1, "2", "0", "0.00", ("0.00", "0.00", "0.00"), None, False,
+     [f"{_DAY}|StkSplit|Fund|FND||||2.000"]),
+]  # fmt: skip
+
+
+@pytest.mark.parametrize(
+    ("action", "security", "shares", "price", "amount", "legs", "category", "moved", "expected"),
+    _ONE_ACTION_CASES,
+    ids=[case[0] for case in _ONE_ACTION_CASES],
+)
+def test_investment_transactions_render_each_action(
+    tmp_path, action, security, shares, price, amount, legs, category, moved, expected
+):
+    database = _investment_transactions_database(tmp_path)
+    with sqlite3.connect(database) as connection:
+        connection.execute("DELETE FROM transactions")
+        connection.execute("DELETE FROM investment_transactions")
+        connection.execute(
+            "INSERT INTO transactions VALUES (1, 1, '2025-04-01', ?, ?, NULL, NULL, NULL)",
+            (amount, category),
+        )
+        connection.execute(
+            "INSERT INTO investment_transactions VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (action, security, shares, price, amount, *legs, 12 if moved else None),
+        )
+    output = tmp_path / "investment.tsv"
+
+    reproduce_saved_report(database, "Investment test", output)
+    with output.open(newline="", encoding="utf-8") as stream:
+        rows = ["|".join(row).rstrip("|") for row in csv.reader(stream, delimiter="\t")]
+
+    assert rows[2:-2] == expected
+
+
 def test_investment_transactions_reject_unmodelled_action(tmp_path):
     database = _investment_transactions_database(tmp_path)
     with sqlite3.connect(database) as connection:
-        connection.execute("UPDATE investment_transactions SET transaction_type = 'RtrnCap'")
+        connection.execute("UPDATE investment_transactions SET transaction_type = 'Vest'")
 
-    with pytest.raises(UnsupportedReportError, match="RtrnCap"):
+    with pytest.raises(UnsupportedReportError, match="Vest"):
         reproduce_saved_report(database, "Investment test", tmp_path / "out.tsv")
 
 

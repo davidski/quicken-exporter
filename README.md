@@ -187,6 +187,8 @@ these report types:
 - Capital Gains and Investment Transactions. The opening and closing balance
   rows of Investment Transactions show the export's cash and market value,
   which can differ from Quicken's.
+  Employee stock option actions (Grant, Vest, Exercise, Expire, Reprice) and
+  Reminder rows are not rendered.
 
 For example:
 
