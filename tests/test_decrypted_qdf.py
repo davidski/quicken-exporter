@@ -409,10 +409,13 @@ def test_decrypted_qdf_exports_schedule_details(tmp_path, monkeypatch):
         ),
         (0x121, 81, 0, bytes(adjustments)),
         (0x158, 81, 0, bytes(skipped)),
-        # Schedule 82: a candidate and 83: a rejected proposal. Schedule 85 has state 1.
+        # Schedule 82: a candidate and 83: a rejected proposal. Schedules 85 and 86 have
+        # states 1 and 2, which are normal; 87 has an unknown state.
         *_schedule_records(82, {("<H", 0x20): (3,)}, account=checking),
         *_schedule_records(83, {("<H", 0x20): (4,)}, account=checking),
         *_schedule_records(85, {("<H", 0x20): (1,)}, account=checking),
+        *_schedule_records(86, {("<H", 0x20): (2,)}, account=checking),
+        *_schedule_records(87, {("<H", 0x20): (5,)}, account=checking),
         # Schedule 84: eleven lines in two records. Its adjustment list is ignored
         # because the flags do not say it is in use.
         *_schedule_records(84, account=checking),
@@ -433,6 +436,8 @@ def test_decrypted_qdf_exports_schedule_details(tmp_path, monkeypatch):
         ["0", "3", "normal"],
         ["0", "0", "candidate"],
         ["0", "0", "rejected"],
+        ["0", "0", "normal"],
+        ["0", "0", "normal"],
         ["0", "0", "normal"],
         ["0", "0", "other"],
     ]
@@ -465,6 +470,8 @@ def test_decrypted_qdf_exports_schedule_details(tmp_path, monkeypatch):
             (81, None, "Repeating Payment", "-10.00", 3),
             (84, None, "Payment", "-10.00", None),
             (85, None, "Payment", "-10.00", None),
+            (86, None, "Payment", "-10.00", None),
+            (87, None, "Payment", "-10.00", None),
         ]
         assert connection.execute(
             "SELECT position, amount FROM scheduled_transaction_amount_history ORDER BY position"
