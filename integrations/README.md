@@ -4,18 +4,20 @@ These scripts read an export's SQLite file and load it into another app. They
 are not part of the Windows bundle. Run them from the root of a source checkout.
 They only read the export.
 
-Both are experimental and best-effort. Each carries over accounts, categories,
-transactions with their splits and transfers, and investment activity, and the
-Sure script adds budgets. Both have been checked against a real Quicken file
-and the synthetic test data, and each comes with a script that compares
-balances after conversion. Neither has been tested in depth, and both apps
-change quickly, so expect to adjust a script for your file or a newer app
-version. Each section below lists what has and hasn't been checked.
+All three are experimental and best-effort. Each carries over accounts,
+categories, transactions with their splits and transfers, and investment
+activity, and the Sure script adds budgets. Sure and Monize have been checked
+against a real Quicken file and the synthetic test data. GnuCash has been
+checked only against the synthetic test data, in GnuCash 5 in Docker. Each comes
+with a script that compares balances after conversion. None has been tested in
+depth, and the apps change, so expect to adjust a script for your file or a
+newer app version. Each section below lists what has and hasn't been checked.
 
 | App | Status | Folder |
 |---|---|---|
 | [Sure](https://sure.am) | Experimental | [`sure/`](sure/) |
 | [Monize](https://github.com/kenlasko/monize) | Experimental | [`monize/`](monize/) |
+| [GnuCash](https://gnucash.org) | Experimental | [`gnucash/`](gnucash/) |
 
 ## Sure (experimental)
 
@@ -213,3 +215,77 @@ nightly upload ever shows every row as new, that is the cause.
 
 Import into an empty Monize profile the first time. A profile that already has
 KMyMoney data without sync keys needs Monize's start-fresh option.
+
+## GnuCash (experimental)
+
+[GnuCash](https://gnucash.org) is a desktop double-entry accounting app.
+`quicken_to_gnucash.py` writes a new GnuCash book in GnuCash's SQLite format,
+which GnuCash opens directly. It uses only Python's standard library, so it
+needs neither GnuCash nor piecash. It is experimental: it has been checked
+against the synthetic test data in GnuCash 5.10, not against a real Quicken
+file. Expect to adjust it.
+
+### What it imports
+
+| Export | GnuCash book |
+|---|---|
+| Accounts | Accounts under `Assets` and `Liabilities`. Banking becomes Bank, cash becomes Cash, credit card becomes Credit Card and loan becomes Liability. Investment, house, vehicle and other asset accounts become Asset. Hidden accounts are hidden. Closed accounts are hidden and made placeholders, so they take no new transactions. |
+| Categories | An income and expense tree under `Income` and `Expenses`, nested as in Quicken. A category takes its top-level category's income or expense type. Hidden categories are hidden. |
+| Transactions and splits | Transactions with one split per account or category, memos, check numbers, and cleared (`c`) or reconciled (`y`) state. |
+| Linked transfers | One transaction with a split in each account, including a split line's transfer, with its counterpart row folded into the parent. |
+| Opening balances | A split against `Equity:Opening Balances`. |
+| Securities, prices | Commodities in the `Quicken` namespace, with the ticker (or the name), full name and CUSIP field, and their full price history in USD |
+| Investment accounts | The Asset account holds the cash. Each security gets a child Stock or Mutual Fund account that holds its shares. |
+| Investment actions | Buys, sells and short sells, reinvestments, income (dividends, interest, capital gains, return of capital, other income), shares added and removed, and stock splits, with share quantities. A stock split adds the shares that the ratio implies. Cash moves and the cash side of `X` actions are ordinary transfers. |
+
+### Limits
+
+- **New book only.** The converter writes a new file and refuses to
+  overwrite one. It cannot update a book you have changed in GnuCash.
+- **Imbalance-USD.** Rows that Quicken leaves without a category, transfers
+  whose other leg is missing or does not match, and split lines with neither a
+  category nor a matched transfer are balanced against `Imbalance-USD`, as
+  GnuCash does for an unbalanced entry. The converter prints a count of each.
+- **Investment income** goes to its category when the register row has one,
+  and otherwise to `Income:Investment Income`, because Quicken's investment
+  rows usually have none.
+- **Cost basis and gains.** Added and removed shares carry no cost, and a
+  sale's value is its proceeds. The book has no lots, so it records no
+  realized gains; GnuCash's Lot Viewer can assign lots and record them. Share
+  counts and cash match the export. Gains and cost basis do not.
+- **Commissions** are part of the trade's amount, not a separate fee split.
+- **Order within a day.** Investment actions are replayed in date order, then
+  in export id order. The shares a stock split adds can differ if a split and
+  a trade of the same security fall on the same day.
+- **Reconcile dates.** A reconciled split's reconcile date is its posting date,
+  because Quicken does not store when each transaction was reconciled.
+- **Skipped:** tags (GnuCash has none), budgets, scheduled transactions, saved
+  reports, attachments, notes and flags, lots, loan terms, credit limits,
+  Home Inventory data, and investment actions with neither shares nor cash.
+- **Currency:** everything is USD.
+
+### Run it
+
+1. Convert the export:
+
+   ```sh
+   python3 integrations/gnucash/quicken_to_gnucash.py quicken.sqlite quicken.gnucash
+   ```
+
+2. Check the book against the export:
+
+   ```sh
+   python3 integrations/gnucash/compare_balances.py quicken.sqlite quicken.gnucash
+   ```
+
+   It adds up every account's splits from the book's tables and prints each
+   account balance and holding that differs from the export, then a count.
+
+3. Open `quicken.gnucash` in GnuCash with **File > Open**.
+
+To check the book in GnuCash itself without installing it, run
+`integrations/gnucash/docker/run.sh` with Docker. It builds a GnuCash 5 image,
+converts the synthetic test export (or the export you pass), runs
+`compare_balances.py`, opens the book read-only with GnuCash's Python bindings,
+and compares GnuCash's own balances, share counts and posting dates with the
+export. Then it runs the Balance Sheet report with `gnucash-cli`.
