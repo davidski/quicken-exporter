@@ -9,7 +9,8 @@ importer. It is meant for a **mirror**: export nightly, upload the new file, and
 Monize's sync adds and updates what changed. It is experimental: it has been
 checked against one real Quicken file and the synthetic test, and that file has
 been read by Monize's own parser, but not imported into a running Monize. Expect
-to adjust it.
+to adjust it. The file is in KMyMoney's format, but it has not been opened in
+KMyMoney itself.
 
 ## What it imports
 
