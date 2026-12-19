@@ -16,6 +16,7 @@ The parent `SKILL.md` names the supported table families. Use these focused quer
 - [Category hierarchy and transfer pairing](#category-hierarchy-and-transfer-pairing)
 - [Transaction, investment, and balance provenance](#transaction-investment-and-balance-provenance)
 - [Budgets](#budgets)
+- [Paycheck definitions](#paycheck-definitions)
 - [Loans](#loans)
 - [Saved reports](#saved-reports)
 - [Source-family reconciliation](#source-family-reconciliation)
@@ -549,7 +550,35 @@ This sums a calendar year. For the budget year Quicken shows (for example
 categories that are not in the budget and their subtrees, which Quicken does
 not list; drop them to match Quicken's totals.
 
-### Paycheck definitions
+Alternatively, read only the rollup rows for top-level parents;
+each equals its own rows plus its in-budget descendants' rows. `target_qdb_handle` can be a category, account, paycheck or budget-group
+handle; `budgets.target_kind` says which. `budget_lines.account_id` and
+`account_name` resolve transfer, loan and savings-goal targets (an orphaned
+account has a name but no id); use them instead of joining by hand.
+Use `budget_lines.category_status` to classify each line
+instead of guessing: `category`, `group` (a `:ZZZZZ` sentinel, `category_name`
+is its parent), `account` (a transfer, loan, or savings-goal account),
+`orphaned_account` (a transfer or savings goal whose handle is only in
+`account_orphans`, an account Quicken no longer lists, likely deleted, with
+no `accounts` row),
+`paycheck` (`paycheck_name` is set), `budget_group` (a group row,
+`budgets.is_group_row = 1`; its handle is a group ID, not a target), or `unresolved` (the handle
+is missing from the table its kind names, or the kind is unknown).
+`category_name` is NULL for every status except `category` and `group`. What a
+group row's amounts mean is not decoded; leave `budget_group` rows out of
+per-target sums unless you have checked them.
+`unresolved` rows keep their `budget_amount`; include or exclude them
+explicitly and say which you did.
+
+Budget groups: `budgets.group_name` (also in `budget_lines`)
+names each line's group for that budget year: a category group from
+`category_groups`, or Quicken's fixed `Paychecks`, `Loan Payments` or
+`Savings Goals`. It is `NULL` when `group_id` is 0 (no group) or the category
+group was deleted. Group by `group_name` for a budget-by-group view, not by
+`categories.group_id`: a line's budget group can differ from its category's
+current group.
+
+## Paycheck definitions
 
 `paychecks` contains native definitions keyed by `qdb_handle`, the paycheck ID
 that budget rows reference (`record_qid` is the record's own QDB ID, a different
@@ -610,34 +639,6 @@ FROM paychecks AS p
 LEFT JOIN paycheck_splits AS i ON i.paycheck_qdb_handle = p.qdb_handle
 ORDER BY p.name, p.qdb_handle, i.line_number;
 ```
-
-Alternatively, read only the rollup rows for top-level parents;
-each equals its own rows plus its in-budget descendants' rows. `target_qdb_handle` can be a category, account, paycheck or budget-group
-handle; `budgets.target_kind` says which. `budget_lines.account_id` and
-`account_name` resolve transfer, loan and savings-goal targets (an orphaned
-account has a name but no id); use them instead of joining by hand.
-Use `budget_lines.category_status` to classify each line
-instead of guessing: `category`, `group` (a `:ZZZZZ` sentinel, `category_name`
-is its parent), `account` (a transfer, loan, or savings-goal account),
-`orphaned_account` (a transfer or savings goal whose handle is only in
-`account_orphans`, an account Quicken no longer lists, likely deleted, with
-no `accounts` row),
-`paycheck` (`paycheck_name` is set), `budget_group` (a group row,
-`budgets.is_group_row = 1`; its handle is a group ID, not a target), or `unresolved` (the handle
-is missing from the table its kind names, or the kind is unknown).
-`category_name` is NULL for every status except `category` and `group`. What a
-group row's amounts mean is not decoded; leave `budget_group` rows out of
-per-target sums unless you have checked them.
-`unresolved` rows keep their `budget_amount`; include or exclude them
-explicitly and say which you did.
-
-Budget groups: `budgets.group_name` (also in `budget_lines`)
-names each line's group for that budget year: a category group from
-`category_groups`, or Quicken's fixed `Paychecks`, `Loan Payments` or
-`Savings Goals`. It is `NULL` when `group_id` is 0 (no group) or the category
-group was deleted. Group by `group_name` for a budget-by-group view, not by
-`categories.group_id`: a line's budget group can differ from its category's
-current group.
 
 ## Loans
 
