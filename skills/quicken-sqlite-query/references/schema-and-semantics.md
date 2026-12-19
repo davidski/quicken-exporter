@@ -6,7 +6,6 @@ The parent `SKILL.md` names the supported table families. Use these focused quer
 
 - [Inventory](#inventory)
 - [Transaction analysis](#transaction-analysis)
-- [Budgets and reports](#budgets-and-reports)
 - [Evidence boundaries](#evidence-boundaries)
 - [Export-specific provenance](#export-specific-provenance)
 - [Account details](#account-details)
@@ -73,12 +72,6 @@ report output. Join through `accounts` and apply
 `a.is_closed = 0 AND a.is_separate = 0`; remove only the requested predicate
 when opting into one class. Do not assume that a saved report's account
 selection overrides this default.
-
-## Budgets and reports
-
-Inspect report definitions and budget periods before trusting a saved report total. Check whether a report stores filters, an expression, cached results, or only metadata. Reproduce the report from ledger rows when possible and compare the reproduced scope with the saved definition. State when a report cannot be reconstructed because the extract lacks category, account, split, or period detail.
-
-For budgets, identify the budget, period grain, category/account dimension, and whether amounts are planned, actual, or variance. Do not compare budget and actual totals until their date range, sign convention, and category hierarchy are aligned.
 
 ## Evidence boundaries
 
@@ -492,6 +485,8 @@ investment materialization, not ordinary signed share deltas.
 
 ## Budgets
 
+Identify the budget, period grain, category/account dimension, and whether amounts are planned, actual, or variance. Do not compare budget and actual totals until their date range, sign convention, and category hierarchy are aligned.
+
 `year` and `month` are the calendar month of each amount.
 A budget can start in any month: `budget_date` is the first day of each budget
 year and `fiscal_year` is Quicken's label for it, the calendar year for a
@@ -663,6 +658,8 @@ principal to the loan register; interest is a category line on the paying
 account. Label any amortization you compute as your own.
 
 ## Saved reports
+
+Inspect report definitions and budget periods before trusting a saved report total. Check whether a report stores filters, an expression, cached results, or only metadata. Reproduce the report from ledger rows when possible and compare the reproduced scope with the saved definition. State when a report cannot be reconstructed because the extract lacks category, account, split, or period detail.
 
 Report extraction is optional. When present, start with the readable view:
 
