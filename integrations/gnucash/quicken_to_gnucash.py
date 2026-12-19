@@ -248,17 +248,25 @@ def convert(db, book):
             slot(lazy["opening"], "equity-type", "opening-balance")
         return lazy["opening"]
 
-    def imbalance():
-        if "imbalance" not in lazy:  # where GnuCash itself puts an unbalanced remainder
-            lazy["imbalance"] = account(gid("imbalance"), "Imbalance-USD", "BANK", root)
-        return lazy["imbalance"]
+    def made(key, name, typ, parent):
+        if key not in lazy:
+            lazy[key] = account(gid(key), name, typ, parent)
+        return lazy[key]
 
-    def investment_income():
-        if "income" not in lazy:
-            lazy["income"] = account(
-                gid("investment income"), "Investment Income", "INCOME", top["Income"]
-            )
-        return lazy["income"]
+    # Where GnuCash itself puts an unbalanced remainder: only what the export can't explain.
+    imbalance = lambda: made("imbalance", "Imbalance-USD", "BANK", root)  # noqa: E731
+    investment_income = lambda: made(  # noqa: E731
+        "investment income", "Investment Income", "INCOME", top["Income"]
+    )
+    # A row Quicken itself leaves uncategorized: no category and no transfer account.
+    uncategorized = lambda: made(  # noqa: E731
+        "uncategorized", "Uncategorized", "EXPENSE", top["Expenses"]
+    )
+    # Cash an investment action moves to or from no account at all (a BoughtX, XIn or similar
+    # with an empty transfer account): it enters or leaves the file, like an owner's equity.
+    untracked = lambda: made(  # noqa: E731
+        "untracked transfers", "Untracked Transfers", "EQUITY", top["Equity"]
+    )
 
     # --- accounts --------------------------------------------------------------------------
     acct, closed = {}, {}  # db id -> GUID; db id -> (hidden, placeholder)
@@ -387,30 +395,70 @@ def convert(db, book):
             and b["transfer_transaction_id"] == t["id"]
             and b["account_id"] != t["account_id"]
             and F(b["amount"]) == -F(t["amount"])
-            and b["transaction_date"] == t["transaction_date"]
-        ):
+        ):  # the two legs can be dated days apart; the transaction takes the earlier date
             return b
         return None
 
-    absorbed, line_cp = set(), {}  # row ids consumed; (parent id, line number) -> counterpart row
+    # A transfer row that names the other account but has no link to a row there.
+    loose = defaultdict(list)  # (account id, date) -> rows
+    for t in tx.values():
+        if t["transfer_account_id"] is not None and t["transfer_transaction_id"] is None:
+            loose[t["account_id"], t["transaction_date"]].append(t)
+    # Row ids consumed; (parent id, line number) -> (counterpart row, its amount for the line).
+    absorbed, line_cp = set(), {}
     for pidx, ls in lines.items():
-        used = set()
-        for pass_ in (0, 1):
+        day, home = tx[pidx]["transaction_date"], tx[pidx]["account_id"]
+        # Rows that point back at the split (by the line's own link first), then loose rows in
+        # the line's account that name the split's account (a paycheck's 401(k) deposit).
+        for pass_ in (0, 1, 2):
             for s in ls:
                 if s["transfer_account_id"] is None or (pidx, s["line_number"]) in line_cp:
                     continue
-                for c in back[pidx]:
+                pool = back[pidx] if pass_ < 2 else loose[s["transfer_account_id"], day]
+                for c in pool:
                     if (
-                        c["id"] not in used
+                        c["id"] not in absorbed
                         and c["account_id"] == s["transfer_account_id"]
                         and F(c["amount"]) == -F(s["amount"])
-                        and c["transaction_date"] == tx[pidx]["transaction_date"]
-                        and (pass_ == 1 or c["id"] == s["transfer_transaction_id"])
+                        and c["transaction_date"] == day
+                        and (pass_ != 0 or c["id"] == s["transfer_transaction_id"])
+                        and (pass_ != 2 or c["transfer_account_id"] == home)
                     ):
-                        used.add(c["id"])
-                        line_cp[pidx, s["line_number"]] = c
+                        absorbed.add(c["id"])
+                        line_cp[pidx, s["line_number"]] = c, -F(s["amount"])
                         break
-        absorbed |= used
+        # Quicken keeps one row for several lines to the same account (principal plus extra
+        # principal to a loan), for their sum.
+        rest = defaultdict(list)
+        for s in ls:
+            if s["transfer_account_id"] is not None and (pidx, s["line_number"]) not in line_cp:
+                rest[s["transfer_account_id"]].append(s)
+        for aid, group in rest.items():
+            total = sum(F(s["amount"]) for s in group)
+            for c in back[pidx]:
+                if (
+                    c["id"] not in absorbed
+                    and c["account_id"] == aid
+                    and F(c["amount"]) == -total
+                    and c["transaction_date"] == day
+                ):
+                    absorbed.add(c["id"])
+                    line_cp.update(((pidx, s["line_number"]), (c, -F(s["amount"]))) for s in group)
+                    group.clear()
+                    break
+            # A line and the one row there that names the split's account, amounts differing:
+            # Quicken keeps each side's own amount, so the difference goes to Imbalance-USD.
+            cands = [
+                c
+                for c in back[pidx] + loose[aid, day]
+                if c["id"] not in absorbed
+                and c["account_id"] == aid
+                and c["transaction_date"] == day
+                and c["transfer_account_id"] == home
+            ]
+            if len(group) == 1 and len(cands) == 1:
+                absorbed.add(cands[0]["id"])
+                line_cp[pidx, group[0]["line_number"]] = cands[0], F(cands[0]["amount"])
     paired = {t["id"] for t in tx.values() if partner(t)}
     linked = lambda t: t["id"] in paired or t["id"] in absorbed  # noqa: E731
 
@@ -429,19 +477,21 @@ def convert(db, book):
     # Investment actions, in date order, so a stock split can scale the shares held before it.
     held = defaultdict(Fraction)  # (db account id, db security id) -> shares
 
-    def shares_split(i, shares, value, action, base):
-        held[i["account_id"], i["security_id"]] += shares
-        return sp(stock(i["account_id"], i["security_id"]), value, shares, action=action, t=base)
+    def shares_split(i, shares, value, action, base, sid=None):
+        k = i["account_id"], sid or i["security_id"]
+        held[k] += shares
+        return sp(stock(*k), value, shares, action=action, t=base)
 
-    claimed = set()
-    for i in rows(
-        "select * from investment_transactions order by transaction_date, register_key, id"
-    ):
+    claimed, moves = set(), set()  # register rows written here; rows of plain cash actions
+    invs = rows("select * from investment_transactions order by transaction_date, register_key, id")
+    x_rows = {i["transaction_id"] for i in invs if i["transaction_type"] in X_LEG}
+    for i in invs:
         t, kind = tx.get(i["transaction_id"]), i["transaction_type"]
         if t is None:
             warn["investment row without register row skipped"] += 1
             continue
         if kind in CASH_MOVE:
+            moves.add(t["id"])
             continue
         x = kind in X_LEG
         cashless = x and not linked(t)
@@ -449,8 +499,25 @@ def convert(db, book):
             claimed.add(t["id"])
         shares, ia, sid = F(i["shares"]), F(i["investment_amount"]), i["security_id"]
         gross = c = -ia if kind == "RtrnCap" else ia  # the action's own cash effect
+        out_leg = []  # the transfer when no account was named: cash from outside the file
         if cashless:  # no partner row carries the transfer, so net it against the trade
-            c += F(i["cash_transfer_leg"])
+            leg = F(i["cash_transfer_leg"])
+            c += leg
+            b = tx.get(t["transfer_transaction_id"])
+            if (
+                b
+                and b["transfer_transaction_id"] == t["id"]
+                and not linked(b)
+                and b["id"] not in x_rows
+                and leg
+            ):
+                # The other leg points back, but this row's amount is its net cash (an
+                # IntIncX paid out the same day nets to 0), so the two never paired.
+                out_leg = [cash(b)]
+                claimed.add(b["id"])
+            elif leg and t["transfer_account_id"] is None:
+                out_leg = [sp(untracked(), -leg, t=t)]
+                warn[f"{kind} with no transfer account (cash in Untracked Transfers)"] += 1
         a = [cash(t, c)] if c else []
         key = gid("investment", t["qdb_register_ref"])
         what = f"{kind} {secs[sid]['name']}" if sid in secs else kind
@@ -458,22 +525,37 @@ def convert(db, book):
         if kind in SHARES_ONLY and shares != 0 and sid in secs:
             emit(t, key, [shares_split(i, shares, Fraction(0), kind, t)], what, desc)
         elif kind == "StkSplit" and shares > 0 and sid in secs:  # shares holds the ratio
-            pos = held[i["account_id"], sid]
-            added = Fraction(round(pos * (shares - 1) * SHARE), SHARE)
-            emit(t, key, [shares_split(i, added, Fraction(0), "Split", t)], what, desc)
-        elif kind in REINVEST and shares > 0 and ia > 0 and sid in secs:
-            counter = cat.get(t["category_id"]) or investment_income()
-            s = [shares_split(i, shares, ia, "Buy", t), sp(counter, -ia, t=t)]
+            # Quicken splits every holding in the account with the security's symbol, such as
+            # an ESPP lot entered as its own security.
+            aid, sym = i["account_id"], secs[sid]["symbol"]
+            same = {sid} | {
+                s2 for a2, s2 in held if a2 == aid and sym and secs[s2]["symbol"] == sym
+            }
+            s = []
+            for s2 in sorted(same, key=sec_guid.get):  # stable across exports
+                added = Fraction(round(held[aid, s2] * (shares - 1) * SHARE), SHARE)
+                if added or s2 == sid:
+                    s.append(shares_split(i, added, Fraction(0), "Split", t, s2))
             emit(t, key, s, what, desc)
-        elif kind in TRADE and shares != 0 and sid in secs:
-            value = -gross if gross * shares < 0 else Fraction(0)
+        elif kind in REINVEST and shares > 0 and ia >= 0 and sid in secs:
+            # A money-market fund can reinvest a dividend under a cent: shares for $0.00.
+            counter = cat.get(t["category_id"]) or investment_income()
+            s = [shares_split(i, shares, ia, "Buy", t)] + ([sp(counter, -ia, t=t)] if ia else [])
+            emit(t, key, s, what, desc)
+        elif kind in TRADE and (shares != 0 or gross != 0) and sid in secs:
+            # A buy or sale of 0 shares for cash changes the holding's cost basis only.
+            value = -gross if gross * shares < 0 or shares == 0 else Fraction(0)
             if gross and not value:
                 warn["trade cash and shares disagree in sign"] += 1
-            action = "Buy" if shares > 0 else "Sell"
-            emit(t, key, a + [shares_split(i, shares, value, action, t)], f"{kind} trade", desc)
-        elif kind in INCOME | IX and c != 0:
+            action = "Buy" if shares > 0 or (shares == 0 and gross < 0) else "Sell"
+            s = a + [shares_split(i, shares, value, action, t)] + out_leg
+            emit(t, key, s, f"{kind} trade", desc)
+        elif kind in INCOME | IX and gross != 0:
             counter = cat.get(t["category_id"]) or investment_income()
-            emit(t, key, a + [sp(counter, -c, t=t)], what, desc)
+            s = a + [sp(counter, -gross, t=t)] + out_leg
+            if shares and sid in secs:  # income paid in shares as well as cash
+                s.append(shares_split(i, shares, Fraction(0), "Buy", t))
+            emit(t, key, s, what, desc)
         elif a and kind not in SHARES_ONLY:  # a trade or income row without shares: plain cash
             counter = cat.get(t["category_id"])
             emit(t, key, a + ([sp(counter, -c, t=t)] if counter else []), f"{kind} row", desc)
@@ -481,31 +563,49 @@ def convert(db, book):
             warn[f"{kind} row with no shares or cash skipped"] += 1
 
     # Register rows: one transaction each, a linked pair or a split and its counterparts in one.
+    order = lambda r: (r["transaction_date"], r["qdb_register_ref"])  # noqa: E731
     for t in tx.values():
         if t["id"] in absorbed or t["id"] in claimed:
             continue
         b = partner(t)
         if b and b["id"] in claimed:
             b = None
-        if b and t["qdb_register_ref"] > b["qdb_register_ref"]:
-            continue  # the pair is written from its lower register reference
-        s, why = [cash(t)], "uncategorized row"
+        if b and order(t) > order(b):
+            continue  # the pair is written from its earlier row
+        s, why = [cash(t)], "transfer without a matching row"
         if b:
             s.append(cash(b))
         elif t["id"] in lines:
-            why = "split line without category or matched transfer"
+            why = "split transfer line without a matching row"
             for ln in lines[t["id"]]:
-                c = line_cp.get((t["id"], ln["line_number"]))
+                c, amount = line_cp.get((t["id"], ln["line_number"]), (None, None))
                 if c is not None:
-                    s.append(cash(c))
-                elif ln["category_id"] in cat and ln["transfer_account_id"] is None:
-                    s.append(sp(cat[ln["category_id"]], -F(ln["amount"]), memo=ln["memo"], t=t))
+                    s.append(sp(acct[c["account_id"]], amount, t=c))
+                    if amount != -F(ln["amount"]):
+                        why = "split line and its transfer row disagree in amount"
+                elif ln["transfer_account_id"] == t["account_id"]:  # an opening balance line
+                    s.append(sp(opening(), -F(ln["amount"]), memo=ln["memo"], t=t))
+                elif ln["transfer_account_id"] is None:
+                    counter = cat.get(ln["category_id"])
+                    if counter is None and F(ln["amount"]):
+                        warn["uncategorized split line (in Uncategorized)"] += 1
+                        counter = uncategorized()
+                    if counter:
+                        s.append(sp(counter, -F(ln["amount"]), memo=ln["memo"], t=t))
         elif t["transfer_account_id"] == t["account_id"] and t["transfer_transaction_id"] is None:
             s.append(sp(opening(), -F(t["amount"]), t=t))
         elif t["category_id"] in cat:
             s.append(sp(cat[t["category_id"]], -F(t["amount"]), t=t))
         elif t["transfer_account_id"] is not None:
-            why = "transfer without a matching row"
+            pass  # the other account has no row for it: the remainder goes to Imbalance-USD
+        elif not F(t["amount"]):
+            pass
+        elif t["id"] in moves:  # an XIn, XOut or similar that names no account
+            s.append(sp(untracked(), -F(t["amount"]), t=t))
+            warn["cash move with no transfer account (in Untracked Transfers)"] += 1
+        else:
+            s.append(sp(uncategorized(), -F(t["amount"]), t=t))
+            warn["uncategorized row (in Uncategorized)"] += 1
         emit(t, gid("transaction", t["qdb_register_ref"]), s, why)
 
     # --- write transactions --------------------------------------------------------------------

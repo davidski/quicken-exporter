@@ -6,7 +6,8 @@ Usage: compare_balances.py quicken.sqlite book.gnucash
 Adds up every account's split quantities in the book and compares them with the export: each
 account's balance (an investment account's own balance is its cash) and each holding's share
 count. It reads the book's SQLite tables directly, not through GnuCash. Prints one line per
-difference and exits 1 if there is any.
+difference and exits 1 if there is any. Also prints the balance of Imbalance-USD and how many
+transactions touch it: what the converter could not place, which the balances alone can hide.
 """
 
 import sqlite3
@@ -70,6 +71,15 @@ def from_db(db):
     return names, holdings
 
 
+def imbalance(book):
+    """Return Imbalance-USD's balance and the number of transactions with a split in it."""
+    splits = book.execute(
+        "select s.tx_guid, s.quantity_num, s.quantity_denom from splits s"
+        " join accounts a on a.guid = s.account_guid where a.name = 'Imbalance-USD'"
+    ).fetchall()
+    return sum((Fraction(n, d) for _, n, d in splits), Fraction(0)), len({g for g, _, _ in splits})
+
+
 def compare(db, book):
     """Return a list of differences between the book's balances and the export's."""
     (bn, bh), (dn, dh) = from_book(book), from_db(db)
@@ -92,6 +102,8 @@ def main():
     diffs = compare(db, book)
     print("\n".join(diffs))
     print(f"{len(diffs)} difference(s)")
+    balance, count = imbalance(book)
+    print(f"Imbalance-USD: {float(balance):.2f} in {count} transaction(s)")
     sys.exit(1 if diffs else 0)
 
 
