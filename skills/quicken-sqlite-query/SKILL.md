@@ -98,7 +98,9 @@ before using them and report deliberate differences:
   `transaction_attachments`
 - Downloads and investments: `transaction_downloads`, `investment_transactions`,
   `securities`, `security_prices`, `security_lot_sales`
-- Scheduled: `scheduled_transactions`, `scheduled_transaction_splits`
+- Scheduled: `scheduled_transactions`, `scheduled_transaction_splits`,
+  `scheduled_transaction_amount_history`, `scheduled_transaction_skipped_occurrences`,
+  `scheduled_transaction_adjustments`
   (upcoming bills/deposits; not posted ledger rows)
 - Balances: `banking_account_balance_periods`,
   `investment_account_balance_periods`,

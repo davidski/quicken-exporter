@@ -88,12 +88,25 @@ SECURITY_TYPE_TABLE = 0x36  # 32 six-byte entries: name string ID u32, flags u8,
 # Scheduled transactions: 0x0fc (register layout), 0x105 body, 0x100 split lines
 # (0x0b3 layout) and 0x0fd companion (0x0f8 layout), all keyed by schedule ID.
 SCHEDULE, SCHEDULE_BODY, SCHEDULE_SPLITS, SCHEDULE_COMPANION = 0x0FC, 0x105, 0x100, 0x0FD
+# Per-occurrence adjustments and the skipped-occurrence list; the +0x66 flags of the 0x105 body
+# say whether the records are in use. Memorized rows (0x106) and their flag words (0x10f)
+# make up the members of a schedule group.
+SCHEDULE_ADJUSTMENTS, SCHEDULE_SKIPPED = 0x121, 0x158
+MEMORIZED, MEMORIZED_FLAGS = 0x106, 0x10F
+HAS_ADJUSTMENTS, HAS_SKIPPED = 0x80, 0x1000  # 0x105 +0x66 bits 7 and 12
+SCHEDULE_MAX_LINES = 251  # FillSplitTxnInfo stops at 251 lines, 10 per record
 CREDIT_CARD_FAMILY = 4  # 0x080 +4
 SCHEDULE_COLUMNS = (
     "qid\taccount\ttransfer_account\tcategory\tnext_date\tend_date\tremaining_payments\t"
     "amount_cents\tstored_amount_cents\tamount_type\tpayee\tmemo\tfrequency\tmethod\t"
-    "lead_days\tremind_type\tis_loan_payment"
+    "lead_days\tremind_type\tis_loan_payment\tschedule_group\tdelivery_method\t"
+    "average_payment_count\tlist_state"
 )
+SCHEDULE_AMOUNT_COLUMNS = "qid\tposition\tamount_cents"
+SCHEDULE_ADJUSTMENT_COLUMNS = "qid\tline\tscheduled_date\tnew_date\tamount_cents\tcategory"
+SCHEDULE_SKIPPED_COLUMNS = "qid\tline\toccurrence_date\tamount_cents"
+# 0x105 u16 +0x20 list state; 1 and 2 are not decoded.
+LIST_STATE = {0: "normal", 3: "candidate", 4: "rejected"}
 # 0x105 u32 +0x6A frequency code; a callable takes the i16 interval at +0x84.
 FREQUENCY = {
     0: "Only Once",
@@ -110,10 +123,11 @@ FREQUENCY = {
     13: lambda n: f"Every {n} days" if n > 1 else "Daily",
 }
 # 0x105 u8 +0x10 transaction type, with 11/12/13 reordered, then named.
-# ponytail: type 5 is named by Quicken at run time; unseen, so written empty.
+# Type 5 is "Repeating Payment"; a live schedule may be named by Quicken at run time.
 METHOD = dict(
     enumerate(
-        "Payment,Deposit,Printed Check,Transaction Group,Online Payment,,Customer Invoice,"
+        "Payment,Deposit,Printed Check,Transaction Group,Online Payment,Repeating Payment,"
+        "Customer Invoice,"
         "Vendor Invoice,Customer Payment,Vendor Payment,Bill Manager,Transfer,Investment Txn,"
         "Paycheck Deposit,Dividend Deposit,Interest Deposit".split(",")
     )
@@ -327,13 +341,75 @@ def _schedule_date(day: int, month: int, year: int) -> str:
     return f"{year + 1900 if year < 1900 else year:04}-{month:02}-{day:02}"
 
 
+def _schedule_lines(records: dict[tuple[int, int], tuple[int, bytes]], qid: int) -> list[bytes]:
+    """Split lines of a schedule: records ``(qid, 0), (qid, 1), ...`` until one is missing."""
+    lines: list[bytes] = []
+    seq = 0
+    while (qid, seq) in records and len(lines) < SCHEDULE_MAX_LINES:
+        body = records[(qid, seq)][1].ljust(778, b"\0")
+        count = max(0, min(struct.unpack_from("<h", body, 6)[0], 10))
+        lines += [body[8 + 77 * n : 85 + 77 * n] for n in range(count)]
+        seq += 1
+    return lines[:SCHEDULE_MAX_LINES]
+
+
+def _packed_date(value: int) -> str:
+    return _schedule_date(*struct.unpack("<BBH", struct.pack("<I", value)))
+
+
+def _adjustment_rows(qid: int, body: bytes) -> list[str]:
+    """Entries of a ``0x121`` record: count at +4, 0x34-byte entries from +0x28.
+
+    Entry: flags (bit 0 date moved, bit 1 amount overridden, bit 4 category overridden),
+    scheduled date +4, replacement date +8, amount +0x0C, category +0x14. The split data
+    that goes with them (``0x175``) is not read.
+    """
+    count = min(struct.unpack_from("<I", body.ljust(8, b"\0"), 4)[0], (len(body) - 0x28) // 0x34)
+    rows = []
+    for line in range(max(count, 0)):
+        at = 0x28 + 0x34 * line
+        flags, scheduled, replacement, amount, category = struct.unpack_from("<IIIqI", body, at)
+        rows.append(
+            "\t".join(
+                (
+                    str(qid),
+                    str(line),
+                    _packed_date(scheduled),
+                    _packed_date(replacement) if flags & 1 else "",
+                    str(amount) if flags & 2 else "",
+                    str(category) if flags & 0x10 else "",
+                )
+            )
+        )
+    return rows
+
+
+def _skipped_rows(qid: int, body: bytes) -> list[str]:
+    """Entries of a ``0x158`` record: count at +4 (at most 100), 0x7B-byte entries from +0x28.
+
+    Entry: amount +0, date +8. A second date and a flag byte at +0x18 are not read.
+    """
+    body = body.ljust(0x28 + 0x7B * 100, b"\0")
+    count = min(struct.unpack_from("<I", body, 4)[0], 100)
+    rows = []
+    for line in range(count):
+        at = 0x28 + 0x7B * line
+        amount = struct.unpack_from("<q", body, at)[0]
+        date = _packed_date(struct.unpack_from("<I", body, at + 8)[0])
+        rows.append(f"{qid}\t{line}\t{date}\t{amount}")
+    return rows
+
+
 def scheduled_rows(
     index: dict[int, dict[tuple[int, int], tuple[int, bytes]]], strings: dict[int, str]
-) -> tuple[list[str], list[str]]:
-    """Return ``qdb-scheduled-transactions.tsv`` and splits TSV lines, in schedule ID order.
+) -> tuple[list[str], list[str], list[str], list[str], list[str]]:
+    """Return the scheduled-transaction TSV lines, in schedule ID order.
 
-    The split ``transfer`` column carries each line's second handle (the tag
-    slot), as the Windows extraction writes it.
+    The lists are ``qdb-scheduled-transactions.tsv``, the splits, the stored amount history,
+    the per-occurrence adjustments and the skipped occurrences. The split ``transfer``
+    column carries each line's second handle (the tag slot), as the Windows extraction
+    writes it. A schedule with a group number takes its amount from the memorized
+    transactions in that group.
     """
     families = {
         key: body[4] for key, (_, body) in _current(index.get(0x080, {})).items() if len(body) > 4
@@ -343,23 +419,33 @@ def scheduled_rows(
         f7 = f7.ljust(211, b"\0")
         account, day, month, year = struct.unpack_from("<HBBH", f7, 4)
         balances[account].append(((year, month, day), struct.unpack_from("<q", f7, 0x24)[0]))
+    group_totals: dict[int, int] = defaultdict(int)
+    memorized_flags = _current(index.get(MEMORIZED_FLAGS, {}))
+    for qid, (_, memorized) in _current(index.get(MEMORIZED, {})).items():
+        word_a = struct.unpack_from("<I", memorized_flags.get(qid, (0, b""))[1].ljust(8, b"\0"), 4)[
+            0
+        ]
+        group_totals[word_a & 0xF] += struct.unpack_from("<q", memorized.ljust(0x2C, b"\0"), 0x24)[
+            0
+        ]
     bodies = _current(index.get(SCHEDULE_BODY, {}))
-    split_records = _current(index.get(SCHEDULE_SPLITS, {}))
+    split_records = index.get(SCHEDULE_SPLITS, {})
     companions = _current(index.get(SCHEDULE_COMPANION, {}))
+    adjustments = _current(index.get(SCHEDULE_ADJUSTMENTS, {}))
+    skipped = _current(index.get(SCHEDULE_SKIPPED, {}))
 
     def text(string_id: int) -> str:
         return strings.get(string_id, "").replace("\t", " ")
 
-    rows, split_rows = [], []
+    rows, split_rows, amount_rows, adjustment_rows, skipped_rows = [], [], [], [], []
     for qid, (_, row) in sorted(_current(index.get(SCHEDULE, {})).items()):
         row = row.ljust(211, b"\0")
         body = bodies.get(qid, (0, b""))[1].ljust(280, b"\0")
         account, day, month, year = struct.unpack_from("<HBBH", row, 4)
         stored = struct.unpack_from("<q", row, 0x24)[0]
         target = struct.unpack_from("<I", row, 0x4E)[0]
-        split = split_records.get(qid, (0, b""))[1].ljust(778, b"\0")
-        # ponytail: lines past 10 (seq >= 1 records) are not read; unseen on schedules.
-        count = min(struct.unpack_from("<h", split, 6)[0], 10)
+        lines = _schedule_lines(split_records, qid)
+        count = len(lines)
 
         transfer = 0
         if families.get(account) == INVESTMENT_FAMILY and struct.unpack_from("<H", row, 0x91)[0]:
@@ -389,6 +475,10 @@ def scheduled_rows(
             amount = 0
         else:
             amount = stored
+        group = struct.unpack_from("<H", body, 0x0E)[0]
+        if 1 <= group <= 14:  # the amount is the sum of the group's memorized transactions
+            amount = group_totals.get(group, 0)
+        flags = struct.unpack_from("<I", body, 0x66)[0]
 
         code, every = (
             struct.unpack_from("<I", body, 0x6A)[0],
@@ -415,12 +505,24 @@ def scheduled_rows(
             struct.unpack_from("<H", body, 0xC3)[0],
             {0: 1, 1: 0}.get(body[0xB], 0),
             (struct.unpack_from("<H", body, 5)[0] >> 11) & 1,
+            group if 1 <= group <= 14 else 0,
+            body[0xBE],
+            struct.unpack_from("<H", body, 0x24)[0],
+            LIST_STATE.get(struct.unpack_from("<H", body, 0x20)[0], "other"),
         )
         rows.append("\t".join(map(str, fields)))
-        for line in range(max(count, 0)):
-            category, tag, _, cents = struct.unpack_from("<IIIq", split, 8 + 77 * line)
+        for line, raw in enumerate(lines):
+            category, tag, _, cents = struct.unpack_from("<IIIq", raw)
             split_rows.append(f"{qid}\t{line}\t{category}\t{tag}\t{cents}")
-    return rows, split_rows
+        stored_count = min(struct.unpack_from("<H", body, 0x26)[0], 6)
+        for position, cents in enumerate(struct.unpack_from(f"<{stored_count}q", body, 0x28), 1):
+            amount_rows.append(f"{qid}\t{position}\t{cents}")
+        if flags & HAS_ADJUSTMENTS and qid in adjustments:
+            length, record = adjustments[qid]
+            adjustment_rows += _adjustment_rows(qid, record.ljust(length, b"\0"))
+        if flags & HAS_SKIPPED and qid in skipped:
+            skipped_rows += _skipped_rows(qid, skipped[qid][1])
+    return rows, split_rows, amount_rows, adjustment_rows, skipped_rows
 
 
 def _write_attachment_streams(decrypted_qdf: str | Path, directory: Path) -> None:
@@ -596,7 +698,7 @@ def write_extraction(
         encoding="utf-8",
     )
 
-    schedules, schedule_splits = scheduled_rows(index, strings)
+    schedules, schedule_splits, amounts, adjustments, skipped = scheduled_rows(index, strings)
     for name, header, lines in (
         ("qdb-scheduled-transactions.tsv", SCHEDULE_COLUMNS, schedules),
         (
@@ -604,6 +706,9 @@ def write_extraction(
             "qid\tline\tcategory\ttransfer\tamount_cents",
             schedule_splits,
         ),
+        ("qdb-scheduled-transaction-amounts.tsv", SCHEDULE_AMOUNT_COLUMNS, amounts),
+        ("qdb-scheduled-transaction-adjustments.tsv", SCHEDULE_ADJUSTMENT_COLUMNS, adjustments),
+        ("qdb-scheduled-transaction-skipped.tsv", SCHEDULE_SKIPPED_COLUMNS, skipped),
     ):
         (directory / name).write_bytes("".join(f"{line}\r\n" for line in [header, *lines]).encode())
     missing = dict(NOT_PRODUCED)
