@@ -109,7 +109,7 @@ timestamp as a substitute.
 `source_as_of` is the source QDF's modification time: use it to say
 how fresh the data is, and report it as unavailable when absent.
 
-`schema_version` identifies the export; this reference describes 79. Tables
+`schema_version` identifies the export; this reference describes 80. Tables
 are `STRICT`; a `malformed database schema` error means the reader's SQLite is
 older than 3.37. The saved-report tables always exist (empty without
 reports). Native account handles appear only when the QDF
@@ -457,9 +457,6 @@ Investment amounts and transfer names:
 - `cost_basis_amount` is 0 on a `Sold` or `SoldX` out of lots with no basis. On
   `Sold` and `SoldX` it equals `-cash_basis_leg`; use it as the stored basis,
   not a FIFO replay of lots (replays can differ by a few cents).
-- `has_target_shares` and `target_shares` mark a stored "target shares" count
-  on old `Added` and `Removed` rows. Its meaning is unknown; don't use it as a
-  position or lot size.
 - `transactions.transfer_account` names the other account on investment rows,
   from the linked leg or the transfer handle. It is never the row's own account.
 - `investment_transactions.transfer_account_qdb_handle` is a QDB account handle. Join

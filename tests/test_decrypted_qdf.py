@@ -403,7 +403,6 @@ def test_decrypted_qdf_exports_schedule_details(tmp_path, monkeypatch):
                 ("<H", 0x26): (4,),
                 ("<4q", 0x28): (-100, -200, -300, -400),
                 ("<2q", 0x48): (-1, -1),
-                ("B", 0xBE): (6,),
             },
             account=checking,
             flags=0x80 | 0x1000,
@@ -429,13 +428,13 @@ def test_decrypted_qdf_exports_schedule_details(tmp_path, monkeypatch):
     def lines(name):
         return (extract / name).read_bytes().decode().splitlines()[1:]
 
-    assert [row.split("\t")[-4:] for row in lines("qdb-scheduled-transactions.tsv")] == [
-        ["2", "0", "0", "normal"],
-        ["0", "6", "3", "normal"],
-        ["0", "0", "0", "candidate"],
-        ["0", "0", "0", "rejected"],
-        ["0", "0", "0", "normal"],
-        ["0", "0", "0", "other"],
+    assert [row.split("\t")[-3:] for row in lines("qdb-scheduled-transactions.tsv")] == [
+        ["2", "0", "normal"],
+        ["0", "3", "normal"],
+        ["0", "0", "candidate"],
+        ["0", "0", "rejected"],
+        ["0", "0", "normal"],
+        ["0", "0", "other"],
     ]
     assert lines("qdb-scheduled-transaction-amounts.tsv") == [
         "81\t1\t-100",
@@ -459,13 +458,13 @@ def test_decrypted_qdf_exports_schedule_details(tmp_path, monkeypatch):
     export_qdb_financial_to_sqlite(extract, output)
     with sqlite3.connect(output) as connection:
         assert connection.execute(
-            "SELECT qdb_qid, schedule_group, method, amount, delivery_method, "
+            "SELECT qdb_qid, schedule_group, method, amount, "
             "average_payment_count, list_state FROM scheduled_transactions ORDER BY 1"
         ).fetchall() == [
-            (80, 2, "Transaction Group", "-7.50", 0, None, "normal"),
-            (81, None, "Repeating Payment", "-10.00", 6, 3, "normal"),
-            (84, None, "Payment", "-10.00", 0, None, "normal"),
-            (85, None, "Payment", "-10.00", 0, None, "other"),
+            (80, 2, "Transaction Group", "-7.50", None, "normal"),
+            (81, None, "Repeating Payment", "-10.00", 3, "normal"),
+            (84, None, "Payment", "-10.00", None, "normal"),
+            (85, None, "Payment", "-10.00", None, "other"),
         ]
         assert connection.execute(
             "SELECT position, amount FROM scheduled_transaction_amount_history ORDER BY position"

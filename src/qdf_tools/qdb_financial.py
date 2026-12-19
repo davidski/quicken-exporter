@@ -29,8 +29,6 @@ ACCOUNT_INDEX_TYPE = 0x134
 ACCOUNT_INDEX_SIZE = 211
 # 0x0f7 flags u32 at +0x5F: bit 25 marks a Removed row as shares transferred out.
 SHARES_TRANSFER_OUT_FLAG = 0x02000000
-HAS_TARGET_SHARES_FLAG = 0x00040000  # 0x0f7 u32 at +0x5F: 0x0f8 +0x118 holds a share64
-TARGET_SHARES_OFFSET = 0x118
 STATEMENT_KEY_OFFSET = 0x48  # 0x0f8 u32: key of the row's 0x09c reconciliation
 # 0x0f8 QDB date at +0xE0: an Added row's Date Acquired (zero when unset).
 COMPANION_ACQUIRED_DATE_OFFSET = 0xE0
@@ -1878,15 +1876,11 @@ def write_qdb_investment_transactions_to_sqlite(
                 transaction_ids_by_fit[str(transaction_fit_id)].add(int(transaction_id))
         register_fit_ids = _read_qdb_register_fit_ids(directory)
         register_canonical_links = _read_qdb_register_canonical_links(directory)
-        from .decrypted_qdf import share64
-
-        # Register ref -> (shares-transfer-out flag, carried cost basis cents at +0x24,
-        # has-target-shares flag).
+        # Register ref -> (shares-transfer-out flag, carried cost basis cents at +0x24).
         register_fields = {
             struct.unpack_from("<I", record)[0]: (
                 int(bool(struct.unpack_from("<I", record, 0x5F)[0] & SHARES_TRANSFER_OUT_FLAG)),
                 struct.unpack_from("<q", record, 0x24)[0],
-                int(bool(struct.unpack_from("<I", record, 0x5F)[0] & HAS_TARGET_SHARES_FLAG)),
             )
             for record in (
                 _read_fixed_records(directory / "qdb-type-0f7.bin", ACCOUNT_INDEX_SIZE)
@@ -1897,16 +1891,6 @@ def write_qdb_investment_transactions_to_sqlite(
         # 0x0f8 cash legs, i64 cents at +310 (basis), +318 (remainder) and +326 (transfer).
         cash_legs = {
             struct.unpack_from("<I", record)[0]: struct.unpack_from("<3q", record, 310)
-            for record in (
-                _read_fixed_records(directory / "qdb-type-0f8.bin", REGISTER_COMPANION_SIZE)
-                if (directory / "qdb-type-0f8.bin").is_file()
-                else []
-            )
-        }
-        target_shares = {
-            struct.unpack_from("<I", record)[0]: struct.unpack_from(
-                "<Q", record, TARGET_SHARES_OFFSET
-            )[0]
             for record in (
                 _read_fixed_records(directory / "qdb-type-0f8.bin", REGISTER_COMPANION_SIZE)
                 if (directory / "qdb-type-0f8.bin").is_file()
@@ -1998,14 +1982,7 @@ def write_qdb_investment_transactions_to_sqlite(
                 if transfer_account in (0, account_handle):
                     transfer_account = None
                 transaction_type = row["inv_txn_type_name"].strip()
-                is_shares_transfer_out, basis_cents, has_target = register_fields.get(
-                    register_ref, (0, None, 0)
-                )
-                target = None
-                if has_target:
-                    if register_ref not in target_shares:
-                        raise ValueError(f"register row {register_ref} has no 0x0f8 target shares")
-                    target = share64(target_shares[register_ref])
+                is_shares_transfer_out, basis_cents = register_fields.get(register_ref, (0, None))
                 # A sale out of lots with no basis stores its proceeds (positive) there.
                 if transaction_type in ("Sold", "SoldX") and basis_cents and basis_cents > 0:
                     basis_cents = 0
@@ -2052,8 +2029,6 @@ def write_qdb_investment_transactions_to_sqlite(
                         basis_leg,
                         remainder_leg,
                         transfer_leg,
-                        has_target,
-                        None if target is None else _quantity(target),
                     )
                 )
             connection.executemany(
@@ -2063,9 +2038,8 @@ def write_qdb_investment_transactions_to_sqlite(
                     transaction_amount, backfill_pair_ref, is_backfill_cash,
                     transfer_qdb_register_ref, transfer_account_qdb_handle, native_cash_balance,
                     transaction_type, is_shares_transfer_out, acquired_date, cost_basis_amount,
-                    cash_basis_leg, cash_remainder_leg, cash_transfer_leg,
-                    has_target_shares, target_shares
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                    cash_basis_leg, cash_remainder_leg, cash_transfer_leg
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                 rows,
             )
             connection.execute(
@@ -3064,8 +3038,8 @@ def write_qdb_scheduled_transactions_to_sqlite(source: str | Path, destination: 
                 "INSERT INTO scheduled_transactions(qdb_qid, account_id, next_date, end_date, "
                 "remaining_payments, amount, stored_amount, amount_type, payee, memo, category, "
                 "category_id, transfer_account, frequency, method, entry_mode, lead_days, loan_id, "
-                "schedule_group, delivery_method, average_payment_count, list_state) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
+                "schedule_group, average_payment_count, list_state) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
                 "ON CONFLICT(qdb_qid) DO NOTHING",
                 (
                     qid,
@@ -3087,7 +3061,6 @@ def write_qdb_scheduled_transactions_to_sqlite(source: str | Path, destination: 
                     int(row["lead_days"]),
                     loan_id,
                     int(row.get("schedule_group") or 0) or None,
-                    _optional_int(row.get("delivery_method")),
                     int(row.get("average_payment_count") or 0) or None,
                     row.get("list_state") or None,
                 ),
@@ -3152,10 +3125,6 @@ def write_qdb_scheduled_transactions_to_sqlite(source: str | Path, destination: 
                 ),
             )
     return len(ids)
-
-
-def _optional_int(value: str | None) -> int | None:
-    return int(value) if value not in (None, "") else None
 
 
 def parse_qdb_transaction_downloads(source: str | Path) -> list[QifTransaction]:

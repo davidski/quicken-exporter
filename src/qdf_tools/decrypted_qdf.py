@@ -99,7 +99,7 @@ CREDIT_CARD_FAMILY = 4  # 0x080 +4
 SCHEDULE_COLUMNS = (
     "qid\taccount\ttransfer_account\tcategory\tnext_date\tend_date\tremaining_payments\t"
     "amount_cents\tstored_amount_cents\tamount_type\tpayee\tmemo\tfrequency\tmethod\t"
-    "lead_days\tremind_type\tis_loan_payment\tschedule_group\tdelivery_method\t"
+    "lead_days\tremind_type\tis_loan_payment\tschedule_group\t"
     "average_payment_count\tlist_state"
 )
 SCHEDULE_AMOUNT_COLUMNS = "qid\tposition\tamount_cents"
@@ -506,7 +506,6 @@ def scheduled_rows(
             {0: 1, 1: 0}.get(body[0xB], 0),
             (struct.unpack_from("<H", body, 5)[0] >> 11) & 1,
             group if 1 <= group <= 14 else 0,
-            body[0xBE],
             struct.unpack_from("<H", body, 0x24)[0],
             LIST_STATE.get(struct.unpack_from("<H", body, 0x20)[0], "other"),
         )

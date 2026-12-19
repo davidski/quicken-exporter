@@ -6,7 +6,7 @@ What the export database contains. The source of truth is `SCHEMA` in
 The home inventory export is a separate database. See
 [qhi-sqlite-schema.md](qhi-sqlite-schema.md).
 
-Current `schema_version`: **79**. Every export has the same tables. The
+Current `schema_version`: **80**. Every export has the same tables. The
 saved-report tables are empty when the source has no saved reports. Schema
 changes in each release are listed in the [changelog](../CHANGELOG.md).
 
@@ -377,7 +377,6 @@ Investment register actions.
 | `transfer_account_qdb_handle` | Other account of a cash transfer, as `accounts.qdb_handle`. `NULL` when the row has none. |
 | `is_shares_transfer_out` | 1 on a `Removed` row that transferred shares to another account. Quicken leaves these out of realized gains. 0 on every other row. The incoming `Added` rows have no flag and no link back. |
 | `acquired_date` | Date Acquired of an `Added` lot. `NULL` on other actions, and on `Added` rows where it is unset. |
-| `has_target_shares`, `target_shares` | 1 and a share count when Quicken stored a "target shares" value on the row, otherwise 0 and `NULL`. Seen only on old `Added` and `Removed` rows. Quicken's own meaning for the value is not known: it is not the position before or after the row. |
 | `cost_basis_amount` | Cost basis Quicken carries on the row, signed as stored (`Added` positive, `Removed` and `Sold` negative). 0 on a `Sold` or `SoldX` out of lots with no basis. On share transfers it differs from `investment_amount`, which is the market value. `NULL` when the register row was not extracted. |
 | `cash_basis_leg`, `cash_remainder_leg`, `cash_transfer_leg` | The row's effect on the account's cash, split the way Quicken's Investment Transactions report prints it. `cash_basis_leg` is the cash paid for or received as basis (Amount Invested is its negation). `cash_remainder_leg` is the realized gain, reinvested dividend, income or plain cash amount. `cash_transfer_leg` is the amount moved to or from another account (or booked to the account itself on `Added` and `Removed`). `NULL` when the register row was not extracted. |
 
@@ -484,7 +483,6 @@ schedule. Past instances are ordinary rows in `transactions`.
 | `lead_days` | Days before `next_date` that Quicken reminds you or enters it. |
 | `loan_id` | → `loans.id` when this schedule is a loan's payment. |
 | `schedule_group` | Schedule group number 1-14, or `NULL` for none. A grouped schedule is a `Transaction Group` whose `amount` is the sum of the memorized transactions in that group. Not yet seen in a real file. |
-| `delivery_method` | Quicken's numeric delivery-method code for online bill payment. `0` is the usual value; the other codes are not named. `NULL` if the extraction does not carry it. |
 | `average_payment_count` | For `estimated` schedules, how many recent payments Quicken averages (the average uses the lesser of this and the stored history, see below). `NULL` when unset. |
 | `list_state` | `normal`, or `other` for a state Quicken stores but this export does not name (seen on a few live schedules). `NULL` if the extraction does not carry it. |
 | `qdb_qid` | Quicken's schedule ID. Unique. |

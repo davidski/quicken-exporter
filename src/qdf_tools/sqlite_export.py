@@ -220,9 +220,6 @@ CREATE TABLE investment_transactions (
     cash_basis_leg TEXT,
     cash_remainder_leg TEXT,
     cash_transfer_leg TEXT,
-    has_target_shares INTEGER NOT NULL DEFAULT 0 CHECK (has_target_shares IN (0, 1)),
-    target_shares TEXT,
-    target_shares_numeric REAL GENERATED ALWAYS AS (CAST(target_shares AS REAL)) VIRTUAL,
     native_cash_balance TEXT NOT NULL,
     native_cash_balance_numeric REAL GENERATED ALWAYS AS (CAST(native_cash_balance AS REAL)) VIRTUAL,
     investment_amount_cents INTEGER GENERATED ALWAYS AS (CAST(ROUND(CAST(investment_amount AS REAL) * 100) AS INTEGER)) VIRTUAL,
@@ -232,7 +229,6 @@ CREATE TABLE investment_transactions (
     cash_basis_leg_cents INTEGER GENERATED ALWAYS AS (CAST(ROUND(CAST(cash_basis_leg AS REAL) * 100) AS INTEGER)) VIRTUAL,
     cash_remainder_leg_cents INTEGER GENERATED ALWAYS AS (CAST(ROUND(CAST(cash_remainder_leg AS REAL) * 100) AS INTEGER)) VIRTUAL,
     cash_transfer_leg_cents INTEGER GENERATED ALWAYS AS (CAST(ROUND(CAST(cash_transfer_leg AS REAL) * 100) AS INTEGER)) VIRTUAL,
-    CHECK ((has_target_shares = 1) = (target_shares IS NOT NULL)),
     UNIQUE(account_id, register_key)
 ) STRICT;
 CREATE TABLE investment_account_balance_periods (
@@ -409,7 +405,6 @@ CREATE TABLE scheduled_transactions (
     entry_mode TEXT NOT NULL CHECK (entry_mode IN ('remind', 'auto_enter')),
     lead_days INTEGER,
     schedule_group INTEGER CHECK (schedule_group BETWEEN 1 AND 14),
-    delivery_method INTEGER,
     average_payment_count INTEGER,
     list_state TEXT CHECK (list_state IN ('normal', 'other')),
     loan_id INTEGER REFERENCES loans(id) ON DELETE SET NULL,
@@ -859,7 +854,7 @@ def write_transactions(
         connection.executemany(
             "INSERT INTO metadata(key, value) VALUES (?, ?)",
             [
-                ("schema_version", "79"),
+                ("schema_version", "80"),
                 ("export_date", dt.date.today().isoformat()),
             ]
             + ([("source_name", source_name)] if source_name else [])

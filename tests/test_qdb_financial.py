@@ -774,56 +774,6 @@ def test_investment_transactions_decode_lot_and_transfer_fields(tmp_path):
     ]
 
 
-def test_investment_transactions_target_shares(tmp_path):
-    destination = tmp_path / "export.sqlite"
-    write_transactions(destination, [])
-    write_catalog(tmp_path, (77, 8, "Brokerage"))
-
-    def register(ref, flags):
-        record = bytearray(211)
-        struct.pack_into("<IH", record, 0, ref, 77)
-        struct.pack_into("<I", record, 0x5F, flags)
-        return record
-
-    def companion(ref, shares):
-        record = bytearray(360)
-        struct.pack_into("<I", record, 0, ref)
-        struct.pack_into("<Q", record, 0x118, shares)
-        return record
-
-    registers = [register(951, 0x00040000), register(952, 0x00040000), register(953, 0)]
-    companions = [
-        companion(951, (1 << 63) | (50_000_000 << 32) | 12),  # 12.5 shares
-        companion(952, (1 << 63) | (1 << 31) | 3),  # -3 shares
-        companion(953, 0),
-    ]
-    (tmp_path / "qdb-type-0f7.bin").write_bytes(
-        struct.pack("<II", 211, len(registers)) + b"".join(registers)
-    )
-    (tmp_path / "qdb-type-0f8.bin").write_bytes(
-        struct.pack("<II", 360, len(companions)) + b"".join(companions)
-    )
-    (tmp_path / "qdb-investment-transactions.tsv").write_text(
-        "register_ref\taccount\tkey\tsecurity_ref\tshares\tprice\tinvestment_amount\t"
-        "transaction_amount\tbackfill_pair\tis_backfill_cash\ttransfer_qid\t"
-        "xfer_account\tstart_location\tdestination_location\tnative_cash_balance\t"
-        "inv_txn_type\tinv_txn_type_name\tis_cash\ttransaction_date\n"
-        "951\t77\t1\t0\t1\t0\t0\t0\t0\t0\t0\t0\t\t\t0\t0\tAdded\t0\t2010-01-06\n"
-        "952\t77\t2\t0\t-1\t0\t0\t0\t0\t0\t0\t0\t\t\t0\t0\tRemoved\t0\t2010-01-07\n"
-        "953\t77\t3\t0\t1\t0\t0\t0\t0\t0\t0\t0\t\t\t0\t0\tAdded\t0\t2010-01-08\n",
-        encoding="utf-8",
-    )
-
-    assert write_qdb_investment_transactions_to_sqlite(tmp_path, destination) == (3, 0)
-    with sqlite3.connect(destination) as db:
-        rows = db.execute(
-            "SELECT register_key, has_target_shares, target_shares, target_shares_numeric "
-            "FROM investment_transactions ORDER BY register_key"
-        ).fetchall()
-
-    assert rows == [(1, 1, "12.50000000", 12.5), (2, 1, "-3.00000000", -3.0), (3, 0, None, None)]
-
-
 def test_link_statements_resolves_only_existing_statements(tmp_path):
     destination = tmp_path / "export.sqlite"
     write_transactions(destination, [])
