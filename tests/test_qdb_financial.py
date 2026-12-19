@@ -10,6 +10,7 @@ from qdb_fixtures import write_catalog
 from qdf_tools.qdb_financial import (
     QDB_INTERNAL_ACCOUNT_NAMES,
     _investment_cash_delta,
+    _link_statements,
     _read_qdb_investment_native_balances,
     _read_qdb_investment_register_rows,
     export_qdb_financial_to_sqlite,
@@ -771,6 +772,41 @@ def test_investment_transactions_decode_lot_and_transfer_fields(tmp_path):
         (5, 0, None, "-99.99", -9999, 900, 88),
         (6, 0, None, None, None, None, None),
     ]
+
+
+def test_link_statements_resolves_only_existing_statements(tmp_path):
+    destination = tmp_path / "export.sqlite"
+    write_transactions(destination, [])
+
+    def companion(ref, key):
+        record = bytearray(360)
+        struct.pack_into("<II", record, 0, ref, 0)
+        struct.pack_into("<I", record, 0x48, key)
+        return record
+
+    companions = [companion(1, 7), companion(2, 0), companion(3, 99), companion(4, 7)]
+    (tmp_path / "qdb-type-0f8.bin").write_bytes(
+        struct.pack("<II", 360, len(companions)) + b"".join(companions)
+    )
+    with sqlite3.connect(destination) as db:
+        db.execute("INSERT INTO accounts(id, name, account_type) VALUES (1, 'Checking', 'Banking')")
+        db.execute(
+            "INSERT INTO account_reconciliations(id, account_id, account_record_qid, "
+            "opening_balance, ending_balance) VALUES (7, 1, 5, '0.00', '10.00')"
+        )
+        db.executemany(
+            "INSERT INTO transactions(id, account_id, transaction_date, amount, qdb_register_ref) "
+            "VALUES (?, 1, '2024-01-02', '1.00', ?)",
+            [(1, 1), (2, 2), (3, 3), (4, 4), (5, 5)],
+        )
+        _link_statements(tmp_path, db)
+        assert db.execute("SELECT id, statement_id FROM transactions ORDER BY id").fetchall() == [
+            (1, 7),
+            (2, None),  # key 0: not reconciled
+            (3, None),  # key names no statement
+            (4, 7),
+            (5, None),  # no companion record
+        ]
 
 
 def test_investment_transactions_cash_legs_and_no_basis_sale(tmp_path):
@@ -1636,7 +1672,7 @@ def test_investment_leg_links_to_split_parent_named_only_by_sidecar(tmp_path, mo
 
 @pytest.mark.parametrize(
     ("amount_type", "remind_type", "error"),
-    [("0", "2", "unknown remind type 2"), ("3", "0", "unknown amount type 3")],
+    [("0", "2", "unknown remind type 2"), ("6", "0", "unknown amount type 6")],
 )
 def test_scheduled_transactions_reject_unknown_codes(tmp_path, amount_type, remind_type, error):
     destination = tmp_path / "out.sqlite"
@@ -1655,6 +1691,31 @@ def test_scheduled_transactions_reject_unknown_codes(tmp_path, amount_type, remi
 
     with pytest.raises(ValueError, match=error):
         write_qdb_scheduled_transactions_to_sqlite(tmp_path, destination)
+
+
+def test_scheduled_transactions_name_amount_types_3_to_5(tmp_path):
+    destination = tmp_path / "out.sqlite"
+    write_transactions(destination, [])
+    rows = "".join(
+        f"{code}\t0\t0\t0\t2026-09-10\t\t999\t-100\t-100\t{code}\tPayee\t\tMonthly\tPayment\t3\t0\n"
+        for code in (3, 4, 5)
+    )
+    (tmp_path / "qdb-scheduled-transactions.tsv").write_text(
+        "qid\taccount\ttransfer_account\tcategory\tnext_date\tend_date\tremaining_payments\t"
+        "amount_cents\tstored_amount_cents\tamount_type\tpayee\tmemo\tfrequency\tmethod\t"
+        "lead_days\tremind_type\n" + rows,
+        encoding="utf-8",
+    )
+    (tmp_path / "qdb-scheduled-transaction-splits.tsv").write_text(
+        "qid\tline\tcategory\ttransfer\tamount_cents\n", encoding="utf-8"
+    )
+
+    assert write_qdb_scheduled_transactions_to_sqlite(tmp_path, destination) == 3
+    with sqlite3.connect(destination) as db:
+        types = db.execute(
+            "SELECT amount_type FROM scheduled_transactions ORDER BY qdb_qid"
+        ).fetchall()
+    assert types == [("invalid",), ("prior_year",), ("stored",)]
 
 
 def _unknown_account_type_status(tmp_path):

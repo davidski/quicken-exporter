@@ -73,6 +73,7 @@ CREATE TABLE categories (
     group_name TEXT,
     tax_line_item_ref INTEGER,
     tax_line_item_label TEXT,
+    tax_line_item_level TEXT CHECK (tax_line_item_level IN ('section', 'part', 'line')),
     is_hidden INTEGER NOT NULL DEFAULT 0 CHECK (is_hidden IN (0, 1))
 ) STRICT;
 CREATE TABLE category_groups (
@@ -107,6 +108,14 @@ CREATE TABLE paycheck_splits (
     line_number INTEGER NOT NULL,
     target_qdb_handle INTEGER NOT NULL,
     line_type INTEGER NOT NULL,
+    -- Types 0, 3, 4, 5 and 7 and up have no confirmed role and stay NULL.
+    line_type_name TEXT GENERATED ALWAYS AS (
+        CASE line_type
+            WHEN 1 THEN 'gross_pay'
+            WHEN 2 THEN 'employee_deduction'
+            WHEN 6 THEN 'employer_contribution'
+        END
+    ) VIRTUAL,
     amount TEXT NOT NULL,
     target_kind TEXT NOT NULL CHECK (
         target_kind IN ('category', 'account', 'unresolved')
@@ -141,6 +150,7 @@ CREATE TABLE budgets (
     is_budgeted INTEGER NOT NULL CHECK (is_budgeted IN (0, 1)),
     is_parent_rollup INTEGER NOT NULL CHECK (is_parent_rollup IN (0, 1)),
     is_everything_else INTEGER NOT NULL CHECK (is_everything_else IN (0, 1)),
+    is_summary_row INTEGER NOT NULL DEFAULT 0 CHECK (is_summary_row IN (0, 1)),
     is_whole_parent INTEGER NOT NULL CHECK (is_whole_parent IN (0, 1)),
     is_income INTEGER NOT NULL CHECK (is_income IN (0, 1)),
     rollover_enabled INTEGER NOT NULL CHECK (rollover_enabled IN (0, 1)),
@@ -166,7 +176,10 @@ CREATE TABLE securities (
     cusip_id TEXT,
     is_watched INTEGER CHECK (is_watched IN (0, 1)),
     is_hidden INTEGER CHECK (is_hidden IN (0, 1)),
-    download_quotes INTEGER CHECK (download_quotes IN (0, 1))
+    download_quotes INTEGER CHECK (download_quotes IN (0, 1)),
+    bond_type_code INTEGER,
+    bond_type TEXT,
+    coupon_rate REAL
 ) STRICT;
 CREATE TABLE security_prices (
     security_id INTEGER NOT NULL REFERENCES securities(id) ON DELETE CASCADE,
@@ -288,6 +301,7 @@ CREATE TABLE transactions (
     qdb_internal_id INTEGER,
     qdb_register_ref INTEGER,
     transfer_qdb_register_ref INTEGER,
+    statement_id INTEGER REFERENCES account_reconciliations(id) ON DELETE SET NULL,
     is_paycheck INTEGER NOT NULL DEFAULT 0 CHECK (is_paycheck IN (0, 1)),
     paycheck_qdb_handle INTEGER REFERENCES paychecks(qdb_handle) ON DELETE SET NULL,
     amount_cents INTEGER GENERATED ALWAYS AS (CAST(ROUND(CAST(amount AS REAL) * 100) AS INTEGER)) VIRTUAL,
@@ -371,7 +385,9 @@ CREATE TABLE scheduled_transactions (
     remaining_payments INTEGER,
     amount TEXT,
     stored_amount TEXT,
-    amount_type TEXT NOT NULL CHECK (amount_type IN ('fixed', 'estimated', 'card_balance')),
+    amount_type TEXT NOT NULL CHECK (
+        amount_type IN ('fixed', 'estimated', 'card_balance', 'invalid', 'prior_year', 'stored')
+    ),
     payee TEXT,
     memo TEXT,
     category TEXT,
@@ -379,9 +395,16 @@ CREATE TABLE scheduled_transactions (
     transfer_account TEXT,
     transfer_account_id INTEGER REFERENCES accounts(id) ON DELETE SET NULL,
     frequency TEXT,
-    method TEXT CHECK (method IN ('Payment', 'Deposit', 'Transfer', 'Paycheck Deposit')),
+    method TEXT CHECK (method IN (
+        'Payment', 'Deposit', 'Printed Check', 'Transaction Group', 'Online Payment',
+        'Repeating Payment', 'Customer Invoice', 'Vendor Invoice', 'Customer Payment',
+        'Vendor Payment', 'Bill Manager', 'Transfer', 'Investment Txn', 'Paycheck Deposit',
+        'Dividend Deposit', 'Interest Deposit'
+    )),
     entry_mode TEXT NOT NULL CHECK (entry_mode IN ('remind', 'auto_enter')),
     lead_days INTEGER,
+    schedule_group INTEGER CHECK (schedule_group BETWEEN 1 AND 14),
+    average_payment_count INTEGER,
     loan_id INTEGER REFERENCES loans(id) ON DELETE SET NULL,
     amount_numeric REAL GENERATED ALWAYS AS (CAST(amount AS REAL)) VIRTUAL,
     stored_amount_numeric REAL GENERATED ALWAYS AS (CAST(stored_amount AS REAL)) VIRTUAL,
@@ -401,6 +424,40 @@ CREATE TABLE scheduled_transaction_splits (
     amount_cents INTEGER GENERATED ALWAYS AS (CAST(ROUND(CAST(amount AS REAL) * 100) AS INTEGER)) VIRTUAL,
     UNIQUE(scheduled_transaction_id, line_number)
 ) STRICT;
+CREATE TABLE scheduled_transaction_amount_history (
+    id INTEGER PRIMARY KEY,
+    scheduled_transaction_id INTEGER NOT NULL REFERENCES scheduled_transactions(id) ON DELETE CASCADE,
+    position INTEGER NOT NULL,
+    amount TEXT,
+    amount_numeric REAL GENERATED ALWAYS AS (CAST(amount AS REAL)) VIRTUAL,
+    amount_cents INTEGER GENERATED ALWAYS AS (CAST(ROUND(CAST(amount AS REAL) * 100) AS INTEGER)) VIRTUAL,
+    UNIQUE(scheduled_transaction_id, position)
+) STRICT;
+CREATE TABLE scheduled_transaction_skipped_occurrences (
+    id INTEGER PRIMARY KEY,
+    scheduled_transaction_id INTEGER NOT NULL REFERENCES scheduled_transactions(id) ON DELETE CASCADE,
+    line_number INTEGER NOT NULL,
+    occurrence_date TEXT CHECK (date(occurrence_date) IS occurrence_date),
+    amount TEXT,
+    amount_numeric REAL GENERATED ALWAYS AS (CAST(amount AS REAL)) VIRTUAL,
+    amount_cents INTEGER GENERATED ALWAYS AS (CAST(ROUND(CAST(amount AS REAL) * 100) AS INTEGER)) VIRTUAL,
+    UNIQUE(scheduled_transaction_id, line_number)
+) STRICT;
+CREATE TABLE scheduled_transaction_adjustments (
+    id INTEGER PRIMARY KEY,
+    scheduled_transaction_id INTEGER NOT NULL REFERENCES scheduled_transactions(id) ON DELETE CASCADE,
+    line_number INTEGER NOT NULL,
+    scheduled_date TEXT CHECK (date(scheduled_date) IS scheduled_date),
+    new_date TEXT CHECK (date(new_date) IS new_date),
+    amount TEXT,
+    category TEXT,
+    category_id INTEGER REFERENCES categories(id) ON DELETE SET NULL,
+    transfer_account TEXT,
+    transfer_account_id INTEGER REFERENCES accounts(id) ON DELETE SET NULL,
+    amount_numeric REAL GENERATED ALWAYS AS (CAST(amount AS REAL)) VIRTUAL,
+    amount_cents INTEGER GENERATED ALWAYS AS (CAST(ROUND(CAST(amount AS REAL) * 100) AS INTEGER)) VIRTUAL,
+    UNIQUE(scheduled_transaction_id, line_number)
+) STRICT;
 -- Stored loan setup only; balances, current rate and next due date are computed by Quicken.
 CREATE TABLE loans (
     id INTEGER PRIMARY KEY,
@@ -409,10 +466,14 @@ CREATE TABLE loans (
     lender TEXT,
     original_balance_cents INTEGER NOT NULL,
     original_years REAL,
+    original_length REAL,
+    length_unit TEXT NOT NULL CHECK (length_unit IN ('years', 'months', 'weeks', 'payment periods')),
     payments_per_year INTEGER NOT NULL,
     opening_date TEXT CHECK (date(opening_date) IS opening_date),
     payment_kind TEXT NOT NULL CHECK (payment_kind IN ('scheduled', 'memorized')),
-    pay_from_account_id INTEGER REFERENCES accounts(id) ON DELETE SET NULL
+    pay_from_account_id INTEGER REFERENCES accounts(id) ON DELETE SET NULL,
+    compounding_period TEXT NOT NULL CHECK (compounding_period IN ('monthly', 'semi-annually', 'daily')),
+    interest_category_id INTEGER REFERENCES categories(id) ON DELETE SET NULL
 ) STRICT;
 CREATE TABLE loan_rate_changes (
     record_qid INTEGER PRIMARY KEY,
@@ -456,6 +517,8 @@ CREATE INDEX ix_transaction_splits_category_id ON transaction_splits(category_id
 CREATE INDEX ix_scheduled_transactions_category_id ON scheduled_transactions(category_id);
 CREATE INDEX ix_scheduled_transaction_splits_category_id
     ON scheduled_transaction_splits(category_id);
+CREATE INDEX ix_scheduled_transaction_adjustments_category_id
+    ON scheduled_transaction_adjustments(category_id);
 CREATE INDEX ix_budgets_category ON budgets(target_qdb_handle);
 CREATE INDEX ix_security_prices_date ON security_prices(price_date);
 CREATE INDEX ix_investment_transactions_account_date
@@ -553,6 +616,7 @@ SELECT
     budgets.is_budgeted,
     budgets.is_parent_rollup,
     budgets.is_everything_else,
+    budgets.is_summary_row,
     budgets.is_whole_parent,
     budgets.is_income,
     budgets.rollover_enabled,
@@ -604,6 +668,7 @@ CATEGORY_LINKED_TABLES = (
     "transaction_splits",
     "scheduled_transactions",
     "scheduled_transaction_splits",
+    "scheduled_transaction_adjustments",
 )
 
 # (table, id column, name column, catalog): ids filled from the names at the end of the export.
@@ -787,7 +852,7 @@ def write_transactions(
         connection.executemany(
             "INSERT INTO metadata(key, value) VALUES (?, ?)",
             [
-                ("schema_version", "79"),
+                ("schema_version", "80"),
                 ("export_date", dt.date.today().isoformat()),
             ]
             + ([("source_name", source_name)] if source_name else [])

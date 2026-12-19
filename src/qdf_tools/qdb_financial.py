@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import csv
 import datetime as dt
+import math
 import sqlite3
 import struct
 from bisect import bisect_right
@@ -28,6 +29,7 @@ ACCOUNT_INDEX_TYPE = 0x134
 ACCOUNT_INDEX_SIZE = 211
 # 0x0f7 flags u32 at +0x5F: bit 25 marks a Removed row as shares transferred out.
 SHARES_TRANSFER_OUT_FLAG = 0x02000000
+STATEMENT_KEY_OFFSET = 0x48  # 0x0f8 u32: key of the row's 0x09c reconciliation
 # 0x0f8 QDB date at +0xE0: an Added row's Date Acquired (zero when unset).
 COMPANION_ACQUIRED_DATE_OFFSET = 0xE0
 REGISTER_TRANSACTION_TYPE = 0xF7
@@ -56,6 +58,21 @@ SECURITY_TYPE_LABELS = {
     11: "Crypto",  # 0x2f34
     12: "Inv Partnership",  # 0x2f35
     13: "RSU",  # 0x2f36
+}
+# 0xf2 +0x10E bond type (AddBondInfoTags). Only Bond (2) and US Savings Bond (9) securities
+# carry one; the field reads 0 on every other security, so it is NULL there.
+BOND_SECURITY_TYPE_CODES = {2, 9}
+BOND_TYPES = {
+    0: "Corporate",
+    1: "Fannie Mae",
+    2: "Freddie Mac",
+    3: "Ginnie Mae",
+    4: "Municipal",
+    5: "Treasury Bill",
+    6: "Treasury Bond",
+    7: "Treasury Note",
+    8: "Other",
+    9: "Zero Coupon",
 }
 PRICE_HISTORY_NAME = "qdb-price-history.tsv"
 INVESTMENT_TRANSACTIONS_NAME = "qdb-investment-transactions.tsv"
@@ -827,7 +844,9 @@ def _security_record_columns(directory: Path, strings: dict[int, str]) -> list[d
     1-based into the QDB file header's investment table, not resolved here);
     ``0xB4`` bit ``0x10`` Hide and bit ``0x80`` Download Quotes; ``0xC0`` u16
     asset-class code; ``0xD4`` u32 string-pool reference: the security's current
-    ID from the Security List CUSIP field (a CUSIP, ticker or other ID).
+    ID from the Security List CUSIP field (a CUSIP, ticker or other ID);
+    ``0x10E`` i32 bond type (only for Bond and US Savings Bond types);
+    ``0x13E`` f64 coupon rate (NULL when 0).
     """
     path = directory / SECURITY_NAME_RECORD_NAME
     if not path.is_file():
@@ -842,6 +861,12 @@ def _security_record_columns(directory: Path, strings: dict[int, str]) -> list[d
         cusip_ref = struct.unpack_from("<I", record, 0xD4)[0]
         sidecar_index, sidecar_code = types.get(security_ref, (None, None))
         type_code, type_label = _decode_security_type(record[0xB3], sidecar_index, sidecar_code)
+        bond_code = (
+            struct.unpack_from("<i", record, 0x10E)[0]
+            if type_code in BOND_SECURITY_TYPE_CODES
+            else None
+        )
+        coupon_rate = struct.unpack_from("<d", record, 0x13E)[0]
         rows.append(
             {
                 "qdb_security_ref": security_ref,
@@ -854,6 +879,10 @@ def _security_record_columns(directory: Path, strings: dict[int, str]) -> list[d
                 "is_watched": int(bool(record[0xB2] & 0x40)),
                 "is_hidden": int(bool(record[0xB4] & 0x10)),
                 "download_quotes": int(bool(record[0xB4] & 0x80)),
+                "bond_type_code": bond_code,
+                "bond_type": BOND_TYPES.get(bond_code),
+                # Never seen nonzero in a real file; 0 means unset.
+                "coupon_rate": coupon_rate if coupon_rate and math.isfinite(coupon_rate) else None,
             }
         )
     return rows
@@ -1539,7 +1568,9 @@ def write_qdb_security_prices_to_sqlite(
                    asset_class_code = :asset_class_code, asset_class = :asset_class,
                    cusip_id = :cusip_id,
                    is_watched = :is_watched, is_hidden = :is_hidden,
-                   download_quotes = :download_quotes
+                   download_quotes = :download_quotes,
+                   bond_type_code = :bond_type_code, bond_type = :bond_type,
+                   coupon_rate = :coupon_rate
                WHERE qdb_security_ref = :qdb_security_ref""",
             _security_record_columns(directory, parse_qdb_string_map(directory / STRING_MAP_NAME)),
         )
@@ -2631,6 +2662,28 @@ def write_qdb_register_balance_periods_to_sqlite(
     return len(period_rows)
 
 
+def _link_statements(directory: Path, connection: sqlite3.Connection) -> None:
+    """Set ``transactions.statement_id`` from each ``0x0f8`` row's +0x48 statement key."""
+    path = directory / "qdb-type-0f8.bin"
+    if not path.is_file():
+        return
+    statements = {row[0] for row in connection.execute("SELECT id FROM account_reconciliations")}
+    connection.executemany(
+        "UPDATE transactions SET statement_id = ? WHERE qdb_register_ref = ?",
+        (
+            (key, ref)
+            for record in _read_fixed_records(path, REGISTER_COMPANION_SIZE)
+            for ref, key in [
+                (
+                    struct.unpack_from("<I", record)[0],
+                    struct.unpack_from("<I", record, STATEMENT_KEY_OFFSET)[0],
+                )
+            ]
+            if key in statements
+        ),
+    )
+
+
 def export_qdb_financial_to_sqlite(
     source: str | Path,
     destination: str | Path,
@@ -2853,6 +2906,7 @@ def export_qdb_financial_to_sqlite(
         from .qdb_lots import write_qdb_security_lot_sales_to_sqlite
 
         write_qdb_security_lot_sales_to_sqlite(directory, connection)
+        _link_statements(directory, connection)
         count = connection.execute("SELECT COUNT(*) FROM transactions").fetchone()[0]
         connection.execute(
             "UPDATE metadata SET value = ? WHERE key = 'transaction_count'", (str(count),)
@@ -2878,11 +2932,20 @@ def export_qdb_financial_to_sqlite(
 
 
 # SchedTransaction::GetAmountType: how Quicken computes the amount it shows.
-SCHEDULED_AMOUNT_TYPES = {0: "fixed", 1: "estimated", 2: "card_balance"}
+SCHEDULED_AMOUNT_TYPES = {
+    0: "fixed",
+    1: "estimated",
+    2: "card_balance",
+    3: "invalid",
+    4: "prior_year",
+    5: "stored",
+}
 # SchedTransaction::GetRemindType: "Remind me" or "Automatically enter".
 SCHEDULED_ENTRY_MODES = {0: "remind", 1: "auto_enter"}
 # GetRemainingPayments returns 999 for schedules with no payment limit.
 SCHEDULED_UNLIMITED_PAYMENTS = 999
+# Candidate and rejected schedules are proposals Quicken suggested, not the user's schedules.
+SCHEDULED_PROPOSAL_STATES = frozenset({"candidate", "rejected"})
 
 
 def _read_tsv(path: Path) -> list[dict[str, str]]:
@@ -2903,6 +2966,13 @@ def write_qdb_scheduled_transactions_to_sqlite(source: str | Path, destination: 
     rows = _read_tsv(path)
     split_path = directory / "qdb-scheduled-transaction-splits.tsv"
     splits = _read_tsv(split_path) if split_path.is_file() else []
+
+    def optional_rows(name: str) -> list[dict[str, str]]:
+        return _read_tsv(directory / name) if (directory / name).is_file() else []
+
+    amounts = optional_rows("qdb-scheduled-transaction-amounts.tsv")
+    adjustments = optional_rows("qdb-scheduled-transaction-adjustments.tsv")
+    skipped = optional_rows("qdb-scheduled-transaction-skipped.tsv")
     with sqlite3.connect(destination) as connection:
         account_ids = {
             h: i
@@ -2947,6 +3017,8 @@ def write_qdb_scheduled_transactions_to_sqlite(source: str | Path, destination: 
         ids: dict[int, int] = {}
         for row in rows:
             qid = int(row["qid"])
+            if row.get("list_state") in SCHEDULED_PROPOSAL_STATES:
+                continue
             category, transfer = target(int(row["category"]), int(row["transfer_account"]))
             remaining = int(row["remaining_payments"])
             amount_type = SCHEDULED_AMOUNT_TYPES.get(int(row["amount_type"]))
@@ -2965,8 +3037,9 @@ def write_qdb_scheduled_transactions_to_sqlite(source: str | Path, destination: 
             cursor = connection.execute(
                 "INSERT INTO scheduled_transactions(qdb_qid, account_id, next_date, end_date, "
                 "remaining_payments, amount, stored_amount, amount_type, payee, memo, category, "
-                "category_id, transfer_account, frequency, method, entry_mode, lead_days, loan_id) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
+                "category_id, transfer_account, frequency, method, entry_mode, lead_days, loan_id, "
+                "schedule_group, average_payment_count) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
                 "ON CONFLICT(qdb_qid) DO NOTHING",
                 (
                     qid,
@@ -2987,6 +3060,8 @@ def write_qdb_scheduled_transactions_to_sqlite(source: str | Path, destination: 
                     entry_mode,
                     int(row["lead_days"]),
                     loan_id,
+                    int(row.get("schedule_group") or 0) or None,
+                    int(row.get("average_payment_count") or 0) or None,
                 ),
             )
             if cursor.rowcount:
@@ -3006,6 +3081,46 @@ def write_qdb_scheduled_transactions_to_sqlite(source: str | Path, destination: 
                     category_id(int(split["category"])),
                     transfer,
                     cents(split["amount_cents"]),
+                ),
+            )
+        for amount in amounts:
+            if (parent := ids.get(int(amount["qid"]))) is not None:
+                connection.execute(
+                    "INSERT INTO scheduled_transaction_amount_history("
+                    "scheduled_transaction_id, position, amount) VALUES (?, ?, ?)",
+                    (parent, int(amount["position"]), cents(amount["amount_cents"])),
+                )
+        for entry in skipped:
+            if (parent := ids.get(int(entry["qid"]))) is not None:
+                connection.execute(
+                    "INSERT INTO scheduled_transaction_skipped_occurrences("
+                    "scheduled_transaction_id, line_number, occurrence_date, amount) "
+                    "VALUES (?, ?, ?, ?)",
+                    (
+                        parent,
+                        int(entry["line"]),
+                        entry["occurrence_date"] or None,
+                        cents(entry["amount_cents"]),
+                    ),
+                )
+        for entry in adjustments:
+            if (parent := ids.get(int(entry["qid"]))) is None:
+                continue
+            handle = int(entry["category"]) if entry["category"] else None
+            category, transfer = target(handle, 0) if handle is not None else (None, None)
+            connection.execute(
+                "INSERT INTO scheduled_transaction_adjustments("
+                "scheduled_transaction_id, line_number, scheduled_date, new_date, amount, "
+                "category, category_id, transfer_account) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                (
+                    parent,
+                    int(entry["line"]),
+                    entry["scheduled_date"] or None,
+                    entry["new_date"] or None,
+                    cents(entry["amount_cents"]) if entry["amount_cents"] else None,
+                    category,
+                    category_id(handle) if handle is not None else None,
+                    transfer,
                 ),
             )
     return len(ids)

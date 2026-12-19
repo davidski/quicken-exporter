@@ -86,8 +86,11 @@ Written by the helpers from qaccess APIs.
 | `qdb-register-memo.tsv` | no | Memo and check number for each register reference. |
 | `qdb-register-splits.tsv` | no | Split lines from qaccess's native Transaction object. |
 | `qdb-canonical-check-numbers.tsv` | no | Check numbers read directly from canonical transaction objects. |
-| `qdb-scheduled-transactions.tsv` | no | Scheduled transactions from qaccess's SchedTransaction object: next/end date, amounts, payee, frequency. Newer files append `is_loan_payment` (Quicken's loan-payment flag). Older files without it give no loan links. |
+| `qdb-scheduled-transactions.tsv` | no | Scheduled transactions from qaccess's SchedTransaction object: next/end date, amounts, payee, frequency. Newer files append `is_loan_payment` (Quicken's loan-payment flag). Older files without it give no loan links. The decrypted-QDF reader also appends `schedule_group`, `average_payment_count` and `list_state` (`normal`, `candidate`, `rejected` or `other`; the export skips candidates and rejected ones). |
 | `qdb-scheduled-transaction-splits.tsv` | no | Split lines of each scheduled transaction (raw category/transfer handles). |
+| `qdb-scheduled-transaction-amounts.tsv` | no | Stored amount history of each scheduled transaction: `qid`, `position` (1 = newest), `amount_cents`. Only the decrypted-QDF reader writes it. |
+| `qdb-scheduled-transaction-adjustments.tsv` | no | Per-occurrence adjustments: `qid`, `line`, `scheduled_date`, `new_date`, `amount_cents`, `category` (raw handle); empty where not adjusted. Only the decrypted-QDF reader writes it. |
+| `qdb-scheduled-transaction-skipped.tsv` | no | Skipped occurrences: `qid`, `line`, `occurrence_date`, `amount_cents`. Only the decrypted-QDF reader writes it. |
 | `qdb-investment-transactions.tsv` | no | Native investment transactions: shares, prices, and cash and transfer legs. |
 | `qdb-securities.tsv` | no | Security reference, name, and symbol. `SIGetSecurityNameAndSymbol` returns at most 32 bytes of name, so the helper writes the 0xf2 name when the native one is a prefix of it. Python applies the same rule when reading older extracts. |
 | `qdb-price-history.tsv` | no | Price quotes for each security. |

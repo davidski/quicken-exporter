@@ -27,7 +27,7 @@ description: "Use when answering questions from a Quicken SQLite extract (QUICKE
    - `export_date` is the date the database was
      written. `source_as_of` is the source QDF's modification time. Neither is
      the end of the data's date coverage.
-   - If `schema_version` is not 79, say that this skill's table and column
+   - If `schema_version` is not 80, say that this skill's table and column
      names may not match, and check the actual schema before every query.
 4. **Use the right ledger.** Use `transactions` as the register-first surface
    for ordinary analysis and `transactions.payee` for displayed payees. Use
@@ -98,7 +98,9 @@ before using them and report deliberate differences:
   `transaction_attachments`
 - Downloads and investments: `transaction_downloads`, `investment_transactions`,
   `securities`, `security_prices`, `security_lot_sales`
-- Scheduled: `scheduled_transactions`, `scheduled_transaction_splits`
+- Scheduled: `scheduled_transactions`, `scheduled_transaction_splits`,
+  `scheduled_transaction_amount_history`, `scheduled_transaction_skipped_occurrences`,
+  `scheduled_transaction_adjustments`
   (upcoming bills/deposits; not posted ledger rows)
 - Balances: `banking_account_balance_periods`,
   `investment_account_balance_periods`,
@@ -113,7 +115,7 @@ before using them and report deliberate differences:
   residue of historical or zero-amount rows, so compare against a prior extract
   rather than expecting zero)
 
-**This skill describes `schema_version` 79.** The saved-report tables always
+**This skill describes `schema_version` 80.** The saved-report tables always
 exist and are empty when the source has none. Rows have no guaranteed order,
 so always use `ORDER BY`. Tables are `STRICT` and need SQLite 3.37 or later. Native exports fill `transactions.tag` and
 `transaction_splits.tag` from the `tags` catalog. The catalog includes `qdb_handle`,

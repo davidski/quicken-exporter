@@ -70,3 +70,31 @@ def test_columns_from_record_and_sidecar(tmp_path):
         6: (3, None, None),
         7: (2, None, None),
     }
+
+
+def test_bond_type_and_coupon_rate(tmp_path):
+    def record(ref, type_index, bond_type, coupon):
+        data = bytearray(_record(ref, type_index))
+        struct.pack_into("<i", data, 0x10E, bond_type)
+        struct.pack_into("<d", data, 0x13E, coupon)
+        return bytes(data)
+
+    records = [
+        record(1, 1, 4, 3.25),  # Bond, Municipal, coupon set
+        record(2, 2, 9, 0.0),  # US Savings Bond, Zero Coupon, coupon unset
+        record(3, 3, 0, 0.0),  # Stock: bond type reads 0 but is not a bond
+        record(4, 1, 42, 0.0),  # Bond, unknown code kept, no label
+        record(5, 4, 0, 2.0),  # no sidecar row: type unknown, so no bond type
+    ]
+    _write_extract(tmp_path, records, [(1, 1, 2), (2, 2, 9), (3, 3, 7), (4, 1, 2)])
+    decoded = {
+        row["qdb_security_ref"]: (row["bond_type_code"], row["bond_type"], row["coupon_rate"])
+        for row in _security_record_columns(tmp_path, {})
+    }
+    assert decoded == {
+        1: (4, "Municipal", 3.25),
+        2: (9, "Zero Coupon", None),
+        3: (None, None, None),
+        4: (42, None, None),
+        5: (None, None, 2.0),
+    }

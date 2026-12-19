@@ -33,6 +33,9 @@ def test_loans_rate_changes_splits_and_schedule_link(tmp_path):
     struct.pack_into("<IH", loan, 0, 500, 902)
     struct.pack_into("<qi", loan, 0x12, 25_000_000, 3000)
     struct.pack_into("<H", loan, 0x22, 12)
+    struct.pack_into("<H", loan, 0x28, 2)  # daily
+    struct.pack_into("<I", loan, 0x2A, 7107)  # interest category
+    loan[0x9F8] = 2  # length in months
     loan[0x24:0x28] = _qdb_date(2020, 3, 1)
     loan[0x38:0x46] = b"Example Lender"
     struct.pack_into("<H", loan, 0x87, 8)
@@ -66,11 +69,13 @@ def test_loans_rate_changes_splits_and_schedule_link(tmp_path):
     with sqlite3.connect(destination) as connection:
         assert connection.execute(
             "SELECT l.record_qid, a.name, l.lender, l.original_balance_cents, l.original_years, "
-            "l.payments_per_year, l.opening_date, l.payment_kind, p.name FROM loans l "
+            "l.payments_per_year, l.opening_date, l.payment_kind, p.name, l.original_length, "
+            "l.length_unit, l.compounding_period, c.name FROM loans l "
+            "JOIN categories c ON c.id = l.interest_category_id "
             "JOIN accounts a ON a.id = l.account_id JOIN accounts p ON p.id = l.pay_from_account_id"
         ).fetchall() == [
-            (500, "Example Mortgage", "Example Lender", 25_000_000, 30.0, 12, "2020-03-01",
-             "scheduled", "Checking"),
+            (500, "Example Mortgage", "Example Lender", 25_000_000, None, 12, "2020-03-01",
+             "scheduled", "Checking", 30.0, "months", "daily", "Interest"),
         ]  # fmt: skip
         assert connection.execute(
             "SELECT record_qid, effective_date, rate_percent, payment_cents "
@@ -146,3 +151,22 @@ def test_category_groups_and_budget_group_names(tmp_path):
             (3, "Loan Payments"),
             (4, "Loan Payments"),
         ]
+
+
+def test_loan_defaults_years_and_unknown_interest_category(tmp_path):
+    destination = tmp_path / "out.sqlite"
+    write_transactions(destination, [])
+    loan = bytearray(2560)
+    struct.pack_into("<IH", loan, 0, 501, 903)
+    struct.pack_into("<qi", loan, 0x12, 1_000_000, 1500)
+    struct.pack_into("<H", loan, 0x22, 12)
+    struct.pack_into("<H", loan, 0x28, 9)  # unknown code reads as monthly
+    struct.pack_into("<I", loan, 0x2A, 4242)  # no such category
+    loan[0x9F8] = 1
+    (tmp_path / "qdb-type-0cb.bin").write_bytes(_fixed(2560, [loan]))
+    assert write_qdb_loans_to_sqlite(tmp_path, destination) == 1
+    with sqlite3.connect(destination) as connection:
+        assert connection.execute(
+            "SELECT original_years, original_length, length_unit, compounding_period, "
+            "interest_category_id FROM loans"
+        ).fetchall() == [(15.0, 15.0, "years", "monthly", None)]

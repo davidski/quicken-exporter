@@ -304,14 +304,14 @@ def write_qdb_budgets_to_sqlite(
             "budget_qid, budget_name, budget_date, fiscal_year, year, month, item_count, "
             "item_index, target_qdb_handle, target_kind, group_id, "
             "budget_amount, secondary_amount, group_name, is_group_row, is_budgeted, "
-            "is_parent_rollup, is_everything_else, is_whole_parent, is_income, "
+            "is_parent_rollup, is_everything_else, is_summary_row, is_whole_parent, is_income, "
             "rollover_enabled) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (
                 (
                     *row[:9],
                     *row[10:15],
-                    *(int(bool(row[9] & bit)) for bit in (0x0001, 0x0010, 0x0020, 0x8000)),
+                    *(int(bool(row[9] & bit)) for bit in (0x0001, 0x0010, 0x0020, 0x8000, 0x0200)),
                     int(_row_key(row) in whole),
                     *(int(bool(row[9] & bit)) for bit in (0x1000, 0x0800)),
                 )

@@ -49,7 +49,7 @@ Common extract designs include:
 - `transactions` with one parent row per transaction and `transaction_splits` containing category/payee/amount detail;
 - the revised native export's register-first `transactions` rows (QDB register records) with parallel FI/download rows in `transaction_downloads`;
 - canonical posting tables such as `transaction_lines`;
-- `scheduled_transactions` / `scheduled_transaction_splits` for Quicken's scheduled bills, deposits, and transfers (future instances only; never add them to ledger totals). `entry_mode` says whether Quicken only reminds (`remind`) or enters the transaction itself (`auto_enter`), `lead_days` days before `next_date`; `loan_id` marks a loan's payment schedule;
+- `scheduled_transactions` / `scheduled_transaction_splits` for Quicken's scheduled bills, deposits, and transfers (future instances only; never add them to ledger totals). `entry_mode` says whether Quicken only reminds (`remind`) or enters the transaction itself (`auto_enter`), `lead_days` days before `next_date`; `loan_id` marks a loan's payment schedule; `schedule_group` (1-14) marks a transaction-group schedule (not yet seen in a real file); `average_payment_count` is how many of the up to six amounts in `scheduled_transaction_amount_history` (newest `position` 1) an `estimated` schedule averages; `scheduled_transaction_adjustments` and `scheduled_transaction_skipped_occurrences` hold per-occurrence changes and skips (not yet seen in a real file). Candidate and rejected schedule suggestions are not exported;
 - specialized tables for investments, balances, or reports.
 
 Determine which design is present before aggregating. If splits exist, do not sum a `--Split--` parent together with its split rows. Confirm whether amounts are stored as decimal values, integer minor units such as cents, or signed values whose direction must be inferred from account type and transaction type.
@@ -109,7 +109,7 @@ timestamp as a substitute.
 `source_as_of` is the source QDF's modification time: use it to say
 how fresh the data is, and report it as unavailable when absent.
 
-`schema_version` identifies the export; this reference describes 79. Tables
+`schema_version` identifies the export; this reference describes 80. Tables
 are `STRICT`; a `malformed database schema` error means the reader's SQLite is
 older than 3.37. The saved-report tables always exist (empty without
 reports). Native account handles appear only when the QDF
@@ -165,7 +165,9 @@ statement (balance `NULL` for investment accounts). `account_reconciliations`
 holds one row per completed reconciliation with opening and ending balances,
 ordered by `id` within an account. Quicken also writes one when an account is
 created, with opening balance 0.00 and the account's opening balance as the
-ending balance. `last_cleared_date` is the latest marked transaction's date,
+ending balance. `transactions.statement_id` links a reconciled (`R`) row to
+the statement that marked it; it is `NULL` on unreconciled rows and on some
+reconciled ones. `last_cleared_date` is the latest marked transaction's date,
 not the statement date; don't call it a statement date. `account_id` is `NULL`
 for deleted accounts.
 
@@ -269,9 +271,12 @@ matters. Follow-up alert dates are not in the export.
 
 `transaction_attachments` lists each attached file: `transaction_id`,
 `qdb_qid`, `attachment_type`, `original_filename`, `extension`,
-`attachment_date`, and `exported_path` (relative to the database's
+`attachment_date` (the file-name date), `second_date` (the date Quicken
+added the attachment), and `exported_path` (relative to the database's
 directory). `exported_path`, `size_bytes` and `sha256` are `NULL` unless the
 export wrote the file (`-ExportAttachments`).
+Quicken stores the files encrypted; exported copies are decrypted, so
+`size_bytes` and `sha256` describe the original file.
 Never open an exported file unless the user asks; it may hold private
 documents.
 
@@ -314,6 +319,11 @@ Lot rules for `investment_transactions`:
 unknown; `security_type_code` is the code and `security_type_index` the raw byte). These
 are NULL for extracts without the 0x0f2 record.
 
+`securities.bond_type` (with `bond_type_code`) is set only for Bond and US Savings
+Bond securities (Corporate, Municipal, Treasury Note, Zero Coupon and so on); a
+default 0 reads as Corporate, so it may be unset. `securities.coupon_rate` is
+NULL when the stored value is 0 and has not yet been seen nonzero in a real file.
+
 `securities.cusip_id` is the security's current ID from the Security List
 CUSIP field. It may hold a CUSIP, a ticker or another ID, so check its shape
 before treating it as a CUSIP.
@@ -333,8 +343,10 @@ ORDER BY c.transaction_date, acquired;
   describe the native category catalog; `group_id` → `category_groups.id`
   (`sort_index`, `name`). `tax_line_item_ref`
   is a numeric tax reference; `tax_line_item_label` is the displayed
-  line-item label from Quicken's tax schedule. Both can be `NULL` when
-  unavailable; the label is `NULL` unless the export had the schedule. Check
+  line-item label from Quicken's tax schedule, and `tax_line_item_level` is
+  that line's level in the schedule (`section`, `part` or `line`). Both can be
+  `NULL` when unavailable; label and level are `NULL` unless the export had
+  the schedule. Check
   `metadata.tax_schedule_sha256` to see whether one was used.
 - `categories.is_hidden` is 1 when Quicken hides the category in
   the Category List and 0 otherwise. It is non-null, and hidden categories
@@ -442,7 +454,9 @@ Investment amounts and transfer names:
   basis paid or received, then gain, dividend, income or plain cash, then the
   transfer to or from another account. Realized gain on a `Sold` is
   `cash_remainder_leg`.
-- `cost_basis_amount` is 0 on a `Sold` or `SoldX` out of lots with no basis.
+- `cost_basis_amount` is 0 on a `Sold` or `SoldX` out of lots with no basis. On
+  `Sold` and `SoldX` it equals `-cash_basis_leg`; use it as the stored basis,
+  not a FIFO replay of lots (replays can differ by a few cents).
 - `transactions.transfer_account` names the other account on investment rows,
   from the linked leg or the transfer handle. It is never the row's own account.
 - `investment_transactions.transfer_account_qdb_handle` is a QDB account handle. Join
@@ -488,6 +502,14 @@ investment materialization, not ordinary signed share deltas.
 
 Identify the budget, period grain, category/account dimension, and whether amounts are planned, actual, or variance. Do not compare budget and actual totals until their date range, sign convention, and category hierarchy are aligned.
 
+`budget_amount` carries the register's cash-flow sign, whatever `is_income`
+says: outflows (expense categories, transfers out, loan payments) are
+negative, and inflows (income categories, transfers in, paycheck lines) are
+positive. An expense category on the income side, such as a payroll
+deduction, is still negative. Quicken prints magnitudes, so negate expense
+lines to match its reports. A few expense lines are positive (budgeted
+refunds). Transfer-in lines are `target_kind = 1`.
+
 `year` and `month` are the calendar month of each amount.
 A budget can start in any month: `budget_date` is the first day of each budget
 year and `fiscal_year` is Quicken's label for it, the calendar year for a
@@ -521,8 +543,9 @@ A parent category with children has three rows per month:
   between it and the parent.
 - `is_everything_else = 1`: the parent's own amount (Quicken's "Everything
   Else" line under that parent).
-- A row with neither flag: Quicken's "Other" line for the parent. Like the
-  Everything Else row, it can be budgeted and counts toward the rollup.
+- `is_summary_row = 1` with `is_group_row = 0`: Quicken's "Other" line for the
+  parent. Like the Everything Else row, it can be budgeted and counts toward
+  the rollup.
 
 Exception: a rollup row with `is_whole_parent = 1` is a budget for the whole
 parent. Its `budget_amount` is the parent's stored budget, its subcategories
@@ -588,8 +611,10 @@ when the definition has no lines. `paycheck_splits` preserves every ordered
 line, its raw target handle, `line_type` and signed amount. Resolve
 `category_id` or `account_id` to the target name (`target_kind` is `category`
 or `account`). `target_kind = 'unresolved'` retains a target not present in
-either catalog. The meanings of line types other than 1, 2, and 6 remain
-unknown; 2 and 6 are recognized by Quicken's 401(k) account updater. The
+either catalog. `line_type_name` names the confirmed types: `gross_pay` (1),
+`employee_deduction` (2, a deduction or contribution, negative) and
+`employer_contribution` (6, a transfer to the plan account plus an offsetting
+income line). It is `NULL` for the other types, whose roles are unknown. The
 layout was decoded from one Quicken build; treat values from other builds with
 care.
 
@@ -634,7 +659,7 @@ ORDER BY month;
 ```sql
 SELECT p.qdb_handle, p.name, p.gross_amount,
        i.line_number, i.target_kind, i.category_id, i.account_id,
-       i.line_type, i.amount
+       i.line_type, i.line_type_name, i.amount
 FROM paychecks AS p
 LEFT JOIN paycheck_splits AS i ON i.paycheck_qdb_handle = p.qdb_handle
 ORDER BY p.name, p.qdb_handle, i.line_number;
@@ -643,8 +668,10 @@ ORDER BY p.name, p.qdb_handle, i.line_number;
 ## Loans
 
 `loans` has one row per loan account (`account_id`), with
-`lender`, `original_balance_cents`, `original_years` (inferred),
-`payments_per_year`, `opening_date`, `payment_kind` and `pay_from_account_id`.
+`lender`, `original_balance_cents`, `original_length` in `length_unit`
+(`original_years` only when that unit is years; inferred),
+`compounding_period` (`monthly`, `semi-annually`, `daily`),
+`interest_category_id` (category of payment line 1; usually NULL), `payments_per_year`, `opening_date`, `payment_kind` and `pay_from_account_id`.
 `loan_rate_changes` (`loan_id`, `effective_date`, `rate_percent`,
 `payment_cents`) is the rate and payment history; the current rate is the
 latest row dated on or before the as-of date. `loan_payment_splits` is the
