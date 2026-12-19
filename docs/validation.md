@@ -269,8 +269,9 @@ The report totals agree with the export checks above:
   parts of the export were not checked.
 - Fractional shares, employee stock actions and short sales are not in the
   test data.
-- Cost basis and lot assignment were checked only through the three closed
-  lots in the Capital gains report, not for open lots.
+- The export stores no open lots, so remaining cost basis is checked per
+  account and security (open shares and basis), not lot by lot. Every lot's
+  acquisition and every sale's basis of record are checked.
 - Investment income categories are not compared as categories.
 - The Investment Transactions report renderer does not model plain IntInc,
   BoughtX or CGLong rows, so no investment account in the test data can be
