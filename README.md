@@ -37,20 +37,14 @@ The exporter captures the following data from your Quicken QDF file:
 - **Paychecks** - Saved paycheck definitions.
 - **Reports** - Saved report definitions.
 
-Exported saved reports can be rerun to produce TSV, CSV, or XLSX output. This
-should work for the following report types:
-
-- Net Worth, Account Balances, Transactions, Budget, and Spending.
-- Itemized Categories, Itemized Payees, and Itemized Tags.
-- Cash Flow (graph and table) and Expense Summary (graph).
-- Capital Gains and Investment Transactions. The opening and closing balance
-  rows of Investment Transactions show the export's cash and market value,
-  which can differ from Quicken's.
+Exported saved reports can be rerun to produce TSV, CSV, or XLSX output (see
+[Reproduce a saved report](#reproduce-a-saved-report)).
 
 You can also export data from the deprecated (but still working) Quicken
 Home Inventory into a standalone SQLite database.
 
-[Validation](docs/validation.md) documents a check of the export against a test data file with known contents.
+[Validation](docs/validation.md) documents a check of the export against a
+test data file with known contents.
 
 ## Getting started
 
@@ -145,7 +139,7 @@ yourself.
 
 Open `demos\dashboard.html` in your installed bundle (for example
 `C:\Tools\QdfExport\demos\dashboard.html`) in a browser.
-Choose **Choose SQLite export** and select the SQLite file you created, such
+Click **Choose SQLite export** and select the SQLite file you created, such
 as `output\quicken.sqlite`. All analysis happens only in your browser. The
 database is never uploaded or saved by the dashboard. Select the file again
 after making a new export to refresh the dashboard. From a source checkout,
@@ -183,7 +177,17 @@ own:
 
 ### Reproduce a saved report
 
-Run a saved report against the exported DB:
+You can rerun a saved report against the exported DB. This should work for
+these report types:
+
+- Net Worth, Account Balances, Transactions, Budget, and Spending.
+- Itemized Categories, Itemized Payees, and Itemized Tags.
+- Cash Flow (graph and table) and Expense Summary (graph).
+- Capital Gains and Investment Transactions. The opening and closing balance
+  rows of Investment Transactions show the export's cash and market value,
+  which can differ from Quicken's.
+
+For example:
 
 ```powershell
 Import-Module 'C:\Tools\QdfExport\QdfExport.psd1'
@@ -274,7 +278,6 @@ on any platform.
 
 See [docs/sqlite-schema.md](docs/sqlite-schema.md) for the financial schema and
 [docs/qhi-sqlite-schema.md](docs/qhi-sqlite-schema.md) for Home Inventory.
-Table and column details can change between exporter versions.
 
 ## Not supported
 
