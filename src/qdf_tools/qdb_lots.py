@@ -141,10 +141,7 @@ def write_qdb_security_lot_sales_to_sqlite(
 
 
 # Why a holding has no lot detail; the replay's own failure, most specific first.
-_UNMODELLED_REASONS = (
-    ("return_of_capital", {"RtrnCap"}),
-    ("short_sale", {"ShtSell", "CvrShrt"}),
-)
+_UNMODELLED_REASONS = (("short_sale", {"ShtSell", "CvrShrt"}),)
 _SHARE_TOLERANCE = Decimal("0.000001")
 # Rows whose stored basis, signed, sums to a holding's basis of record.
 _BASIS_ACTIONS = (

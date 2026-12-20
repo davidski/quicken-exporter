@@ -306,7 +306,7 @@ holding's stored basis (the signed sum of `investment_transactions
 .cost_basis_amount`) prorated by shares, so the lots add up to the stored basis;
 the replay's pool is the fallback when a row has no stored basis. A holding the replay cannot model is one row
 with `NULL` acquisition, date, basis and method, the latest position's shares
-and a `reason` (`return_of_capital`, `short_sale`, `espp`, `unmodelled_history`
+and a `reason` (`short_sale`, `espp`, `unmodelled_history`
 or `shares_mismatch`). `reason = 'positions_only'` marks lots in a
 positions-only account, which may not match Quicken. Per account and security,
 `SUM(shares)` equals the latest `investment_position_balance_periods` shares.

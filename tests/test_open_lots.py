@@ -188,7 +188,7 @@ def test_positions_only_account_keeps_lots_and_says_why(book):
 
 @pytest.mark.parametrize(
     ("action", "reason"),
-    [("RtrnCap", "return_of_capital"), ("ShtSell", "short_sale"), ("Grant", "unmodelled_history")],
+    [("ShtSell", "short_sale"), ("Grant", "unmodelled_history")],
 )
 def test_unmodelled_holding_is_one_row_with_position_shares(book, action, reason):
     book.add(1, 1, "2024-01-10", "Bought", "10", "-100.00")
@@ -198,13 +198,21 @@ def test_unmodelled_holding_is_one_row_with_position_shares(book, action, reason
     assert book.lots() == [(1, 1, None, None, "9.5", None, None, reason)]
 
 
+def test_return_of_capital_lowers_the_open_lot_basis(book):
+    lot = book.add(1, 1, "2024-01-10", "Bought", "10", "-100.00")
+    book.add(1, 1, "2024-02-10", "RtrnCap", "0", "-5.00", basis="-5.00")
+    book.position(1, 1, "10")
+
+    assert book.lots() == [(1, 1, lot, "2024-01-10", "10.00000000", "95.00", "fifo", None)]
+
+
 def test_modelling_failure_beats_positions_only(book):
     book.account(3, positions_only=1)
     book.add(3, 1, "2024-01-10", "Bought", "10", "-100.00")
-    book.add(3, 1, "2024-02-10", "RtrnCap", "0", "5.00")
+    book.add(3, 1, "2024-02-10", "ShtSell", "1")
     book.position(3, 1, "10")
 
-    assert book.lots() == [(3, 1, None, None, "10", None, None, "return_of_capital")]
+    assert book.lots() == [(3, 1, None, None, "10", None, None, "short_sale")]
 
 
 def test_replay_that_misses_the_position_falls_back_to_the_holding(book):
