@@ -81,6 +81,7 @@ REPORT_TYPE_NAMES = {
     13: "Cash Flow (graph)",
     14: "Expense Summary (graph)",
     20: "Budget",
+    22: "Investment Performance",
     29: "Cash Flow (table)",
     32: "Spending",
     47: "Itemized Payees",
