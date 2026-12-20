@@ -99,30 +99,6 @@ def _decimal(value: str | None) -> Decimal:
     return Decimal(value or "0")
 
 
-def _effective_date_bounds(
-    connection: sqlite3.Connection, component: QdbReportDefinition
-) -> tuple[str, str]:
-    """Resolve a saved preset relative to the extract date."""
-    if component.custom_start_date is not None and component.custom_end_date is not None:
-        return component.custom_start_date.isoformat(), component.custom_end_date.isoformat()
-    if component.date_range != "Last 12 months":
-        raise ValueError(f"unsupported transaction date range: {component.date_range!r}")
-    try:
-        row = connection.execute("SELECT value FROM metadata WHERE key = 'export_date'").fetchone()
-    except sqlite3.OperationalError:
-        row = None
-    if not row:
-        row = connection.execute("SELECT MAX(transaction_date) FROM transactions").fetchone()
-    if not row or not row[0]:
-        raise ValueError("cannot resolve Last 12 Months without an extract date")
-    end = date.fromisoformat(row[0])
-    try:
-        start = end.replace(year=end.year - 1)
-    except ValueError:
-        start = date(end.year - 1, 2, 28)
-    return start.isoformat(), end.isoformat()
-
-
 def _validate_grocery_definition(component: QdbReportDefinition) -> None:
     if component.report_type != 4:
         raise ValueError(f"{GROCERY_REPORT_NAME} is not a type-4 transaction report")
@@ -1544,7 +1520,6 @@ class ItemizedTagRenderer:
         destination: str | Path,
         output_format: str = "tsv",
     ) -> int:
-        """Render the report table and return its row count."""
         """Render the tag table and return its row count."""
         return _write_report_table(
             _render_tag_report(connection, component), destination, output_format, component.name
