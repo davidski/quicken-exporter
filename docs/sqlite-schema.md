@@ -436,14 +436,14 @@ For each account and security, the sum of `shares` equals the latest
 | `acquisition_transaction_id` | → `transactions.id` of the acquisition. `NULL` on a whole-holding row. |
 | `acquired_date` | `COALESCE(acquired_date, transaction_date)` of the acquisition. `NULL` on a whole-holding row. |
 | `shares` | Open shares, after later splits. On a whole-holding row, the latest position's shares. |
-| `cost_basis_amount`, `cost_basis_amount_cents` | Basis of the open shares. For an average-cost security, the holding's pooled basis prorated by shares. `NULL` on a whole-holding row. |
+| `cost_basis_amount`, `cost_basis_amount_cents` | Basis of the open shares. For an average-cost security, the holding's stored basis (the signed sum of `investment_transactions.cost_basis_amount` over its acquisitions and disposals) prorated by shares, or the replay's pooled basis when a row lacks a stored basis. `NULL` on a whole-holding row. |
 | `basis_method` | `specific` when a stored lot match closed shares from this lot, `fifo` otherwise, `average` for an average-cost security. `NULL` on a whole-holding row. |
 | `reason` | `NULL` on a normal lot. Otherwise why detail is missing or weaker: `positions_only` (the account is positions-only, so Quicken derives its holdings from reported positions and the lots may not match Quicken's), or on a whole-holding row `return_of_capital`, `short_sale`, `espp`, `unmodelled_history` (a transaction type or sale the replay does not model) or `shares_mismatch` (the replay finished but its shares differ from the latest position). A modelling failure takes precedence over `positions_only`. |
 
-The replayed basis can differ from the sum of the stored
-`investment_transactions.cost_basis_amount` for a holding, mostly on
-average-cost securities. The stored basis stays the basis of record for
-realized gains.
+On an average-cost security the lots add up to the stored basis of the
+holding. On other securities the basis comes from the replay and can differ
+from the stored sum. The stored `cost_basis_amount` on the sales stays the
+basis of record for realized gains.
 
 ### `banking_account_balance_periods`
 

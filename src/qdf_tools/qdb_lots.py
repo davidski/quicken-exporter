@@ -133,6 +133,11 @@ _UNMODELLED_REASONS = (
     ("short_sale", {"ShtSell", "CvrShrt"}),
 )
 _SHARE_TOLERANCE = Decimal("0.000001")
+# Rows whose stored basis, signed, sums to a holding's basis of record.
+_BASIS_ACTIONS = (
+    "Bought", "BoughtX", "Added", "ReinvDiv", "ReinvSh", "ReinvLg", "ReinvInt", "Vest",
+    "Sold", "SoldX", "Removed", "ShtSell", "Exercise",
+)  # fmt: skip
 
 
 def write_open_lots(connection: sqlite3.Connection) -> None:
@@ -199,7 +204,21 @@ def write_open_lots(connection: sqlite3.Connection) -> None:
         if reason:
             rows.append((account_id, security_id, None, None, position, None, None, reason))
             continue
+        # An average-cost holding's basis of record is the stored basis summed over its
+        # history; the replay's pool is the fallback when any of those rows lacks one.
         pool = sum((lot.basis for _, lot in open_lots), Decimal(0))
+        if average:
+            stored = [
+                row[0]
+                for row in connection.execute(
+                    "SELECT cost_basis_amount FROM investment_transactions "
+                    f"WHERE account_id = ? AND security_id = ? AND transaction_type IN "
+                    f"({', '.join('?' * len(_BASIS_ACTIONS))})",
+                    (account_id, security_id, *_BASIS_ACTIONS),
+                )
+            ]
+            if stored and None not in stored:
+                pool = sum((Decimal(value) for value in stored), Decimal(0))
         pool_shares = sum((lot.shares for _, lot in open_lots), Decimal(0))
         assigned = Decimal(0)
         for index, (ref, lot) in enumerate(open_lots):

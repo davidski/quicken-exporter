@@ -139,12 +139,17 @@ def test_split_scales_shares_and_keeps_basis(book):
     assert book.lots() == [(1, 1, lot, "2024-01-10", "20.00000000", "100.00", "fifo", None)]
 
 
-def test_average_cost_fund_prorates_the_pooled_basis(book):
+def _average_fund(book, sale_basis):
     book.security(2, average=1)
-    first = book.add(1, 2, "2024-01-10", "Bought", "10", "-200.00")
-    second = book.add(1, 2, "2024-06-10", "Bought", "10", "-300.00")
-    book.add(1, 2, "2025-01-10", "Sold", "-5", "150.00")
+    first = book.add(1, 2, "2024-01-10", "Bought", "10", "-200.00", basis="200.00")
+    second = book.add(1, 2, "2024-06-10", "Bought", "10", "-300.00", basis="300.00")
+    book.add(1, 2, "2025-01-10", "Sold", "-5", "150.00", basis=sale_basis)
     book.position(1, 2, "15")
+    return first, second
+
+
+def test_average_cost_fund_prorates_the_pooled_basis(book):
+    first, second = _average_fund(book, "-125.00")
 
     rows = book.lots()
     assert rows == [
@@ -152,6 +157,23 @@ def test_average_cost_fund_prorates_the_pooled_basis(book):
         (1, 2, second, "2024-06-10", "10.00000000", "250.00", "average", None),
     ]
     assert sum(Decimal(row[5]) for row in rows) == Decimal("375.00")
+
+
+def test_average_cost_pool_is_the_stored_basis_not_the_replay_pool(book):
+    # Quicken stored 110.00 for the sale, so 390.00 remains, not the replay's 375.00.
+    first, second = _average_fund(book, "-110.00")
+
+    rows = book.lots()
+    assert rows == [
+        (1, 2, first, "2024-01-10", "5.00000000", "130.00", "average", None),
+        (1, 2, second, "2024-06-10", "10.00000000", "260.00", "average", None),
+    ]
+
+
+def test_average_cost_pool_falls_back_to_the_replay_without_stored_basis(book):
+    first, second = _average_fund(book, None)
+
+    assert [row[5] for row in book.lots()] == ["125.00", "250.00"]
 
 
 def test_positions_only_account_keeps_lots_and_says_why(book):
@@ -198,9 +220,9 @@ def test_shares_per_holding_equal_the_latest_position(book):
     book.add(1, 1, "2024-01-10", "Bought", "10", "-100.00")
     book.add(1, 1, "2024-02-10", "Bought", "3.5", "-40.00")
     book.add(1, 1, "2024-03-10", "Sold", "-2.25", "30.00")
-    book.add(2, 2, "2024-01-10", "Bought", "7", "-70.00")
-    book.add(2, 2, "2024-02-10", "Bought", "7", "-90.00")
-    book.add(2, 2, "2024-03-10", "Sold", "-3", "40.00")
+    book.add(2, 2, "2024-01-10", "Bought", "7", "-70.00", basis="70.00")
+    book.add(2, 2, "2024-02-10", "Bought", "7", "-90.00", basis="90.00")
+    book.add(2, 2, "2024-03-10", "Sold", "-3", "40.00", basis="-48.00")
     book.position(1, 1, "11.25")
     book.position(2, 2, "11")
     # An earlier balance period is history, not the holding.
