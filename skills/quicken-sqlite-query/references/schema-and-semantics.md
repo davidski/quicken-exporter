@@ -318,8 +318,9 @@ Dust positions (under 0.000001 shares) have no row. Count lots with
 other than `positions_only` as lacking lot detail. For realized gains and basis
 of record, use the stored `cost_basis_amount` on the sales.
 
-`security_lot_closes` is the same replay's closes: one row per acquisition per
-`Sold`, `SoldX` or `Removed` it fed, share transfers included, for every holding
+`security_lot_closes` is the same replay's closes: one row per allocation of a
+lot to a `Sold`, `SoldX` or `Removed` (normally one per acquisition and close,
+but not enforced, so sum per pair; no row order), share transfers included, for every holding
 (fully sold ones too). Columns: `account_id`, `security_id`,
 `acquisition_transaction_id`, `closing_transaction_id`, `close_date`,
 `shares_in_lot_terms` and `shares_in_close_terms` (with `_numeric`),
@@ -334,7 +335,25 @@ only when its whole replay succeeded. `security_lot_close_coverage` has one row
 per account and security with `is_replayed`, `close_count`, `reason`
 (`short_sale`, `espp`, `unmodelled_history` when not replayed;
 `positions_only` or `shares_mismatch` when replayed with a caveat) and
-`detail`. Join to it before treating a missing close as "never closed".
+`detail`. Join to it on both `account_id` and `security_id` before treating a
+missing close as "never closed": when `is_replayed = 0` report closed shares
+as `NULL` (unknown), not 0, and show `reason`:
+
+```sql
+SELECT t.id AS acquisition_id, t.transaction_date, cov.is_replayed, cov.reason,
+       CASE WHEN cov.is_replayed = 1
+            THEN COALESCE(SUM(c.shares_in_lot_terms_numeric), 0) END AS shares_closed
+FROM investment_transactions AS it
+JOIN transactions AS t ON t.id = it.transaction_id
+LEFT JOIN security_lot_close_coverage AS cov
+  ON cov.account_id = it.account_id AND cov.security_id = it.security_id
+LEFT JOIN security_lot_closes AS c ON c.acquisition_transaction_id = t.id
+WHERE it.account_id = :account AND it.security_id = :security
+  AND it.transaction_type IN ('Bought', 'BoughtX', 'Added', 'ReinvDiv', 'ReinvInt',
+                              'ReinvLg', 'ReinvSh', 'Vest')
+GROUP BY t.id
+ORDER BY t.transaction_date;
+```
 
 IRA contributions: `investment_transactions.contribution_tax_year` is the
 tax year of a `ContribX` row (`NULL` elsewhere and when unset). For
@@ -468,6 +487,26 @@ ORDER BY year DESC, income DESC;
   transfer_transaction_id = :leg_id`.
 - A `transfer_account` equal to the row's own account name marks an opening
   balance, not a transfer.
+- `unpaired_transfers` checks register transactions only. Check split lines
+  separately. A line with a `NULL` link whose target account holds a
+  transaction linked back to the parent has a parent link, but which line that
+  leg belongs to is unknown. Never add these counts to `unpaired_transfers` as
+  missing transfers:
+
+```sql
+SELECT EXISTS (
+         SELECT 1 FROM transactions AS leg
+         WHERE leg.transfer_transaction_id = t.id
+           AND leg.account_id = s.transfer_account_id
+       ) AS has_parent_link,
+       COUNT(*) AS lines
+FROM transaction_splits AS s
+JOIN transactions AS t ON t.id = s.transaction_id
+JOIN accounts AS a ON a.id = t.account_id
+WHERE s.transfer_account IS NOT NULL AND s.transfer_account IS NOT a.name
+  AND s.transfer_transaction_id IS NULL
+GROUP BY 1;
+```
 
 Roll spending up to top-level categories:
 

@@ -27,9 +27,14 @@ cannot open a database with `STRICT` tables and report a malformed schema.
 - **Money, shares and prices are `TEXT`** decimal strings with a fixed scale:
   two places for money (`-42.10`), eight for shares and prices
   (`12.50000000`).
-- **Generated columns for arithmetic.** Each of those columns has a `*_numeric`
-  `REAL` twin for sorting and comparing. Money columns also have an `*_cents`
-  `INTEGER` twin for exact sums. The column tables below leave the twins out.
+- **Generated columns for arithmetic.** Money columns have an `*_cents`
+  `INTEGER` twin. Use it for money: it sums exactly. Most money, share and
+  price columns also have a `*_numeric` `REAL` twin for sorting and comparing,
+  but some money columns have cents only (for example
+  `investment_transactions.cost_basis_amount` and its cash legs, and
+  `security_open_lots.cost_basis_amount`). The column tables below leave the
+  twins out. To see a table's generated columns, query
+  `pragma_table_xinfo('<table>')`: `hidden` is 2 or 3 for generated columns.
 - **`qdb_*` columns** are Quicken's own identifiers. Use them to trace a row
   back to Quicken. Join tables through the `*_id` foreign keys instead. A
   `qdb_handle` is scoped to its own table. Accounts, categories, paychecks and
@@ -43,8 +48,10 @@ cannot open a database with `STRICT` tables and report a malformed schema.
   covers `balance_date` up to, not including, `next_balance_date`, which is
   `NULL` on the latest row. The balance on day `D` is the row where
   `balance_date <= D AND (next_balance_date IS NULL OR next_balance_date > D)`.
-- **`WITHOUT ROWID` tables** (`budgets`, `security_prices` and the balance
-  periods) have no `rowid`. Use the primary key.
+- **`WITHOUT ROWID` tables** (`budgets`, `security_prices`, `security_lot_sales`,
+  `paycheck_splits`, `loan_payment_splits` and the balance periods) have no
+  `rowid`. Use the primary key. `SELECT name FROM pragma_table_list WHERE wr = 1`
+  lists them.
 
 ## Relationships
 
@@ -467,8 +474,11 @@ Every lot that a `Sold`, `SoldX` or `Removed` transaction consumed, from the
 same replay as [`security_open_lots`](#security_open_lots), share transfers
 included. It is derived, not read from Quicken: Quicken stores only the
 specific-lot matches in [`security_lot_sales`](#security_lot_sales), which
-this table repeats as `specific` rows. One row per acquisition per close, in
-replay order.
+this table repeats as `specific` rows. One row per allocation of a lot to a
+close. A pair of acquisition and close normally has one row, but nothing
+enforces that: a stored match can name the same lot twice for one close, and
+each entry becomes its own row. Sum the share columns per pair rather than
+assuming one row. The table has no key or row order.
 
 A holding's closes appear only when its whole replay succeeded. Check
 [`security_lot_close_coverage`](#security_lot_close_coverage) before reading a
@@ -506,15 +516,22 @@ holdings that are fully sold.
 | `reason` | `NULL` when nothing needs attention. When `is_replayed` is 0: `short_sale`, `espp` or `unmodelled_history`, as in `security_open_lots`. When it is 1: `positions_only` (the account is positions-only and the closes may not match Quicken's) or `shares_mismatch` (the replay's remaining shares differ from the latest position, so some history is missing or extra). |
 | `detail` | The replay's message for a failure, or the share difference for `shares_mismatch`. |
 
-A lot history for one holding, as an example of using both tables:
+A lot history for one holding, as an example of using both tables.
+`shares_closed` is `NULL`, not 0, when the replay failed, because the closes
+are then unknown. A replay that succeeded with a `reason` still reports its
+closes, so check `reason` too:
 
 ```sql
 SELECT t.id AS acquisition_id, t.transaction_date,
        ABS(CAST(it.shares AS REAL)) AS shares_in,
-       COALESCE(SUM(c.shares_in_lot_terms_numeric), 0) AS shares_closed,
+       cov.is_replayed, cov.reason,
+       CASE WHEN cov.is_replayed = 1
+            THEN COALESCE(SUM(c.shares_in_lot_terms_numeric), 0) END AS shares_closed,
        GROUP_CONCAT(DISTINCT c.close_kind) AS closed_by
 FROM investment_transactions AS it
 JOIN transactions AS t ON t.id = it.transaction_id
+LEFT JOIN security_lot_close_coverage AS cov
+  ON cov.account_id = it.account_id AND cov.security_id = it.security_id
 LEFT JOIN security_lot_closes AS c ON c.acquisition_transaction_id = t.id
 WHERE it.account_id = :account AND it.security_id = :security
   AND it.transaction_type IN ('Bought', 'BoughtX', 'Added', 'ReinvDiv', 'ReinvInt',
@@ -762,7 +779,29 @@ Quicken's saved reports, mainly for reproducing them.
 | `investment_position_balances` | Position periods with account name and type, `security_name` and `symbol`. |
 | `budget_lines` | `budgets` with each target resolved (see below). |
 | `report_settings` | Reports flattened with their components and selected filters. |
-| `unpaired_transfers` | Transfers with no linked other leg, excluding opening balances, with `account_name`. Some old or zero-amount rows always remain, so compare with an earlier export rather than expecting none. |
+| `unpaired_transfers` | Register transactions only: transfers with no linked other leg, excluding opening balances, with `account_name`. Split lines are not checked (see below). Some old or zero-amount rows always remain, so compare with an earlier export rather than expecting none. |
+
+`unpaired_transfers` does not cover split lines. A split line that transfers
+to another account often has no `transfer_transaction_id` even though the other
+account holds a transaction that links back to the parent. That proves the
+parent is linked, not which line the other leg belongs to. Check split lines
+separately, and never add these counts to `unpaired_transfers` as missing
+transfers:
+
+```sql
+SELECT EXISTS (
+         SELECT 1 FROM transactions AS leg
+         WHERE leg.transfer_transaction_id = t.id
+           AND leg.account_id = s.transfer_account_id
+       ) AS has_parent_link,
+       COUNT(*) AS lines
+FROM transaction_splits AS s
+JOIN transactions AS t ON t.id = s.transaction_id
+JOIN accounts AS a ON a.id = t.account_id
+WHERE s.transfer_account IS NOT NULL AND s.transfer_account IS NOT a.name
+  AND s.transfer_transaction_id IS NULL
+GROUP BY 1;
+```
 
 `budget_lines` resolves each line only in the table its `target_kind`
 names. It adds `category_id` and `category_name` (the parent's, for a

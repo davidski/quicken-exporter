@@ -82,7 +82,10 @@ description: "Use when answering questions from a Quicken SQLite extract (QUICKE
    requested semantics are confirmed.
 9. **Preserve precision and unknowns.** Prefer integer cents (`*_cents`, e.g.
    `amount_cents`) or exact decimal text for totals; `*_numeric`
-   generated columns are query conveniences. Do not
+   generated columns are query conveniences, and some money columns
+   (`cost_basis_amount`, the investment cash legs) have only `*_cents`. Check
+   generated columns with `pragma_table_xinfo('<table>')` and `WITHOUT ROWID`
+   tables with `pragma_table_list` (`wr = 1`) instead of assuming. Do not
    place undated rows into as-of calculations or turn missing dates, prices,
    categories, or cleared values into false/zero.
 10. **Reuse the connection.** Keep one persistent read-only SQLite connection
@@ -114,9 +117,11 @@ before using them and report deliberate differences:
 - Views: `banking_account_balances`,
   `investment_account_balances`,
   `investment_position_balances`, `budget_lines`,
-  `unpaired_transfers` (transfer rows with no linked other leg; may hold a
-  residue of historical or zero-amount rows, so compare against a prior extract
-  rather than expecting zero)
+  `unpaired_transfers` (register transactions only: transfer rows with no
+  linked other leg; may hold a residue of historical or zero-amount rows, so
+  compare against a prior extract rather than expecting zero. Split-line
+  transfers need the separate split diagnostic in the reference;
+  never add the two counts)
 
 **This skill describes `schema_version` 90.** The saved-report tables always
 exist and are empty when the source has none. Rows have no guaranteed order,
