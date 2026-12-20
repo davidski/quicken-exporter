@@ -672,3 +672,74 @@ def test_whole_parent_budget_keeps_its_stored_amount(tmp_path):
             "SELECT category_name, budget_amount, is_whole_parent FROM budget_lines "
             "WHERE month = 1 AND is_parent_rollup = 1 ORDER BY item_index"
         ).fetchall() == [("Wardrobe", "-90.00", 1), ("Garden", "-5.00", 0)]
+
+
+def test_whole_parent_covers_its_subtree_only_in_its_own_budget(tmp_path):
+    headers = []
+    for qid in (15, 16):
+        header = bytearray(256)
+        struct.pack_into("<I", header, 0, qid)
+        headers.append((qid, bytes(header)))
+    (tmp_path / "qdb-type-144.bin").write_bytes(_variable_extract(256, headers))
+    # (handle, flags, January cents) per budget.
+    budgets = {
+        15: [
+            (20, 0x130, -9000),  # Wardrobe, a whole-parent budget in this budget
+            (20, 0x8100, 0),
+            (21, 0x10, -500),  # Wardrobe:Shoes, covered here by the parent
+        ],
+        16: [
+            (20, 0x130, -7777),  # Wardrobe with a budgeted remainder: sum of its lines
+            (20, 0x8110, -200),
+            (21, 0x10, -300),  # Wardrobe:Shoes, credited to Wardrobe here
+        ],
+    }
+    years = []
+    for year_qid, (budget_qid, lines) in enumerate(budgets.items(), start=101):
+        year = bytearray(256 * (len(lines) + 1))
+        struct.pack_into("<IIIH", year, 0, year_qid, budget_qid, 0x00710101, len(lines))
+        for index, (handle, flags, amount) in enumerate(lines, start=1):
+            struct.pack_into("<II", year, 256 * index, handle, flags)
+            struct.pack_into("<q", year, 256 * index + 32, amount)
+        years.append((year_qid, bytes(year)))
+    (tmp_path / "qdb-type-14b-full.bin").write_bytes(_variable_extract(512, years))
+    write_catalog(tmp_path, (20, 1, "Wardrobe"), (21, 1, "Wardrobe:Shoes"))
+    destination = tmp_path / "budgets.sqlite"
+    write_transactions(destination, [])
+    write_qdb_category_catalog_to_sqlite(tmp_path, destination)
+    write_qdb_budgets_to_sqlite(tmp_path, destination)
+
+    with sqlite3.connect(destination) as connection:
+        assert connection.execute(
+            "SELECT budget_qid, category_name, budget_amount FROM budget_lines "
+            "WHERE month = 1 AND is_parent_rollup = 1 ORDER BY budget_qid"
+        ).fetchall() == [(15, "Wardrobe", "-90.00"), (16, "Wardrobe", "-5.00")]
+
+
+def test_budget_carve_keeps_only_the_budget_named_in_any_case(tmp_path):
+    headers = []
+    for qid, name in ((40, b"FISCAL"), (41, b"OTHER")):
+        header = bytearray(256)
+        struct.pack_into("<I", header, 0, qid)
+        header[4 : 4 + len(name)] = name
+        headers.append((qid, bytes(header)))
+    (tmp_path / "qdb-type-144.bin").write_bytes(_variable_extract(256, headers))
+    (tmp_path / "qdb-type-14b-full.bin").write_bytes(
+        _variable_extract(
+            512,
+            [
+                (1, _budget_year(701, 40, dt.date(2030, 1, 1), 9001, [100] * 12)),
+                (2, _budget_year(702, 41, dt.date(2030, 1, 1), 9001, [200] * 12)),
+            ],
+        )
+    )
+    write_catalog(tmp_path, (9001, 1, "Synthetic"))
+    paths = [tmp_path / name for name in ("qdb-type-144.bin", "qdb-type-14b-full.bin")]
+    catalog = tmp_path / "qdb-type-080.bin"
+
+    assert write_budget_exports(*paths, catalog, tmp_path / "carve", "fiscal") == (1, 12)
+    with (tmp_path / "carve" / "budget-amounts.tsv").open(newline="") as stream:
+        amounts = {row["budget_amount"] for row in csv.DictReader(stream, delimiter="\t")}
+    assert amounts == {"1.00"}
+    with pytest.raises(ValueError, match="budget not found: Missing"):
+        write_budget_exports(*paths, catalog, tmp_path / "missing", "Missing")

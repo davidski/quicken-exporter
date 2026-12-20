@@ -24,6 +24,7 @@ from qdf_tools.qdb_financial import (
     write_qdb_scheduled_transactions_to_sqlite,
     write_qdb_security_prices_to_sqlite,
     write_qdb_tag_catalog_to_sqlite,
+    write_qdb_transaction_downloads_to_sqlite,
 )
 from qdf_tools.qif import QifSplit, QifTransaction
 from qdf_tools.sqlite_export import link_transfers, write_transactions
@@ -1277,6 +1278,51 @@ def test_parse_qdb_financial_extract_uses_native_register_splits(tmp_path):
     assert line_links == [(1, None, None), (2, None, None), (3, 900001, 1)]
 
 
+def test_download_links_to_the_one_fitid_register_row_in_its_account_with_its_amount(tmp_path):
+    # Register rows: ref, account handle, amount, FITID from the legacy 0x086 rows.
+    register = (
+        (9001, 42, "-12.50", "FIT1"),
+        (9002, 43, "-12.50", "FIT1"),  # same FITID and amount, other account
+        (9003, 42, "-20.00", "FIT2"),
+        (9004, 42, "-99.00", "FIT2"),  # same FITID and account, other amount
+    )
+    legacy = []
+    for ref, _, _, fit_id in register:
+        record = bytearray(961)
+        struct.pack_into("<I", record, 0, ref)
+        record[0x81 : 0x81 + len(fit_id)] = fit_id.encode()
+        legacy.append(bytes(record))
+    (tmp_path / "qdb-type-086.bin").write_bytes(struct.pack("<II", 961, 4) + b"".join(legacy))
+    destination = tmp_path / "export.sqlite"
+    write_transactions(destination, [], accounts=[("Checking", "Bank"), ("Savings", "Bank")])
+    with sqlite3.connect(destination) as db:
+        db.execute("UPDATE accounts SET qdb_handle = 42 WHERE name = 'Checking'")
+        db.execute("UPDATE accounts SET qdb_handle = 43 WHERE name = 'Savings'")
+        for ref, handle, amount, _ in register:
+            db.execute(
+                "INSERT INTO transactions(account_id, transaction_date, amount, qdb_register_ref) "
+                "SELECT id, '2024-03-01', ?, ? FROM accounts WHERE qdb_handle = ?",
+                (amount, ref, handle),
+            )
+    downloads = [
+        QifTransaction(
+            date=dt.date(2024, 3, 1),
+            amount=Decimal(amount),
+            fit_id=fit_id,
+            raw={"qdb_internal_id": internal_id, "qdb_account_handle": 42},
+        )
+        for internal_id, amount, fit_id in ((1, "-12.50", "FIT1"), (2, "-20.00", "FIT2"))
+    ]
+
+    assert write_qdb_transaction_downloads_to_sqlite(tmp_path, destination, downloads) == (2, 2)
+
+    with sqlite3.connect(destination) as db:
+        assert db.execute(
+            "SELECT qdb_internal_id, qdb_register_ref, link_method FROM transaction_downloads "
+            "ORDER BY 1"
+        ).fetchall() == [(1, 9001, "FITID/0x086"), (2, 9003, "FITID/0x086")]
+
+
 def test_parse_qdb_financial_extract_uses_fitid_register_category_and_transfer(tmp_path):
     records = []
     for internal_id, amount, fit_id, payee in (
@@ -1611,6 +1657,57 @@ def test_cash_only_register_rows_move_investment_cash(tmp_path):
             ("2024-01-04", 0),
             ("2024-01-05", 2500),
             ("2024-01-06", 2500),
+        ]
+
+
+def test_native_is_cash_flag_decides_whether_a_bought_x_moves_cash(tmp_path):
+    # BoughtX is security-only by type, and the extraction's is_cash flag overrides that.
+    # The flag shows only through the same-day inference: a cash-only row is added when the
+    # day's investment deltas alone reach the native balance.
+    source = tmp_path / "extract"
+    source.mkdir()
+    (source / "qdb-investment-transactions.tsv").write_text(
+        "register_ref\taccount\tkey\tsecurity_ref\tshares\tprice\tinvestment_amount\t"
+        "transaction_amount\tbackfill_pair\tis_backfill_cash\ttransfer_qid\t"
+        "xfer_account\tstart_location\tdestination_location\tnative_cash_balance\t"
+        "inv_txn_type\tinv_txn_type_name\tis_cash\ttransaction_date\n"
+        "4002\t7\t2\t0\t0\t0\t-5000\t-5000\t0\t0\t0\t0\t\t\t5000\t19\tBoughtX\t1\t2024-01-03\n"
+        "4003\t7\t3\t0\t0\t0\t-3000\t-3000\t0\t0\t0\t0\t\t\t4000\t19\tBoughtX\t0\t2024-01-04\n",
+        encoding="utf-8",
+    )
+    destination = tmp_path / "export.sqlite"
+    write_transactions(destination, [], accounts=[("Brokerage", None)])
+    with sqlite3.connect(destination) as db:
+        db.execute("UPDATE accounts SET qdb_handle = 7")
+        for key, date, transaction_type, amount, native in (
+            (1, "2024-01-02", "XIn", "100", "100"),
+            (2, "2024-01-03", "BoughtX", "-50", "50"),  # is_cash 1: 100 - 50 reaches 50
+            (3, "2024-01-04", "BoughtX", "-30", "40"),  # is_cash 0: 40 + 0 reaches 40
+        ):
+            db.execute(
+                "INSERT INTO investment_transactions(account_id, register_key, transaction_date, "
+                "transaction_type, shares, price, investment_amount, transaction_amount, "
+                "native_cash_balance) "
+                "SELECT id, ?, ?, ?, '0', '0', ?, ?, ? FROM accounts",
+                (key, date, transaction_type, amount, amount, native),
+            )
+        for date, amount in (("2024-01-03", "-10"), ("2024-01-04", "-5")):
+            db.execute(
+                "INSERT INTO transactions(account_id, transaction_date, amount, payee, memo) "
+                "SELECT id, ?, ?, 'Balance Offset Tx', 'Closing Account' FROM accounts",
+                (date, amount),
+            )
+
+    write_qdb_investment_balance_periods_to_sqlite(source, destination)
+
+    with sqlite3.connect(destination) as db:
+        assert db.execute(
+            "SELECT balance_date, cash_balance_cents FROM investment_account_balance_periods "
+            "ORDER BY balance_date"
+        ).fetchall() == [
+            ("2024-01-02", 10000),
+            ("2024-01-03", 4000),  # native 50 plus the -10 it does not include yet
+            ("2024-01-04", 3500),  # native 40 plus the -5 it does not include yet
         ]
 
 

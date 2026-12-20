@@ -414,6 +414,19 @@ DISPLAY_CONTROL_CASES = [
         {"organization": "Cash flow basis", "transfer_mode": "Exclude self-transfers"},
         id="cash-flow-graph",
     ),
+    # "Hide all" is validated only for type 29 with word 5: each half alone is unlabeled.
+    pytest.param(
+        {"report_type": 29, "report_option": 0x020D},
+        {0x9A: 3},
+        {"subcategory_mode": None},
+        id="cash-flow-table-other-subcategory-word",
+    ),
+    pytest.param(
+        {"report_type": 13, "report_option": 0x020D},
+        {0x9A: 5},
+        {"subcategory_mode": None},
+        id="cash-flow-graph-subcategory-word-5",
+    ),
     pytest.param(
         {"rounding_checked": 0, "report_type": 4, "report_option": 0x020D},
         {0x9A: 3},
