@@ -56,9 +56,14 @@ REPORT_DATE_RANGE_NAMES = {
 REPORT_INTERVAL_NAMES = {
     18: "Month",
 }
+# Word +0xB2 on types 4, 13, 14 and 29, checked against Quicken-saved controls.
+REPORT_TRANSFER_WORD_B2_OFFSET = 0xB2
+TRANSFER_WORD_B2_TYPES = {4, 13, 14, 29}
 REPORT_TRANSFER_MODE_NAMES = {
-    1: "Include all",
-    2: "Exclude internal",
+    0: "Include all",
+    1: "Exclude all",
+    2: "Exclude self-transfers",
+    3: "Exclude internal",
 }
 REPORT_SUBCATEGORY_MODE_NAMES = {
     3: "Show all",
@@ -67,8 +72,8 @@ REPORT_SUBCATEGORY_MODE_NAMES = {
 
 
 # Names of Quicken's report types (QREPORT_TYPE), as Quicken titles its
-# standard reports. Types 13, 14 and 29 keep descriptive labels: Quicken calls
-# 13 and 53 both "Cash Flow". Type 1 (Net Worth) is likely, not confirmed.
+# standard reports. Type 13 keeps a descriptive label: Quicken calls 13 and 53
+# both "Cash Flow".
 # Unknown values keep an explicit numeric fallback.
 REPORT_TYPE_NAMES = {
     1: "Net Worth",
@@ -84,7 +89,7 @@ REPORT_TYPE_NAMES = {
     11: "Capital Gains",
     12: "Investment Income",
     13: "Cash Flow (graph)",
-    14: "Expense Summary (graph)",
+    14: "Banking Summary",
     15: "Profit and Loss Statement",
     16: "Project/Job by Business Tag",
     17: "Payroll",
@@ -99,7 +104,7 @@ REPORT_TYPE_NAMES = {
     26: "Tax Schedule (for export to TurboTax)",
     27: "Schedule C",
     28: "Project/Job by Project",
-    29: "Cash Flow (table)",
+    29: "Income and Expense by Category",
     30: "Investment Asset Allocation",
     31: "Portfolio Value and Cost Basis",
     32: "Spending by Category",
@@ -289,59 +294,24 @@ class QdbReportComponent:
 
     @property
     def transfer_mode_code(self) -> int:
-        """Return the raw word currently associated with transfer controls."""
+        """Return the transfer word: +0xB2 on types 4, 13, 14 and 29, else +0x96."""
+        if self.report_type in TRANSFER_WORD_B2_TYPES:
+            return self._setting_word(REPORT_TRANSFER_WORD_B2_OFFSET)
         return self._setting_word(REPORT_TRANSFER_MODE_OFFSET)
 
     @property
     def transfer_mode(self) -> str | None:
-        """Return a transfer label only for a validated report signature."""
+        """Return the transfer label where its word is known."""
+        if self.report_type in TRANSFER_WORD_B2_TYPES:
+            return REPORT_TRANSFER_MODE_NAMES.get(self.transfer_mode_code)
         if self.report_type == 7 and self.transfer_mode_code == 2:
             return "Exclude internal"
-        if (
-            self.report_type == 4
-            and self.date_range_code == 23
-            and not self.report_filter.groups[7].values
-            and self._setting_word(0x4E) == 0x020D
-        ):
-            return "Exclude self-transfers"
-        if (
-            self.report_type == 4
-            and self.date_range_code == 0xFFFF
-            and self.report_filter.groups[7].values
-            and self._setting_word(0x4E) == 0x020B
-        ):
-            return "Include all"
         if (
             self.report_type == 32
             and self.report_filter.groups[9].values
             and self._setting_word(0x4E) == 0x020B
         ):
             return "Exclude self-transfers"
-        if (
-            self.report_type == 29
-            and self.transfer_mode_code == 1
-            and (
-                self.report_filter.groups[7].values
-                or (
-                    self._setting_word(0x4E) == 0x0206
-                    and self.date_range_code == 2
-                    and self.interval_code == 18
-                )
-            )
-        ):
-            return (
-                "Exclude internal"
-                if self.report_filter.groups[7].values
-                else "Exclude self-transfers"
-            )
-        if self.report_type == 13 and self.transfer_mode_code == 1:
-            return "Exclude self-transfers"
-        if (
-            self.report_type == 14
-            and self.report_filter.groups[7].values
-            and self._setting_word(0x4E) == 0x020D
-        ):
-            return "Exclude all"
         return None
 
     @property

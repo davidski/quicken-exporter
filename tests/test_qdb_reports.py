@@ -189,7 +189,7 @@ def test_write_qdb_reports_to_existing_sqlite(tmp_path):
                           subcategory_mode_code, subcategory_mode,
                           status_not_cleared, status_newly_cleared, status_reconciled
                    FROM report_settings"""
-        ).fetchone() == (None, None, 0, None, 0, None, None, None, None)
+        ).fetchone() == (None, None, 0, "Include all", 0, None, None, None, None)
         # Only decoded filter groups are stored.
         assert connection.execute(
             "SELECT group_index, semantic_kind FROM report_filter_groups ORDER BY group_index"
@@ -295,7 +295,7 @@ DISPLAY_CONTROL_CASES = [
             "report_option": 0x020D,
             "status_words": (0x9FEE, 0x9FFF),
         },
-        {},
+        {0xB2: 2},
         {
             "rounding_checked": True,
             "transfer_mode": "Exclude self-transfers",
@@ -332,7 +332,7 @@ DISPLAY_CONTROL_CASES = [
             "report_option": 0x020D,
             "status_words": (0xFFFE, 0xFFFF),
         },
-        {0x9A: 1},
+        {0x9A: 1, 0xB2: 1},
         {
             "heading_row": "Category",
             "heading_column": "Don't subtotal",
@@ -384,7 +384,7 @@ DISPLAY_CONTROL_CASES = [
             "report_option": 0x020D,
             "status_words": (0xFFFE, 0xFFFF),
         },
-        {0x96: 1, 0x9A: 5},
+        {0x9A: 5, 0xB2: 3},
         {
             "transfer_mode": "Exclude internal",
             "subcategory_mode": "Hide all",
@@ -400,7 +400,7 @@ DISPLAY_CONTROL_CASES = [
             "report_option": 0x0206,
             "status_words": (0xFFFE, 0xFFFF),
         },
-        {0x96: 1, 0x9A: 5},
+        {0x9A: 5, 0xB2: 2},
         {
             "transfer_mode": "Exclude self-transfers",
             "status_newly_reconciled": None,
@@ -410,7 +410,7 @@ DISPLAY_CONTROL_CASES = [
     ),
     pytest.param(
         {"report_type": 13, "report_option": 0x020D},
-        {0x96: 1},
+        {0xB2: 2},
         {"organization": "Cash flow basis", "transfer_mode": "Exclude self-transfers"},
         id="cash-flow-graph",
     ),

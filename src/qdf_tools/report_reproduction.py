@@ -416,17 +416,6 @@ def compile_type4_report(
             f"{component.name!r}: unsupported transfer setting "
             f"{component.transfer_mode!r} (raw {component.transfer_mode_code})"
         )
-    valid_transfer_codes = {
-        "Include all": {1},
-        # Both raw values occur in validated type-4 signatures: the
-        # Last-12-Months family uses 1, while the synthetic fixture uses 2.
-        "Exclude self-transfers": {1, 2},
-    }[component.transfer_mode]
-    if component.transfer_mode_code not in valid_transfer_codes:
-        raise UnsupportedReportError(
-            f"{component.name!r}: unsupported transfer setting: label {component.transfer_mode!r} "
-            f"does not match raw code {component.transfer_mode_code}"
-        )
     if component.subcategory_mode not in (None, "Show all"):
         raise UnsupportedReportError(
             f"{component.name!r}: unsupported subcategory setting "
