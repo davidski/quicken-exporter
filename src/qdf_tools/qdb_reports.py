@@ -66,26 +66,65 @@ REPORT_SUBCATEGORY_MODE_NAMES = {
 }
 
 
-# Descriptive names for the QREPORT_TYPE values observed in the sample QDF.
-# The itemized variants are confirmed by qreports.dll assertions and dispatch
-# logic.  The other labels combine qreports.dll's implementation modules with
-# the saved reports that exercise each value.  Unknown values remain lossless
-# and receive an explicit numeric fallback.
+# Names of Quicken's report types (QREPORT_TYPE), as Quicken titles its
+# standard reports. Types 13, 14 and 29 keep descriptive labels: Quicken calls
+# 13 and 53 both "Cash Flow". Type 1 (Net Worth) is likely, not confirmed.
+# Unknown values keep an explicit numeric fallback.
 REPORT_TYPE_NAMES = {
     1: "Net Worth",
     2: "Account Balances",
-    4: "Transactions",
+    3: "Balance Sheet",
+    4: "Transaction",
+    5: "Tax Summary",
+    6: "Tax Schedule",
     7: "Itemized Categories",
+    8: "Missing Checks",
     9: "Investment Transactions",
+    10: "Portfolio Value",
     11: "Capital Gains",
+    12: "Investment Income",
     13: "Cash Flow (graph)",
     14: "Expense Summary (graph)",
-    20: "Budget",
+    15: "Profit and Loss Statement",
+    16: "Project/Job by Business Tag",
+    17: "Payroll",
+    18: "Accounts Receivable",
+    19: "Accounts Payable",
+    20: "Current Budget",
+    21: "Historical Budget",
     22: "Investment Performance",
+    23: "Cash Flow Comparison",
+    24: "Income and Expense Comparison by Category",
+    25: "Profit and Loss Comparison",
+    26: "Tax Schedule (for export to TurboTax)",
+    27: "Schedule C",
+    28: "Project/Job by Project",
     29: "Cash Flow (table)",
-    32: "Spending",
+    30: "Investment Asset Allocation",
+    31: "Portfolio Value and Cost Basis",
+    32: "Spending by Category",
+    34: "VAT Detail",
+    35: "VAT Summary",
+    36: "Schedule A-Itemized Deduction",
+    37: "Schedule B-Interest and Dividends",
+    38: "Schedule D-Capital Gains and Losses",
+    39: "GST/PST",
+    40: "Investing Activity",
+    42: "Spending by Payee",
+    43: "Income and Expense by Payee",
+    44: "Income and Expense Comparison by Payee",
+    45: "Current Spending vs. Average Spending by Payee",
+    46: "Current Spending vs. Average Spending by Category",
     47: "Itemized Payees",
+    52: "Schedule E",
+    53: "Cash Flow (business)",
+    54: "Cash Flow Comparison (business)",
     55: "Itemized Tags",
+    56: "Maturity Dates for Bonds and CDs",
+    57: "Maximum Account Balances (FBAR)",
+    58: "Investment Partnership Report",
+    59: "Income by Security",
+    62: "Tax Loss Harvesting Report",
 }
 
 
