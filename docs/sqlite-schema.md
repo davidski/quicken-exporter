@@ -6,7 +6,7 @@ What the export database contains. The source of truth is `SCHEMA` in
 The home inventory export is a separate database. See
 [qhi-sqlite-schema.md](qhi-sqlite-schema.md).
 
-Current `schema_version`: **86**. Every export has the same tables. The
+Current `schema_version`: **87**. Every export has the same tables. The
 saved-report tables are empty when the source has no saved reports. Schema
 changes in each release are listed in the [changelog](../CHANGELOG.md).
 
@@ -669,7 +669,7 @@ Quicken's saved reports, mainly for reproducing them.
 
 | Table | Contents |
 |---|---|
-| `reports` | One row per report: `name`, `report_type` and `report_type_name`, `component_count`, Quicken's `qdb_index` and `qdb_qid`, and `next_record_qid`, the next record ID Quicken would have assigned when the report was saved. Accounts whose `record_qid` is at or above it were created later, and an except-selected account list never includes them. `next_catalog_handle` is the same for the account/category catalog: categories whose `qdb_handle` is at or above it were created later, and Quicken leaves them out only when you choose "View the report as I saved it" in its Saved Report Alert. |
+| `reports` | One row per report: `name`, `report_type` and `report_type_name`, Quicken's `qdb_index` and `qdb_qid`, and `next_record_qid`, the next record ID Quicken would have assigned when the report was saved. Accounts whose `record_qid` is at or above it were created later, and an except-selected account list never includes them. `next_catalog_handle` is the same for the account/category catalog: categories whose `qdb_handle` is at or above it were created later, and Quicken leaves them out only when you choose "View the report as I saved it" in its Saved Report Alert. |
 | `report_components` | Each component's settings (date range, interval, grouping, rounding, sorting, filters), each as a raw `*_code` and a decoded text column. `status_filter_all` is 1 when every cleared status is included. `budget_qid` is a budget report's selected budget (`budgets.budget_qid`). `interval` is `Month` for a budget report with a column per month and NULL for one covering the whole range. |
 | `report_filter_groups` | Filter lists per component. `semantic_kind` is `account`, `category` or `tag`. |
 | `report_filter_values` | Entries in each list, with `entity_name`. `report_components.account_filter_mode` says whether the account list holds the ticked accounts (`Only selected accounts`) or the unticked ones (`All accounts except selected`). A populated category list holds the unticked categories (`All categories except selected`). `date_range` `Custom to date` runs from `custom_start_date` to the export date, and `custom_end_date` is NULL. |
