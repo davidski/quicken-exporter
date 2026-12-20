@@ -41,6 +41,13 @@ LOT_RECORD_SIZE = 248
 LOT_CAPACITY = 10
 LOT_ENTRY_SIZE = 24
 HAS_LOTS = 0x10000  # 0x0f7 u32 at +95
+# Values of security_open_lots.reason; meanings in docs/sqlite-schema.md.
+POSITIONS_ONLY = "positions_only"
+SHORT_SALE = "short_sale"
+ESPP = "espp"
+UNMODELLED_HISTORY = "unmodelled_history"
+SHARES_MISMATCH = "shares_mismatch"
+LOT_REASONS = (POSITIONS_ONLY, SHORT_SALE, ESPP, UNMODELLED_HISTORY, SHARES_MISMATCH)
 AVERAGE_COST_BYTE, AVERAGE_COST_BIT = 0xB4, 0x20  # 0x0f2
 
 
@@ -141,7 +148,7 @@ def write_qdb_security_lot_sales_to_sqlite(
 
 
 # Why a holding has no lot detail; the replay's own failure, most specific first.
-_UNMODELLED_REASONS = (("short_sale", {"ShtSell", "CvrShrt"}),)
+_UNMODELLED_REASONS = ((SHORT_SALE, {"ShtSell", "CvrShrt"}),)
 _SHARE_TOLERANCE = Decimal("0.000001")
 # Rows whose stored basis, signed, sums to a holding's basis of record.
 _BASIS_ACTIONS = (
@@ -197,7 +204,7 @@ def write_security_open_lots(connection: sqlite3.Connection) -> None:
             )
             replayed = sum((lot.shares for _, lot in open_lots), Decimal(0))
             if abs(replayed - Decimal(position)) > _SHARE_TOLERANCE:
-                reason = "shares_mismatch"
+                reason = SHARES_MISMATCH
         except UnsupportedReportError:
             types = {
                 row[0]
@@ -209,7 +216,7 @@ def write_security_open_lots(connection: sqlite3.Connection) -> None:
             }
             reason = next(
                 (code for code, found in _UNMODELLED_REASONS if types & found),
-                "espp" if security_type == "ESPP" else "unmodelled_history",
+                ESPP if security_type == "ESPP" else UNMODELLED_HISTORY,
             )
         if reason:
             rows.append((account_id, security_id, None, None, position, None, None, reason))
@@ -251,7 +258,7 @@ def write_security_open_lots(connection: sqlite3.Connection) -> None:
                     _quantity(lot.shares),
                     _money(basis),
                     "average" if average else "specific" if ref in specific else "fifo",
-                    "positions_only" if account_id in positions_only else None,
+                    POSITIONS_ONLY if account_id in positions_only else None,
                 )
             )
     connection.executemany(
