@@ -2,10 +2,11 @@
 
 import sqlite3
 from decimal import Decimal
+from pathlib import Path
 
 import pytest
 
-from qdf_tools.qdb_lots import write_security_open_lots
+from qdf_tools.qdb_lots import LOT_REASONS, write_security_open_lots
 from qdf_tools.sqlite_export import SCHEMA
 
 
@@ -257,3 +258,13 @@ def test_rounding_dust_position_has_no_rows(book):
     book.position(1, 1, "0.00000025")
 
     assert book.lots() == []
+
+
+def test_lot_reasons_documented():
+    doc = (Path(__file__).parents[1] / "docs/sqlite-schema.md").read_text()
+    row = next(
+        line
+        for line in doc.splitlines()
+        if line.startswith("| `reason` |") and "positions_only" in line
+    )
+    assert [r for r in LOT_REASONS if f"`{r}`" not in row] == []

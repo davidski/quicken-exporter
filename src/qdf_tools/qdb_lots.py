@@ -41,6 +41,8 @@ LOT_RECORD_SIZE = 248
 LOT_CAPACITY = 10
 LOT_ENTRY_SIZE = 24
 HAS_LOTS = 0x10000  # 0x0f7 u32 at +95
+# Values of security_open_lots.reason; meanings in docs/sqlite-schema.md.
+LOT_REASONS = ("positions_only", "short_sale", "espp", "unmodelled_history", "shares_mismatch")
 AVERAGE_COST_BYTE, AVERAGE_COST_BIT = 0xB4, 0x20  # 0x0f2
 
 
