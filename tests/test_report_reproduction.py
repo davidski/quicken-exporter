@@ -1501,3 +1501,21 @@ def test_budget_paycheck_actual_is_the_deposit_less_budgeted_split_lines(tmp_pat
         rows = {row[2]: row[3:] for row in csv.reader(stream, delimiter="\t")}
 
     assert rows["Payroll"] == ["80.00", "90.00", "-10.00"]
+
+
+def test_tag_report_counts_each_transaction_once_per_tag(tmp_path):
+    from qdf_tools.report_reproduction import _render_tag_report
+
+    database = _database(tmp_path)
+    with sqlite3.connect(database) as connection:
+        connection.execute("ALTER TABLE transactions ADD COLUMN tag TEXT")
+        connection.execute("UPDATE transactions SET tag = 'Trip' WHERE id IN (1, 4)")
+        component = _definition(date_range="Custom to date", custom_start_date=date(2024, 1, 1))
+        table = _render_tag_report(connection, component)
+
+    # 2024-01-01 to the 2024-01-04 extract date: ids 1 and 4 are Trip (-10.00, -7.00);
+    # ids 2, 5 and 6 have no tag (-5.00, -5.00, -3.00). Id 3 is from 2022.
+    assert table.rows == (
+        ("Total", "(No tag)", Decimal("-13.00"), 3),
+        ("Total", "Trip", Decimal("-17.00"), 2),
+    )

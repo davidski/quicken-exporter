@@ -454,7 +454,15 @@ def test_file_obeys_what_monize_requires():
     assert len(known) == len(list(root.iterfind("ACCOUNTS/ACCOUNT")))
     pairs = {p.get("key"): p.get("value") for p in root.iterfind("KEYVALUEPAIRS/PAIR")}
     assert pairs == {"kmm-baseCurrency": "USD", "kmm-id": "{00000000-0000-4000-8000-000000000000}"}
-    for t in root.iterfind("TRANSACTIONS/TRANSACTION"):
+    transactions = root.findall("TRANSACTIONS/TRANSACTION")
+    balanced = [
+        t
+        for t in transactions
+        if len(t.findall("SPLITS/SPLIT")) > 1
+        and not any(s.get("action") for s in t.iterfind("SPLITS/SPLIT"))
+    ]
+    assert transactions and balanced, "the invariants below would check nothing"
+    for t in transactions:
         splits = t.findall("SPLITS/SPLIT")
         for s in splits:
             assert s.get("account") in known and not s.get("account").startswith("AStd::")
