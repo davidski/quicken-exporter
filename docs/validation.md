@@ -1,29 +1,30 @@
 # Validation
 
 This page records one end-to-end check of the exporter against a test data
-file with known contents. The run took place on 2026-12-19.
+file with known contents. The run took place on 2026-12-20.
 
 ## Summary
 
-- The exporter read the test data file and wrote 1,507 transactions with
-  `schema_version` 81. The file has banking, credit card, investment, loan and
-  asset accounts.
-- All 263 checks of the export against independently computed values pass.
+- The exporter read the test data file and wrote 1,468 transactions with
+  `schema_version` 86. The file has banking, credit card, investment, loan and
+  asset accounts, a budget and eleven saved reports.
+- All 329 checks of the export against independently computed values pass.
   They cover account balances and row counts, splits, transfer pairing,
   category totals overall and per year, yearly income, spending and net
   change, investment actions per account, share holdings, open lots and the
   mortgage: each payment's principal and interest and the loan balance after
-  it, from an amortization of the loan's exported terms.
+  it, from an amortization of the loan's exported terms. They also cover the
+  budget: the typed amounts and each budgeted category's monthly actual.
 - The test data file was opened in Quicken, and Quicken's Validate file ran on
   a copy. Quicken's ending balances match the export's to the cent in all
   eight accounts. The file Quicken saved exports with the same accounts,
   categories and rows, and Validate passed its internal consistency checks.
-- Eleven saved report definitions were reproduced from a copy of the export.
+- The file's eleven saved report definitions were reproduced from the export.
   All 13 checks of their output against independently computed values pass.
   Every output row matches, not only the totals. In the Investment
   Transactions report, only the cash is checked (see Limitations).
 
-Exporter version: commit `a29706d` on `main` (`v0.5.0-61-ga29706d`).
+Exporter version: commit `a9cfa3e` on `main` (`v0.5.0-149-ga9cfa3e`).
 
 ## Test data
 
@@ -35,14 +36,15 @@ two working adults and one child. Every name in it is invented.
 | Accounts | Checking and Savings (banking), Visa (credit card, limit 5,000.00), Brokerage, Brokerage 2 and IRA (investing), Hearthstone Lending (loan) and House (asset) |
 | Securities | Four invented securities: two stocks and two mutual funds |
 | Dates | 2025-01-01 to 2026-12-31 |
-| Register rows | 1,507 (Checking 870, Savings 84, Visa 390, Brokerage 39, Brokerage 2 11, IRA 87, Hearthstone Lending 24, House 2) |
+| Register rows | 1,468 (Checking 839, Savings 84, Visa 382, Brokerage 39, Brokerage 2 11, IRA 87, Hearthstone Lending 24, House 2) |
 | Split rows | 137, with 525 split lines |
 | Transfers | 58 linked pairs, including card payments and investment cash moves, plus the opening balances |
 | Splits with a transfer line | 101: 26 to a banking account, 52 paychecks with a line into the IRA and 23 mortgage payments with a line into the loan |
 | Investment rows | 132 actions, 52 of them paycheck contributions, and one share move between accounts |
-| Memorized payees | 3 |
-| Size | 2,736,128 bytes |
-| SHA-256 | `5e08ccc7613cc462e6352b4366ae576f8baaccc30dad609264bcf381683d61b2` |
+| Budget | One budget, five categories, every month of 2025 and December 2026 |
+| Saved reports | 11 |
+| Size | 2,867,200 bytes |
+| SHA-256 | `500de4887cdc1faa417aadbb6491165fcefe3cc901cf3e781f4e1e461095b0b5` |
 
 The banking rows include pay deposits, weekly groceries, utilities, child
 care, travel and monthly savings transfers. Splits have 2, 3, 4, 5, 6 or 7
@@ -67,7 +69,7 @@ balance times 6.5% / 12, rounded half up to the cent.
 
 The Visa card carries coffee, eating out, fuel, cinema, books, clothing and a
 3-line split purchase. It also has a refund and a finance charge. Each
-month-end balance is paid in full from Checking. Seven of the payments were
+month-end balance is paid in full from Checking. Some of the payments were
 entered in the card register, the rest in Checking.
 
 The investment accounts hold these actions:
@@ -82,11 +84,20 @@ The investment accounts hold these actions:
 - Brokerage 2: a purchase paid from Checking, a 2-for-1 split, a sale paid
   into Checking and quarterly dividends on the moved shares.
 
+A budget was typed in Quicken. It budgets five categories in every month of
+2025 and in December 2026: Salary 5,000.00, Home:Home Supplies 150.00
+(300.00 in February 2025), Home:Home Insurance 100.00, Auto & Transport:Gas &
+Fuel 200.00 and Home:Mortgage:Interest 1,600.00. All other 2026 months are
+zero.
+
+The eleven saved reports listed under Saved reports were added to the file
+from report templates that Quicken saved.
+
 Share counts are whole numbers. The file is not distributed.
 
 ## Method
 
-1. Export the test data file with the exporter at commit `a29706d`.
+1. Export the test data file with the exporter at commit `a9cfa3e`.
 2. Compute the expected values independently from the known contents of the
    test file. None of this uses the exporter's code.
 3. Query the export with plain SQL and compare each result with its expected
@@ -106,7 +117,9 @@ The comparisons cover:
   shares and basis per account and security,
 - the mortgage, amortized from the export's `loans` and `loan_rate_changes`
   rows: each payment's principal and interest lines, the loan balance after
-  it, yearly interest and the ending balance.
+  it, yearly interest and the ending balance,
+- the budget: the typed amounts and each budgeted category's actual per
+  month, from the transactions in that category.
 
 The first rows run from 2025-01-01 to 2025-01-05. They are the opening
 balances (5,000.00 in Checking, 10,000.00 in Savings, -300,000.00 in the
@@ -122,14 +135,14 @@ category totals cover the rows from 2025-01-06 on.
 
 | Account | Expected rows | Export rows | Expected balance | Export balance | Result |
 | --- | ---: | ---: | ---: | ---: | --- |
-| Checking | 870 | 870 | 23,288.97 | 23,288.97 | pass |
-| Savings | 84 | 84 | 76,003.89 | 76,003.89 | pass |
-| Visa | 390 | 390 | -610.43 | -610.43 | pass |
-| Brokerage (cash) | 39 | 39 | 5,579.23 | 5,579.23 | pass |
-| Brokerage 2 (cash) | 11 | 11 | 30.19 | 30.19 | pass |
+| Checking | 839 | 839 | 26,637.71 | 26,637.71 | pass |
+| Savings | 84 | 84 | 75,931.46 | 75,931.46 | pass |
+| Visa | 382 | 382 | -697.61 | -697.61 | pass |
+| Brokerage (cash) | 39 | 39 | 5,512.13 | 5,512.13 | pass |
+| Brokerage 2 (cash) | 11 | 11 | 34.14 | 34.14 | pass |
 | Hearthstone Lending | 24 | 24 | -293,376.28 | -293,376.28 | pass |
 | House | 2 | 2 | 320,000.00 | 320,000.00 | pass |
-| IRA (cash) | 87 | 87 | 329.33 | 329.33 | pass |
+| IRA (cash) | 87 | 87 | 323.75 | 323.75 | pass |
 
 ### Structure
 
@@ -163,51 +176,51 @@ accounts' cash, not as categories.
 | --- | ---: | ---: | ---: | --- |
 | Auto & Transport:Auto Insurance | -4,002.00 | -1,948.80 | -2,053.20 | pass |
 | Auto & Transport:Auto Payment | -9,896.88 | -4,948.44 | -4,948.44 | pass |
-| Auto & Transport:Gas & Fuel | -4,835.67 | -2,371.37 | -2,464.30 | pass |
-| Auto & Transport:Service & Parts | -2,371.65 | -1,932.65 | -439.00 | pass |
+| Auto & Transport:Gas & Fuel | -5,151.03 | -2,615.79 | -2,535.24 | pass |
+| Auto & Transport:Service & Parts | -2,397.99 | -1,895.10 | -502.89 | pass |
 | Bills & Utilities:Internet | -1,859.76 | -899.88 | -959.88 | pass |
-| Bills & Utilities:Mobile Phone | -2,887.96 | -1,446.68 | -1,441.28 | pass |
-| Bills & Utilities:Utilities | -6,722.74 | -3,238.72 | -3,484.02 | pass |
+| Bills & Utilities:Mobile Phone | -2,870.50 | -1,451.36 | -1,419.14 | pass |
+| Bills & Utilities:Utilities | -6,676.81 | -3,293.86 | -3,382.95 | pass |
 | Clothing | -20.00 | n/c | n/c | pass |
-| Education:Books & Supplies | -248.34 | -142.44 | -105.90 | pass |
-| Entertainment:Movies & DVDs | -975.37 | -509.07 | -466.30 | pass |
-| Food & Dining:Alcohol & Bars | -116.46 | -63.95 | -52.51 | pass |
-| Food & Dining:Coffee Shops | -1,558.89 | -784.16 | -774.73 | pass |
-| Food & Dining:Groceries | -22,723.92 | -11,271.28 | -11,329.19 | pass |
-| Food & Dining:Restaurants | -5,963.06 | -2,778.95 | -3,184.11 | pass |
+| Education:Books & Supplies | -240.96 | -118.41 | -122.55 | pass |
+| Entertainment:Movies & DVDs | -895.09 | -337.99 | -557.10 | pass |
+| Food & Dining:Alcohol & Bars | -113.68 | -54.04 | -59.64 | pass |
+| Food & Dining:Coffee Shops | -1,529.41 | -747.83 | -781.58 | pass |
+| Food & Dining:Groceries | -21,911.59 | -11,173.15 | -10,614.99 | pass |
+| Food & Dining:Restaurants | -5,647.72 | -2,549.89 | -3,097.83 | pass |
 | Gifts & Donations:Charity | -1,100.00 | -550.00 | -550.00 | pass |
-| Gifts & Donations:Gift | -592.03 | -290.80 | -301.23 | pass |
-| Health & Fitness:Dentist | -1,680.39 | -873.46 | -806.93 | pass |
-| Health & Fitness:Doctor | -495.00 | -225.00 | -270.00 | pass |
+| Gifts & Donations:Gift | -566.48 | -265.03 | -301.45 | pass |
+| Health & Fitness:Dentist | -1,656.84 | -776.94 | -879.90 | pass |
+| Health & Fitness:Doctor | -465.00 | -330.00 | -135.00 | pass |
 | Health & Fitness:Gym | -1,536.00 | -768.00 | -768.00 | pass |
 | Health & Fitness:Health Insurance | -10,920.00 | -5,460.00 | -5,460.00 | pass |
-| Health & Fitness:Pharmacy | -603.56 | -304.35 | -299.21 | pass |
-| Home:Furnishings | -118.36 | -65.59 | -52.77 | pass |
-| Home:Home Improvement | -4,794.44 | -666.70 | -4,127.74 | pass |
+| Health & Fitness:Pharmacy | -518.64 | -281.25 | -237.39 | pass |
+| Home:Furnishings | -97.96 | -28.94 | -69.02 | pass |
+| Home:Home Improvement | -4,607.71 | -395.30 | -4,212.41 | pass |
 | Home:Home Insurance | -3,306.00 | -1,518.00 | -1,788.00 | pass |
 | Home:Home Services | -1,890.00 | -945.00 | -945.00 | pass |
-| Home:Home Supplies | -2,941.36 | -1,462.53 | -1,478.83 | pass |
+| Home:Home Supplies | -2,583.19 | -1,332.24 | -1,250.95 | pass |
 | Home:Mortgage:Interest | -36,988.88 | -17,792.88 | -19,196.00 | pass |
 | Household | -30.00 | n/c | n/c | pass |
 | Interest Exp | -4.17 | -4.17 | n/c | pass |
-| Interest Inc | 2,480.75 | 706.43 | 1,774.32 | pass |
+| Interest Inc | 2,480.45 | 707.06 | 1,773.39 | pass |
 | Kids:Allowance | -480.00 | -240.00 | -240.00 | pass |
 | Kids:Babysitter & Daycare | -16,345.00 | -8,060.00 | -8,285.00 | pass |
-| Kids:Kids Activities | -2,476.05 | -1,225.09 | -1,250.96 | pass |
-| Kids:Toys | -538.65 | -216.96 | -321.69 | pass |
+| Kids:Kids Activities | -2,456.81 | -1,254.86 | -1,201.95 | pass |
+| Kids:Toys | -438.50 | -198.97 | -239.53 | pass |
 | Net Salary Spouse | 117,581.88 | 56,615.00 | 60,966.88 | pass |
-| Personal Care | -472.48 | -253.09 | -219.39 | pass |
-| Personal Care:Hair | -1,183.88 | -737.91 | -445.97 | pass |
-| Salary | 191,625.86 | 93,012.56 | 96,113.30 | pass |
-| Shopping:Books | -620.73 | -210.92 | -409.81 | pass |
-| Shopping:Clothing | -2,778.14 | -1,304.92 | -1,473.22 | pass |
-| Tax:Fed | -20,147.98 | -9,821.83 | -10,326.15 | pass |
+| Personal Care | -481.76 | -221.32 | -260.44 | pass |
+| Personal Care:Hair | -794.79 | -436.33 | -358.46 | pass |
+| Salary | 192,955.32 | 94,014.77 | 96,440.55 | pass |
+| Shopping:Books | -329.88 | -188.28 | -141.60 | pass |
+| Shopping:Clothing | -2,990.12 | -1,305.12 | -1,685.00 | pass |
+| Tax:Fed | -20,470.43 | -10,193.27 | -10,277.16 | pass |
 | Tax:Property Tax | -9,712.50 | -4,537.50 | -5,175.00 | pass |
-| Tax:State | -7,881.34 | -3,919.13 | -3,962.21 | pass |
-| Travel:Air Travel | -2,203.20 | -1,117.03 | -1,086.17 | pass |
-| Travel:Hotel | -2,774.67 | -1,387.68 | -1,386.99 | pass |
-| Travel:Rental Car & Taxi | -882.97 | -418.05 | -464.92 | pass |
-| Travel:Vacation | -956.86 | -526.31 | -430.55 | pass |
+| Tax:State | -7,830.97 | -3,872.41 | -3,958.56 | pass |
+| Travel:Air Travel | -2,387.17 | -1,125.99 | -1,261.18 | pass |
+| Travel:Hotel | -2,684.88 | -1,393.16 | -1,291.72 | pass |
+| Travel:Rental Car & Taxi | -813.98 | -395.24 | -418.74 | pass |
+| Travel:Vacation | -1,028.99 | -496.44 | -532.55 | pass |
 
 ### Yearly totals
 
@@ -219,16 +232,16 @@ includes the mortgage interest and escrow.
 
 | Check | 2025 expected | 2025 export | 2026 expected | 2026 export | Result |
 | --- | ---: | ---: | ---: | ---: | --- |
-| Income | 150,333.99 | 150,333.99 | 158,854.50 | 158,854.50 | pass |
-| Spending | -97,239.29 | -97,239.29 | -103,224.60 | -103,224.60 | pass |
-| Checking net change | 7,806.52 | 7,806.52 | 8,355.90 | 8,355.90 | pass |
-| Savings net change | 24,370.12 | 24,370.12 | 41,433.77 | 41,433.77 | pass |
-| Visa net change | -645.26 | -645.26 | 34.83 | 34.83 | pass |
-| Brokerage net change | 7,980.15 | 7,980.15 | -2,400.92 | -2,400.92 | pass |
-| Brokerage 2 net change | 10.94 | 10.94 | 19.25 | 19.25 | pass |
-| IRA net change | 311.81 | 311.81 | 17.52 | 17.52 | pass |
+| Income | 151,336.83 | 151,336.83 | 159,180.82 | 159,180.82 | pass |
+| Spending | -96,401.18 | -96,401.18 | -102,155.44 | -102,155.44 | pass |
+| Brokerage net change | 7,801.77 | 7,801.77 | -2,289.64 | -2,289.64 | pass |
+| Brokerage 2 net change | 11.67 | 11.67 | 22.47 | 22.47 | pass |
+| Checking net change | 9,192.82 | 9,192.82 | 10,318.34 | 10,318.34 | pass |
 | Hearthstone Lending net change | 3,065.32 | 3,065.32 | 3,558.40 | 3,558.40 | pass |
 | House net change | 0.00 | 0.00 | 10,000.00 | 10,000.00 | pass |
+| IRA net change | 329.08 | 329.08 | -5.33 | -5.33 | pass |
+| Savings net change | 24,400.62 | 24,400.62 | 41,330.84 | 41,330.84 | pass |
+| Visa net change | -304.71 | -304.71 | -392.90 | -392.90 | pass |
 
 ### Mortgage
 
@@ -276,6 +289,81 @@ account's register balance after the payment.
 The ending balance equals the balance Quicken computed itself when the loan
 was set up, before the payments were added.
 
+### Budget
+
+Each typed amount is the one entered in Quicken. Each actual is the month's
+total of that category's transactions and split lines, computed from the test
+file's contents. One check compares the full set of nonzero typed amounts
+with the export, and each row below is a check of one month's actual.
+
+| Month | Category | Budget typed | Budget export | Actual expected | Actual export | Result |
+| --- | --- | ---: | ---: | ---: | ---: | --- |
+| 2025-01 | Salary | 5,000.00 | 5,000.00 | 9,340.00 | 9,340.00 | pass |
+| 2025-01 | Home:Home Supplies | -150.00 | -150.00 | -44.63 | -44.63 | pass |
+| 2025-01 | Home:Home Insurance | -100.00 | -100.00 | 0.00 | 0.00 | pass |
+| 2025-01 | Auto & Transport:Gas & Fuel | -200.00 | -200.00 | -206.35 | -206.35 | pass |
+| 2025-01 | Home:Mortgage:Interest | -1,600.00 | -1,600.00 | 0.00 | 0.00 | pass |
+| 2025-02 | Salary | 5,000.00 | 5,000.00 | 6,840.00 | 6,840.00 | pass |
+| 2025-02 | Home:Home Supplies | -300.00 | -300.00 | -201.45 | -201.45 | pass |
+| 2025-02 | Home:Home Insurance | -100.00 | -100.00 | -138.00 | -138.00 | pass |
+| 2025-02 | Auto & Transport:Gas & Fuel | -200.00 | -200.00 | -170.86 | -170.86 | pass |
+| 2025-02 | Home:Mortgage:Interest | -1,600.00 | -1,600.00 | -1,625.00 | -1,625.00 | pass |
+| 2025-03 | Salary | 5,000.00 | 5,000.00 | 8,213.04 | 8,213.04 | pass |
+| 2025-03 | Home:Home Supplies | -150.00 | -150.00 | -88.11 | -88.11 | pass |
+| 2025-03 | Home:Home Insurance | -100.00 | -100.00 | -138.00 | -138.00 | pass |
+| 2025-03 | Auto & Transport:Gas & Fuel | -200.00 | -200.00 | -265.44 | -265.44 | pass |
+| 2025-03 | Home:Mortgage:Interest | -1,600.00 | -1,600.00 | -1,623.53 | -1,623.53 | pass |
+| 2025-04 | Salary | 5,000.00 | 5,000.00 | 6,840.00 | 6,840.00 | pass |
+| 2025-04 | Home:Home Supplies | -150.00 | -150.00 | -145.87 | -145.87 | pass |
+| 2025-04 | Home:Home Insurance | -100.00 | -100.00 | -138.00 | -138.00 | pass |
+| 2025-04 | Auto & Transport:Gas & Fuel | -200.00 | -200.00 | -221.69 | -221.69 | pass |
+| 2025-04 | Home:Mortgage:Interest | -1,600.00 | -1,600.00 | -1,622.05 | -1,622.05 | pass |
+| 2025-05 | Salary | 5,000.00 | 5,000.00 | 10,260.00 | 10,260.00 | pass |
+| 2025-05 | Home:Home Supplies | -150.00 | -150.00 | -85.55 | -85.55 | pass |
+| 2025-05 | Home:Home Insurance | -100.00 | -100.00 | -138.00 | -138.00 | pass |
+| 2025-05 | Auto & Transport:Gas & Fuel | -200.00 | -200.00 | -246.20 | -246.20 | pass |
+| 2025-05 | Home:Mortgage:Interest | -1,600.00 | -1,600.00 | -1,620.57 | -1,620.57 | pass |
+| 2025-06 | Salary | 5,000.00 | 5,000.00 | 7,892.21 | 7,892.21 | pass |
+| 2025-06 | Home:Home Supplies | -150.00 | -150.00 | -84.51 | -84.51 | pass |
+| 2025-06 | Home:Home Insurance | -100.00 | -100.00 | -138.00 | -138.00 | pass |
+| 2025-06 | Auto & Transport:Gas & Fuel | -200.00 | -200.00 | -260.27 | -260.27 | pass |
+| 2025-06 | Home:Mortgage:Interest | -1,600.00 | -1,600.00 | -1,619.08 | -1,619.08 | pass |
+| 2025-07 | Salary | 5,000.00 | 5,000.00 | 6,840.00 | 6,840.00 | pass |
+| 2025-07 | Home:Home Supplies | -150.00 | -150.00 | -122.01 | -122.01 | pass |
+| 2025-07 | Home:Home Insurance | -100.00 | -100.00 | -138.00 | -138.00 | pass |
+| 2025-07 | Auto & Transport:Gas & Fuel | -200.00 | -200.00 | -206.41 | -206.41 | pass |
+| 2025-07 | Home:Mortgage:Interest | -1,600.00 | -1,600.00 | -1,617.57 | -1,617.57 | pass |
+| 2025-08 | Salary | 5,000.00 | 5,000.00 | 6,840.00 | 6,840.00 | pass |
+| 2025-08 | Home:Home Supplies | -150.00 | -150.00 | -60.25 | -60.25 | pass |
+| 2025-08 | Home:Home Insurance | -100.00 | -100.00 | -138.00 | -138.00 | pass |
+| 2025-08 | Auto & Transport:Gas & Fuel | -200.00 | -200.00 | -218.32 | -218.32 | pass |
+| 2025-08 | Home:Mortgage:Interest | -1,600.00 | -1,600.00 | -1,616.07 | -1,616.07 | pass |
+| 2025-09 | Salary | 5,000.00 | 5,000.00 | 8,218.34 | 8,218.34 | pass |
+| 2025-09 | Home:Home Supplies | -150.00 | -150.00 | -125.20 | -125.20 | pass |
+| 2025-09 | Home:Home Insurance | -100.00 | -100.00 | -138.00 | -138.00 | pass |
+| 2025-09 | Auto & Transport:Gas & Fuel | -200.00 | -200.00 | -176.22 | -176.22 | pass |
+| 2025-09 | Home:Mortgage:Interest | -1,600.00 | -1,600.00 | -1,614.55 | -1,614.55 | pass |
+| 2025-10 | Salary | 5,000.00 | 5,000.00 | 10,260.00 | 10,260.00 | pass |
+| 2025-10 | Home:Home Supplies | -150.00 | -150.00 | -50.97 | -50.97 | pass |
+| 2025-10 | Home:Home Insurance | -100.00 | -100.00 | -138.00 | -138.00 | pass |
+| 2025-10 | Auto & Transport:Gas & Fuel | -200.00 | -200.00 | -271.29 | -271.29 | pass |
+| 2025-10 | Home:Mortgage:Interest | -1,600.00 | -1,600.00 | -1,613.02 | -1,613.02 | pass |
+| 2025-11 | Salary | 5,000.00 | 5,000.00 | 6,840.00 | 6,840.00 | pass |
+| 2025-11 | Home:Home Supplies | -150.00 | -150.00 | -208.02 | -208.02 | pass |
+| 2025-11 | Home:Home Insurance | -100.00 | -100.00 | -138.00 | -138.00 | pass |
+| 2025-11 | Auto & Transport:Gas & Fuel | -200.00 | -200.00 | -165.23 | -165.23 | pass |
+| 2025-11 | Home:Mortgage:Interest | -1,600.00 | -1,600.00 | -1,611.49 | -1,611.49 | pass |
+| 2025-12 | Salary | 5,000.00 | 5,000.00 | 8,131.18 | 8,131.18 | pass |
+| 2025-12 | Home:Home Supplies | -150.00 | -150.00 | -115.67 | -115.67 | pass |
+| 2025-12 | Home:Home Insurance | -100.00 | -100.00 | -138.00 | -138.00 | pass |
+| 2025-12 | Auto & Transport:Gas & Fuel | -200.00 | -200.00 | -207.51 | -207.51 | pass |
+| 2025-12 | Home:Mortgage:Interest | -1,600.00 | -1,600.00 | -1,609.95 | -1,609.95 | pass |
+| 2026-12 | Salary | 5,000.00 | 5,000.00 | 7,885.11 | 7,885.11 | pass |
+| 2026-12 | Home:Home Supplies | -150.00 | -150.00 | -105.07 | -105.07 | pass |
+| 2026-12 | Home:Home Insurance | -100.00 | -100.00 | -149.00 | -149.00 | pass |
+| 2026-12 | Auto & Transport:Gas & Fuel | -200.00 | -200.00 | -261.83 | -261.83 | pass |
+| 2026-12 | Home:Mortgage:Interest | -1,600.00 | -1,600.00 | -1,590.78 | -1,590.78 | pass |
+
 ### Investments
 
 | Account | Actions (expected and export) | Result |
@@ -299,7 +387,7 @@ and its tax year is the paycheck's year.
 | Brokerage | ZZSYN4 | 150 | 150 | pass |
 | Brokerage 2 | ZZSYN3 | 30 | 30 | pass |
 | Brokerage 2 | ZZSYN4 | 50 | 50 | pass |
-| IRA | ZZSYN1 | 266 | 266 | pass |
+| IRA | ZZSYN1 | 260 | 260 | pass |
 
 ### Open lots
 
@@ -309,71 +397,76 @@ their basis of record. Open shares and basis per account and security:
 
 | Account | Security | Expected shares | Export shares | Expected open basis | Export open basis | Result |
 | --- | --- | ---: | ---: | ---: | ---: | --- |
-| Brokerage | ZZSYN2 | 70 | 70 | 1,632.42 | 1,632.42 | pass |
-| Brokerage | ZZSYN4 | 150 | 150 | 1,562.21 | 1,562.21 | pass |
-| Brokerage 2 | ZZSYN3 | 30 | 30 | 872.10 | 872.10 | pass |
-| Brokerage 2 | ZZSYN4 | 50 | 50 | 520.74 | 520.74 | pass |
-| IRA | ZZSYN1 | 266 | 266 | 11,048.06 | 11,048.06 | pass |
+| Brokerage | ZZSYN2 | 70 | 70 | 1,810.72 | 1,810.72 | pass |
+| Brokerage | ZZSYN4 | 150 | 150 | 1,493.21 | 1,493.21 | pass |
+| Brokerage 2 | ZZSYN3 | 30 | 30 | 934.80 | 934.80 | pass |
+| Brokerage 2 | ZZSYN4 | 50 | 50 | 497.74 | 497.74 | pass |
+| IRA | ZZSYN1 | 260 | 260 | 11,053.29 | 11,053.29 | pass |
 
 ### Quicken
 
-The file was opened in Quicken and saved, and a second copy was checked with
-Validate file. The opened copy exports with the same accounts, categories and
-rows as the original, so its balances are the ones above. The validated copy
-differs only in two transfers between Brokerage and Savings, whose category
-now names the other account. Their amounts and links are unchanged.
+The file was opened in Quicken, and a second copy was checked with Validate
+file. The validated copy exports with the same accounts, categories, rows
+and budget lines, apart from two transfers between Brokerage and Savings,
+whose category now names the other account. Their amounts and links are
+unchanged.
 
-Quicken's Account Bar, set to ending balances, matches the export in every
-account. Investment accounts show cash plus holdings at the latest price.
+Quicken's ending balances match the export in every account. Investment
+accounts show cash plus holdings at the latest price.
 
-| Account | Quicken | Export | Result |
-| --- | ---: | ---: | --- |
-| Checking | 23,288.97 | 23,288.97 | pass |
-| Savings | 76,003.89 | 76,003.89 | pass |
-| Visa | -610.43 | -610.43 | pass |
-| Brokerage | 8,850.85 | 8,850.85 | pass |
-| Brokerage 2 | 1,377.13 | 1,377.13 | pass |
-| IRA | 11,783.29 | 11,783.29 | pass |
-| House | 320,000.00 | 320,000.00 | pass |
-| Hearthstone Lending | -293,376.28 | -293,376.28 | pass |
+| Account | Export |
+| --- | ---: |
+| Checking | 26,637.71 |
+| Savings | 75,931.46 |
+| Visa | -697.61 |
+| Brokerage | 9,015.75 |
+| Brokerage 2 | 1,466.98 |
+| IRA | 11,919.75 |
+| House | 320,000.00 |
+| Hearthstone Lending | -293,376.28 |
 
-First open and Validate file both passed. On first open, Quicken changed no
-transaction, loan or loan reminder record. It created six reminders of its own.
-The loan reminder's split keeps the two zero lines Quicken saved with it (extra
-principal and an other amount). The 23 payments have four lines each. Validate
-file reported no read errors and passed all internal consistency checks. It
-reported correcting the paycheck reminder, but it changed no
-scheduled-transaction data. Its only warning was a security price dated more
+Quicken's budget view showed February 2025 Home:Home Supplies at 300.00
+budgeted against 201.45 actual, as in the budget table above. All eleven
+saved reports were listed, and the three that were opened rendered. Both
+copies keep every report record unchanged.
+
+First open showed no message, and Validate file reported no errors. On first
+open, Quicken created six reminders of its own. Validate reported correcting
+the paycheck reminder, and its only warning was a security price dated more
 than 10 days in the future.
 
 ## Saved reports
 
-Eleven saved report definitions were set up against the test data's accounts
-and categories and added to a copy of the export. All eleven were reproduced
-from that copy with `scripts/reproduce_qdb_report.py`. Every output row
-(labels, amounts and counts) was then compared with values computed
-independently from the test file's known contents. All 13 checks pass,
-covering 1,549 output rows. In Brokerage transactions 2025, the check covers
-each entry's cash, the net cash of each day, the total and the closing
-balance row.
+The test file holds eleven saved report definitions. They were exported with
+the rest of the file and reproduced from the export with
+`scripts/reproduce_qdb_report.py`. Every output row (labels, amounts and
+counts) was then compared with values computed independently from the test
+file's known contents. All 13 checks pass, covering 796 output rows. In
+Brokerage transactions 2025, the check covers each entry's cash, the net cash
+of each day, the total and the closing balance row.
+
+Itemized Categories and Itemized Payees keep no interval for a custom range,
+so they total over 2025. Their default of excluding internal transfers drops
+transfers among Checking, Savings and Visa. Spending by Category with every
+account selected has no transfer rows.
 
 | Report | Type | Filters and settings | Rows | Headline total | Status |
 | --- | --- | --- | ---: | --- | --- |
-| Net worth | Net Worth (1) | All accounts, 2025-01-01 to 2026-12-31, by year | 3 | 147,317.42 at 2026-12-31 (81,073.13 at 2025-12-31), holdings at their latest price | matches |
-| Balances by month 2026 | Account Balances (2) | All accounts except Savings, 2026, by month | 91 | Checking 23,288.97, Visa -610.43, IRA 11,783.29, House 320,000.00, Hearthstone Lending -293,376.28 at 2026-12-31 | matches |
-| Food shopping detail 2026 | Transactions (4) | Food & Dining:Groceries only, 2026 | 95 | -11,329.19 over 95 entries | matches |
-| Visa detail 2026 | Transactions (4) | Visa only, 2026 | 199 | 34.83, the 2026 Visa net change | matches |
-| Categories by month 2025 | Itemized Categories (7) | Checking, Savings and Visa selected, 2025, by month | 452 | Net 48,857.93 over 868 entries | matches |
-| Itemized payees 2025 | Itemized Payees (47) | Checking, Savings and Visa selected, 2025, by month | 392 | Net 48,857.93 over 868 entries | matches |
-| Checking cash flow 2026 | Cash Flow, table (29) | Checking only, 2026, by month, all subcategories hidden, self-transfers excluded | 200 | Inflows 164,953.82, outflows 156,597.92, card payments 7,905.50, transfers to Savings 43,700.00, paycheck lines to the IRA 5,522.40, mortgage principal 3,558.40 | matches |
-| Spending by category 2025 | Spending by Category (32) | All categories except Home:Mortgage, 2025 | 51 | Spending 473,162.87 over 755 entries, transfers out included (303,065.32 of it to the loan, see Limitations) | matches |
-| Checking expenses, last 12 months | Expense Summary, graph (14) | Checking only, all categories except Tax:Property Tax, last 12 months to the export date (2025-12-20 to 2026-12-19), all transfers excluded, no subtotal | 37 | Spending 90,997.14 over 476 entries | matches |
-| Capital gains | Capital Gains (11) | Brokerage, Brokerage 2 and IRA, 2025-01-01 to 2026-12-31 | 3 | Realized gain 46.72: two short-term lots (one sold by specific lot) and one long-term lot after a 2-for-1 split | matches |
-| Brokerage transactions 2025 | Investment Transactions (9) | Brokerage only, 2025 | 26 | Cash 7,980.15 over 21 entries, equal to the 2025-12-31 cash balance | cash matches |
+| Net worth | Net Worth (1) | All accounts, 2025-01-01 to 2026-12-31, by year | 3 | 150,897.76 at 2026-12-31 (83,150.67 at 2025-12-31), holdings at their latest price | matches |
+| Balances by month 2026 | Account Balances (2) | All accounts except Savings, 2026, by month | 91 | Checking 26,637.71, Visa -697.61, IRA 11,919.75, House 320,000.00, Hearthstone Lending -293,376.28 at 2026-12-31 | matches |
+| Food shopping detail 2026 | Transactions (4) | Food & Dining:Groceries only, 2026 | 86 | -10,614.99 over 86 entries | matches |
+| Visa detail 2026 | Transactions (4) | Visa only, 2026 | 201 | -392.90, the 2026 Visa net change | matches |
+| Categories by month 2025 | Itemized Categories (7) | Checking, Savings and Visa selected, 2025 | 51 | Net 35,615.28 over 760 entries | matches |
+| Itemized payees 2025 | Itemized Payees (47) | Checking, Savings and Visa selected, 2025 | 54 | Net 35,615.28 over 760 entries | matches |
+| Checking cash flow 2026 | Cash Flow, table (29) | Checking only, 2026, by month, all subcategories hidden, self-transfers excluded | 200 | Inflows 165,370.01, outflows 155,051.67, card payments 7,510.64, transfers to Savings 43,700.00, paycheck lines to the IRA 5,522.40, mortgage principal 3,558.40 | matches |
+| Spending by category 2025 | Spending by Category (32) | All categories except Home:Mortgage, 2025 | 44 | Spending 97,219.25 over 650 entries | matches |
+| Checking expenses, last 12 months | Expense Summary, graph (14) | Checking only, all categories except Tax:Property Tax, the 12 months to the export date (2026-12-20), all transfers excluded, no subtotal | 37 | Spending 89,451.43 over 457 entries | matches |
+| Capital gains | Capital Gains (11) | Brokerage, Brokerage 2 and IRA, 2025-01-01 to 2026-12-31 | 3 | Realized gain 59.52: two short-term lots (one sold by specific lot) and one long-term lot after a 2-for-1 split | matches |
+| Brokerage transactions 2025 | Investment Transactions (9) | Brokerage only, 2025 | 26 | Cash 7,801.77 over 21 entries, equal to the 2025-12-31 cash balance | cash matches |
 
 The report totals agree with the export checks above:
 
-- Checking cash flow 2026 nets to 8,355.90. That is the 2026 Checking net
+- Checking cash flow 2026 nets to 10,318.34. That is the 2026 Checking net
   change.
 - Visa detail 2026 sums to the 2026 Visa net change.
 - Food shopping detail 2026 equals the 2026 Groceries total.
@@ -386,13 +479,12 @@ The report totals agree with the export checks above:
 
 - The test data has one loan, with regular payments only: no extra principal,
   escrow change, rate change or payment entered from the reminder. It has no
-  budgets or tags. Its only scheduled transaction is the loan reminder, which
+  tags. Its only scheduled transaction is the loan reminder, which
   was not checked.
   The six reminders Quicken created on first open are only in the opened
   copy, not in the exported file.
-- The reproduced Spending report counts the loan's -300,000.00 opening
-  balance as a transfer out to the loan. That was not compared with the same
-  report rendered by Quicken.
+- The budget's actuals are checked per category and month, not against a
+  reproduced budget report.
 - Fractional shares, employee stock actions and short sales are not in the
   test data.
 - The export stores no open lots, so remaining cost basis is checked per
@@ -403,8 +495,6 @@ The report totals agree with the export checks above:
   contribution was checked only by a typed Quicken control, not in this file.
 - The Brokerage transactions 2025 check covers cash only. Its Shares and
   Amount Invested columns were not checked.
-- The test file holds no saved reports of its own. The report definitions were added to
-  a copy of the export, so the export of report definitions was not checked.
 - Reports are reproduced by the exporter's own reproduction code. The report
   checks test consistency between that code and the expected values. They do
   not test how Quicken renders the same reports.
@@ -415,7 +505,7 @@ The test data generator is complete for the household above. These gaps are
 added only when an exporter feature needs them checked:
 
 - Tags and fractional shares.
-- Budget actuals compared with a reproduced budget report.
+- A budget report reproduced and compared with the budget actuals.
 - A completed reconciliation.
 - Scheduled transactions beyond Quicken's own reminders, and a check of them.
 - An extra principal payment and an escrow change on the mortgage.
