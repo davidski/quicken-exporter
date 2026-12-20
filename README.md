@@ -186,13 +186,14 @@ these report types:
   Category.
 - Itemized Categories, Itemized Payees, and Itemized Tags.
 - Cash Flow (graph and table) and Expense Summary (graph).
-- Capital Gains, Investment Transactions, and Investment Performance. The
-  opening and closing balance rows of Investment Transactions show the
-  export's cash and market value, which can differ from Quicken's.
-  Employee stock option actions (Grant, Vest, Exercise, Expire, Reprice) and
-  Reminder rows are not rendered. Investment Performance prints one row per
-  account (Investments, Returns, and the average annual return) and an Overall
-  Total. It can differ from Quicken by a few cents.
+- Capital Gains, Investment Transactions, and Investment Performance.
+
+Limits of the investment reports:
+
+- Investment Transactions: the opening and closing balance rows use the
+  export's cash and market value, which can differ from Quicken's. Employee
+  stock option actions and Reminder rows are left out.
+- Investment Performance can differ from Quicken by a few cents.
 
 For example:
 
