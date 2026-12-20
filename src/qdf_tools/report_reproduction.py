@@ -1680,6 +1680,7 @@ def _capital_gains_for_security(
     security_id: int,
     start: str,
     end: str,
+    open_lots: dict[int, _Lot] | None = None,
 ) -> list[CapitalGainRow]:
     """Replay one account's lots for one security in register order and allocate each close.
 
@@ -1687,6 +1688,7 @@ def _capital_gains_for_security(
     first out, or the average cost of the open lots when the security uses
     average cost. Transfer-out Removed rows consume lots but are not reported.
     Any history the replay cannot model raises instead of being skipped.
+    ``open_lots``, when given, receives the lots still open after the replay.
     """
     security_name, symbol, uses_average_cost, security_type = connection.execute(
         "SELECT name, symbol, uses_average_cost, security_type FROM securities WHERE id = ?",
@@ -1832,6 +1834,8 @@ def _capital_gains_for_security(
         if action in CAPITAL_GAINS_CASH_ACTIONS and not quantity:
             continue
         raise UnsupportedReportError(f"capital gains: {symbol} {action} on {day} is not modelled")
+    if open_lots is not None:
+        open_lots.update(lots)
     return report
 
 

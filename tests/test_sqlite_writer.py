@@ -64,7 +64,7 @@ def test_records_export_with_splits_accounts_and_schema_metadata(tmp_path):
             "Weekly shop",
         )
         assert db.execute("SELECT value FROM metadata WHERE key = 'schema_version'").fetchone() == (
-            "82",
+            "83",
         )
         export_date = db.execute("SELECT value FROM metadata WHERE key = 'export_date'").fetchone()[
             0

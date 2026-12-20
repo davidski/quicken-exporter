@@ -6,7 +6,7 @@ What the export database contains. The source of truth is `SCHEMA` in
 The home inventory export is a separate database. See
 [qhi-sqlite-schema.md](qhi-sqlite-schema.md).
 
-Current `schema_version`: **82**. Every export has the same tables. The
+Current `schema_version`: **83**. Every export has the same tables. The
 saved-report tables are empty when the source has no saved reports. Schema
 changes in each release are listed in the [changelog](../CHANGELOG.md).
 
@@ -65,6 +65,9 @@ erDiagram
     transactions ||--o{ transaction_attachments : transaction_id
     transactions ||--o{ security_lot_sales : acquisition_transaction_id
     transactions ||--o{ security_lot_sales : closing_transaction_id
+    accounts ||--o{ open_lots : account_id
+    securities ||--o{ open_lots : security_id
+    transactions |o--o{ open_lots : acquisition_transaction_id
     transactions |o--o| transactions : transfer_transaction_id
     transaction_splits |o--o| transactions : transfer_transaction_id
     categories |o--o{ categories : parent_id
@@ -385,9 +388,10 @@ Investment register actions.
 `cost_basis_amount` and `cash_basis_leg` are the basis Quicken stored on the
 row, from two separate fields. On `Sold` and `SoldX` rows they are
 negations of each other (`cost_basis_amount_cents = -cash_basis_leg_cents`).
-Use them as the basis of record. FIFO or average-cost replay of lots
-(`security_lot_sales` and the `Added`/buy rows) is only a cross-check and can
-differ by a few cents of rounding.
+Use them as the basis of record. A replay of lots (`security_lot_sales` and
+the `Added`/buy rows) is only a cross-check, and it must follow
+`securities.uses_average_cost`: on an average-cost security a FIFO replay
+differs from the stored basis by thousands, not cents.
 
 Lots from `Added` rows: the acquired date is `COALESCE(acquired_date,
 transaction_date)`, which can be earlier than the row date, and the basis is
@@ -398,8 +402,9 @@ carrying that lot's acquired date and basis.
 
 Sales matched to specific lots. Quicken stores these only when you chose lots
 for a sale. Other sales are matched first-in first-out, or at average cost,
-when a report runs, and have no rows. Open lots are not exported. See
-`investment_transactions` for the acquired date and basis of `Added` lots.
+when a report runs, and have no rows. See [`open_lots`](#open_lots) for the lots
+still open, and `investment_transactions` for the acquired date and basis of
+`Added` lots.
 
 | Column | Meaning |
 |---|---|
@@ -409,6 +414,36 @@ when a report runs, and have no rows. Open lots are not exported. See
 | `shares_in_lot_terms` | Shares taken, before any later split. |
 | `shares_in_close_terms` | The same shares after splits. For each sale they add up to its share count. |
 | `seq`, `entry_index` | Storage position. With `acquisition_transaction_id`, the primary key. |
+
+### `open_lots`
+
+The lots still open at the export, from the same replay that reproduces the
+Capital Gains report: stored specific-lot matches first, then first-in
+first-out, or the average cost of the open lots when
+`securities.uses_average_cost` is 1. It is derived, not read from Quicken, so
+treat it as an estimate. One row per open lot. A holding the replay cannot
+model is one row for the whole holding instead, so a holding never goes
+missing. Holdings whose latest position is rounding dust (under 0.000001
+shares) have no row.
+
+For each account and security, the sum of `shares` equals the latest
+`investment_position_balance_periods.shares`.
+
+| Column | Meaning |
+|---|---|
+| `account_id` | → `accounts.id`. |
+| `security_id` | → `securities.id`. |
+| `acquisition_transaction_id` | → `transactions.id` of the acquisition. `NULL` on a whole-holding row. |
+| `acquired_date` | `COALESCE(acquired_date, transaction_date)` of the acquisition. `NULL` on a whole-holding row. |
+| `shares` | Open shares, after later splits. On a whole-holding row, the latest position's shares. |
+| `cost_basis_amount`, `cost_basis_amount_cents` | Basis of the open shares. For an average-cost security, the holding's stored basis (the signed sum of `investment_transactions.cost_basis_amount` over its acquisitions and disposals) prorated by shares, or the replay's pooled basis when a row lacks a stored basis. `NULL` on a whole-holding row. |
+| `basis_method` | `specific` when a stored lot match closed shares from this lot, `fifo` otherwise, `average` for an average-cost security. `NULL` on a whole-holding row. |
+| `reason` | `NULL` on a normal lot. Otherwise why detail is missing or weaker: `positions_only` (the account is positions-only, so Quicken derives its holdings from reported positions and the lots may not match Quicken's), or on a whole-holding row `return_of_capital`, `short_sale`, `espp`, `unmodelled_history` (a transaction type or sale the replay does not model) or `shares_mismatch` (the replay finished but its shares differ from the latest position). A modelling failure takes precedence over `positions_only`. |
+
+On an average-cost security the lots add up to the stored basis of the
+holding. On other securities the basis comes from the replay and can differ
+from the stored sum. The stored `cost_basis_amount` on the sales stays the
+basis of record for realized gains.
 
 ### `banking_account_balance_periods`
 
