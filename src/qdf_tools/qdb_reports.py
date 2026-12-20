@@ -26,7 +26,6 @@ REPORT_HEADER_SETTING_OFFSET = 0x42
 REPORT_ORGANIZATION_OFFSET = REPORT_HEADER_SETTING_OFFSET
 REPORT_DATE_RANGE_OFFSET = 0x52
 REPORT_INTERVAL_OFFSET = 0x56
-REPORT_ROUNDING_OFFSET = 0x9E
 REPORT_TRANSFER_MODE_OFFSET = 0x96
 REPORT_SUBCATEGORY_MODE_OFFSET = 0x9A
 REPORT_STATUS_HEADER_WORD_OFFSET = 0x0C
@@ -56,9 +55,22 @@ REPORT_DATE_RANGE_NAMES = {
 REPORT_INTERVAL_NAMES = {
     18: "Month",
 }
+# Word +0xB2 on types 4, 13, 14 and 29, checked against Quicken-saved controls.
+REPORT_TRANSFER_WORD_B2_OFFSET = 0xB2
+TRANSFER_WORD_B2_TYPES = {4, 13, 14, 29}
+# Interval of a custom date range, by report type, checked against
+# Quicken-saved control reports.
+CUSTOM_INTERVAL_OFFSETS = {1: 0x96, 2: 0x96, 29: 0x9A}
+CUSTOM_INTERVAL_NAMES = {1: "None", 5: "Month", 6: "Quarter", 8: "Year"}
+STATUS_GROUP = 10  # filter group 4 in Quicken's numbering
+STATUS_CODES = {"not_cleared": 0, "newly_cleared": 1, "reconciled": 2}
+TYPE4_SORT_NAMES = {2: "Account/Date", 3: "Date/Account"}
+CASH_FLOW_SUBCATEGORY_NAMES = {2: "Show all", 6: "Hide all"}  # +0x92, types 13, 14, 29
 REPORT_TRANSFER_MODE_NAMES = {
-    1: "Include all",
-    2: "Exclude internal",
+    0: "Include all",
+    1: "Exclude all",
+    2: "Exclude self-transfers",
+    3: "Exclude internal",
 }
 REPORT_SUBCATEGORY_MODE_NAMES = {
     3: "Show all",
@@ -67,8 +79,8 @@ REPORT_SUBCATEGORY_MODE_NAMES = {
 
 
 # Names of Quicken's report types (QREPORT_TYPE), as Quicken titles its
-# standard reports. Types 13, 14 and 29 keep descriptive labels: Quicken calls
-# 13 and 53 both "Cash Flow". Type 1 (Net Worth) is likely, not confirmed.
+# standard reports. Type 13 keeps a descriptive label: Quicken calls 13 and 53
+# both "Cash Flow".
 # Unknown values keep an explicit numeric fallback.
 REPORT_TYPE_NAMES = {
     1: "Net Worth",
@@ -84,7 +96,7 @@ REPORT_TYPE_NAMES = {
     11: "Capital Gains",
     12: "Investment Income",
     13: "Cash Flow (graph)",
-    14: "Expense Summary (graph)",
+    14: "Banking Summary",
     15: "Profit and Loss Statement",
     16: "Project/Job by Business Tag",
     17: "Payroll",
@@ -99,7 +111,7 @@ REPORT_TYPE_NAMES = {
     26: "Tax Schedule (for export to TurboTax)",
     27: "Schedule C",
     28: "Project/Job by Project",
-    29: "Cash Flow (table)",
+    29: "Income and Expense by Category",
     30: "Investment Asset Allocation",
     31: "Portfolio Value and Cost Basis",
     32: "Spending by Category",
@@ -210,26 +222,13 @@ class QdbReportComponent:
         return struct.unpack_from("<H", self.settings, offset)[0]
 
     @property
-    def rounding_raw_code(self) -> int:
-        """Return the raw word at the rounding-control offset."""
-        return self._setting_word(REPORT_ROUNDING_OFFSET)
-
-    @property
     def rounding_code(self) -> int:
-        """Return the validated semantic cents/rounding code."""
-        # The transaction-family encoding is inverted: raw zero means
-        # the Cents (no rounding) checkbox is checked.
-        if self.report_type == 4 and self.rounding_raw_code == 0:
-            return 1
-        return self.rounding_raw_code
+        """Return the Cents (no rounding) checkbox: bit 0 of component +0x76."""
+        return struct.unpack_from("<I", self.settings, 0x76)[0] & 1
 
     @property
-    def rounding_checked(self) -> bool | None:
-        """Return whether the cents/no-rounding checkbox is checked."""
-        # In an Investment Transactions report +0x9E belongs to a different settings
-        # layout, so it says nothing about cents.
-        if self.report_type == 9 or self.rounding_code not in (0, 1):
-            return None
+    def rounding_checked(self) -> bool:
+        """Return whether the Cents (no rounding) checkbox is checked."""
         return bool(self.rounding_code)
 
     @property
@@ -263,12 +262,10 @@ class QdbReportComponent:
             # Budget reports with settings word +0xAE = 2 have a column per
             # month; the others cover the whole range in one column.
             return "Month" if self._setting_word(0xAE) == 2 else None
-        if (
-            self.report_type in (1, 2)
-            and self.interval_code == 0xFFFF
-            and self._setting_word(0x4E) == 0x020F
-        ):
-            return "Year"
+        if self.interval_code == 0xFFFF and self.report_type in CUSTOM_INTERVAL_OFFSETS:
+            # A custom range keeps its interval in the per-type settings block.
+            word = self._setting_word(CUSTOM_INTERVAL_OFFSETS[self.report_type])
+            return CUSTOM_INTERVAL_NAMES.get(word)
         return REPORT_INTERVAL_NAMES.get(self.interval_code)
 
     @property
@@ -289,64 +286,31 @@ class QdbReportComponent:
 
     @property
     def transfer_mode_code(self) -> int:
-        """Return the raw word currently associated with transfer controls."""
+        """Return the transfer word: +0xB2 on types 4, 13, 14 and 29, else +0x96."""
+        if self.report_type in TRANSFER_WORD_B2_TYPES:
+            return self._setting_word(REPORT_TRANSFER_WORD_B2_OFFSET)
         return self._setting_word(REPORT_TRANSFER_MODE_OFFSET)
 
     @property
     def transfer_mode(self) -> str | None:
-        """Return a transfer label only for a validated report signature."""
+        """Return the transfer label where its word is known."""
+        if self.report_type in TRANSFER_WORD_B2_TYPES:
+            return REPORT_TRANSFER_MODE_NAMES.get(self.transfer_mode_code)
         if self.report_type == 7 and self.transfer_mode_code == 2:
             return "Exclude internal"
-        if (
-            self.report_type == 4
-            and self.date_range_code == 23
-            and not self.report_filter.groups[7].values
-            and self._setting_word(0x4E) == 0x020D
-        ):
-            return "Exclude self-transfers"
-        if (
-            self.report_type == 4
-            and self.date_range_code == 0xFFFF
-            and self.report_filter.groups[7].values
-            and self._setting_word(0x4E) == 0x020B
-        ):
-            return "Include all"
         if (
             self.report_type == 32
             and self.report_filter.groups[9].values
             and self._setting_word(0x4E) == 0x020B
         ):
             return "Exclude self-transfers"
-        if (
-            self.report_type == 29
-            and self.transfer_mode_code == 1
-            and (
-                self.report_filter.groups[7].values
-                or (
-                    self._setting_word(0x4E) == 0x0206
-                    and self.date_range_code == 2
-                    and self.interval_code == 18
-                )
-            )
-        ):
-            return (
-                "Exclude internal"
-                if self.report_filter.groups[7].values
-                else "Exclude self-transfers"
-            )
-        if self.report_type == 13 and self.transfer_mode_code == 1:
-            return "Exclude self-transfers"
-        if (
-            self.report_type == 14
-            and self.report_filter.groups[7].values
-            and self._setting_word(0x4E) == 0x020D
-        ):
-            return "Exclude all"
         return None
 
     @property
     def subcategory_mode_code(self) -> int:
-        """Return the raw word currently associated with subcategories."""
+        """Return the subcategory word: +0x92 on types 13, 14 and 29, else +0x9A."""
+        if self.report_type in (13, 14, 29):
+            return self._setting_word(0x92)
         return self._setting_word(REPORT_SUBCATEGORY_MODE_OFFSET)
 
     @property
@@ -373,20 +337,14 @@ class QdbReportComponent:
             and self.subcategory_mode_code == 0
         ):
             return "Show all"
-        if self.report_type == 29 and self.subcategory_mode_code == 5:
-            return "Hide all"
+        if self.report_type in (13, 14, 29):
+            return CASH_FLOW_SUBCATEGORY_NAMES.get(self._setting_word(0x92))
         if (
             self.report_type == 32
             and self.report_filter.groups[9].values
             and self.subcategory_mode_code == 0
         ):
             return "Hide all"
-        if (
-            self.report_type == 14
-            and self.report_filter.groups[7].values
-            and self.subcategory_mode_code == 1
-        ):
-            return "Show all"
         return None
 
     @property
@@ -433,8 +391,8 @@ class QdbReportComponent:
     @property
     def sort_by(self) -> str | None:
         """Return the confirmed report sort label when its control is known."""
-        if self.report_type == 4 and self.report_filter.groups[7].values:
-            return "Date/Account"
+        if self.report_type == 4:
+            return TYPE4_SORT_NAMES.get(self._setting_word(0x9A))
         if self.header_setting_code == 10:
             return "Account/Date"
         return None
@@ -478,6 +436,16 @@ class QdbReportComponent:
         return self._status_value("reconciled")
 
     def _status_value(self, name: str) -> bool | None:
+        if self.report_type not in (4, 7, 13, 14, 29, 32):
+            return None
+        if name in STATUS_CODES:
+            # The cleared-status group lists the ticked statuses; with no list, all are
+            # ticked. Its used-slot count is at filter header +0x4C.
+            used = self._filter_header_word(0x4C)
+            ticked = {
+                v for v in self.report_filter.groups[STATUS_GROUP].raw_values[:used] if v != 0xFFFF
+            }
+            return STATUS_CODES[name] in ticked if used else True
         status_values = {
             (0x9FFE, 0x9FFF): {
                 "not_cleared": True,

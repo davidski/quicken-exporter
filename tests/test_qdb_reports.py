@@ -20,9 +20,13 @@ def _report_extract(
     report_option: int = 0,
     status_words: tuple[int, int] = (0xFFFE, 0xFFFF),
     group9_ref: int | None = None,
+    statuses: tuple[int, ...] = (),
 ) -> bytes:
     filter_size = (
-        281 + (2 if category_ref is not None else 0) + (2 if group9_ref is not None else 0)
+        281
+        + (2 if category_ref is not None else 0)
+        + (2 if group9_ref is not None else 0)
+        + 2 * len(statuses)
     )
     report_filter = bytearray(filter_size)
     struct.pack_into("<H", report_filter, 0x18 + 6 * 2, 64)
@@ -34,6 +38,11 @@ def _report_extract(
         struct.pack_into("<H", report_filter, 0x18 + 9 * 2, 1)
         group9_offset = 0x118 + (2 if category_ref is not None else 0)
         struct.pack_into("<H", report_filter, group9_offset, group9_ref)
+    if statuses:  # cleared-status group: capacity, used count, then its values
+        struct.pack_into("<H", report_filter, 0x18 + 10 * 2, len(statuses))
+        struct.pack_into("<H", report_filter, 0x4C, len(statuses))
+        status_offset = 0x118 + 2 * ((category_ref is not None) + (group9_ref is not None))
+        struct.pack_into(f"<{len(statuses)}H", report_filter, status_offset, *statuses)
     struct.pack_into("<H", report_filter, 0x0C, status_words[0])
     struct.pack_into("<H", report_filter, 0x10, status_words[1])
 
@@ -46,7 +55,7 @@ def _report_extract(
     struct.pack_into("<H", record, 0x78 + 0x4E, report_option)
     struct.pack_into("<H", record, 0x78 + 0x52, date_range)
     struct.pack_into("<H", record, 0x78 + 0x56, interval)
-    struct.pack_into("<H", record, 0x78 + 0x9E, rounding_checked)
+    struct.pack_into("<I", record, 0x78 + 0x76, rounding_checked)
     struct.pack_into("<I", record, 0x78 + 0x112, len(report_filter))
     record[466:] = report_filter
     return struct.pack("<4sIII", b"QRPT", 1, 466, 1) + struct.pack("<II", 21, len(record)) + record
@@ -189,7 +198,7 @@ def test_write_qdb_reports_to_existing_sqlite(tmp_path):
                           subcategory_mode_code, subcategory_mode,
                           status_not_cleared, status_newly_cleared, status_reconciled
                    FROM report_settings"""
-        ).fetchone() == (None, None, 0, None, 0, None, None, None, None)
+        ).fetchone() == (None, None, 0, "Include all", 0, None, 1, 1, 1)
         # Only decoded filter groups are stored.
         assert connection.execute(
             "SELECT group_index, semantic_kind FROM report_filter_groups ORDER BY group_index"
@@ -243,11 +252,11 @@ DISPLAY_CONTROL_CASES = [
         id="unchecked-rounding-year-to-date",
     ),
     pytest.param(
-        # +0x9E is not the cents flag in an Investment Transactions report.
-        {"rounding_checked": 0, "date_range": 2, "report_type": 9},
+        # +0x76 bit 0 is the cents flag on every report type.
+        {"rounding_checked": 1, "date_range": 2, "report_type": 9},
         {},
-        {"report_type_name": "Investment Transactions", "rounding_checked": None},
-        id="investment-transactions-no-cents-flag",
+        {"report_type_name": "Investment Transactions", "rounding_checked": True},
+        id="investment-transactions-cents",
     ),
     pytest.param(
         {
@@ -290,12 +299,12 @@ DISPLAY_CONTROL_CASES = [
     ),
     pytest.param(
         {
-            "rounding_checked": 0,
             "report_type": 4,
             "report_option": 0x020D,
             "status_words": (0x9FEE, 0x9FFF),
+            "statuses": (0,),
         },
-        {},
+        {0xB2: 2},
         {
             "rounding_checked": True,
             "transfer_mode": "Exclude self-transfers",
@@ -332,7 +341,7 @@ DISPLAY_CONTROL_CASES = [
             "report_option": 0x020D,
             "status_words": (0xFFFE, 0xFFFF),
         },
-        {0x9A: 1},
+        {0x92: 2, 0x9A: 1, 0xB2: 1},
         {
             "heading_row": "Category",
             "heading_column": "Don't subtotal",
@@ -340,7 +349,7 @@ DISPLAY_CONTROL_CASES = [
             "category_filter_mode": "All categories except selected",
             "transfer_mode": "Exclude all",
             "subcategory_mode": "Show all",
-            "status_not_cleared": None,
+            "status_not_cleared": True,
             "status_newly_cleared": True,
             "status_newly_reconciled": True,
             "status_reconciled": True,
@@ -361,7 +370,7 @@ DISPLAY_CONTROL_CASES = [
     ),
     pytest.param(
         {"report_type": 1, "interval": 0xFFFF, "report_option": 0x020F},
-        {},
+        {0x96: 8},
         {"header_setting": None, "interval": "Year"},
         id="portfolio-by-year",
     ),
@@ -373,7 +382,7 @@ DISPLAY_CONTROL_CASES = [
             "report_option": 0x020F,
             "rounding_checked": 0,
         },
-        {},
+        {0x96: 8},
         {"interval": "Year", "rounding_checked": False, "transfer_mode": None},
         id="type-2-unchecked-rounding",
     ),
@@ -384,7 +393,7 @@ DISPLAY_CONTROL_CASES = [
             "report_option": 0x020D,
             "status_words": (0xFFFE, 0xFFFF),
         },
-        {0x96: 1, 0x9A: 5},
+        {0x92: 6, 0x9A: 5, 0xB2: 3},
         {
             "transfer_mode": "Exclude internal",
             "subcategory_mode": "Hide all",
@@ -400,7 +409,7 @@ DISPLAY_CONTROL_CASES = [
             "report_option": 0x0206,
             "status_words": (0xFFFE, 0xFFFF),
         },
-        {0x96: 1, 0x9A: 5},
+        {0x92: 6, 0x9A: 5, 0xB2: 2},
         {
             "transfer_mode": "Exclude self-transfers",
             "status_newly_reconciled": None,
@@ -410,16 +419,28 @@ DISPLAY_CONTROL_CASES = [
     ),
     pytest.param(
         {"report_type": 13, "report_option": 0x020D},
-        {0x96: 1},
+        {0xB2: 2},
         {"organization": "Cash flow basis", "transfer_mode": "Exclude self-transfers"},
         id="cash-flow-graph",
     ),
-    # "Hide all" is validated only for type 29 with word 5: each half alone is unlabeled.
+    # On type 29, +0x9A is the custom-range interval, not subcategories (+0x92).
     pytest.param(
         {"report_type": 29, "report_option": 0x020D},
-        {0x9A: 3},
+        {0x9A: 5},
         {"subcategory_mode": None},
-        id="cash-flow-table-other-subcategory-word",
+        id="cash-flow-table-interval-word-not-subcategories",
+    ),
+    pytest.param(
+        {"report_type": 29, "date_range": 0xFFFF, "interval": 0xFFFF, "report_option": 0x020B},
+        {0x9A: 8},
+        {"interval": "Year"},
+        id="cash-flow-table-custom-range-year",
+    ),
+    pytest.param(
+        {"report_type": 4, "date_range": 0xFFFF, "report_option": 0x020B},
+        {0x9A: 2},
+        {"sort_by": "Account/Date"},
+        id="transactions-sort-account-date",
     ),
     pytest.param(
         {"report_type": 13, "report_option": 0x020D},
@@ -428,10 +449,11 @@ DISPLAY_CONTROL_CASES = [
         id="cash-flow-graph-subcategory-word-5",
     ),
     pytest.param(
+        # +0x9E = 0 no longer means cents on Transaction reports.
         {"rounding_checked": 0, "report_type": 4, "report_option": 0x020D},
         {0x9A: 3},
-        {"rounding_checked": True, "subcategory_mode": "Show all"},
-        id="transactions-forced-rounding",
+        {"rounding_checked": False, "subcategory_mode": "Show all"},
+        id="transactions-cents-unchecked",
     ),
 ]
 

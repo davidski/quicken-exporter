@@ -185,7 +185,7 @@ these report types:
 - Net Worth, Account Balances, Transaction, Current Budget, and Spending by
   Category.
 - Itemized Categories, Itemized Payees, and Itemized Tags.
-- Cash Flow (graph and table) and Expense Summary (graph).
+- Cash Flow (graph), Income and Expense by Category, and Banking Summary.
 - Capital Gains, Investment Transactions, and Investment Performance.
 
 Limits of the investment reports:

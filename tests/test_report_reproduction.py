@@ -81,7 +81,7 @@ def _grocery_report() -> bytes:
     struct.pack_into("<H", record, component_start + 0x9E, 0)
     for offset, value in ((0x5A, 0x0101), (0x5C, 0x007C), (0x5E, 0x0C1F), (0x60, 0x007C)):
         struct.pack_into("<H", record, component_start + offset, value)
-    struct.pack_into("<H", record, component_start + 0x96, 1)
+    struct.pack_into("<H", record, component_start + 0xB2, 0)
     struct.pack_into("<H", record, component_start + 0x9A, 3)
     struct.pack_into("<I", record, component_start + 0x112, len(report_filter))
     record[466:] = report_filter
@@ -89,10 +89,13 @@ def _grocery_report() -> bytes:
 
 
 def _uncleared_report() -> bytes:
-    report_filter = bytearray(0x98 + 4)
+    report_filter = bytearray(0x98 + 6)
     struct.pack_into("<H", report_filter, 0x18 + 6 * 2, 2)
     struct.pack_into("<H", report_filter, 0x98, 10)
     struct.pack_into("<H", report_filter, 0x9A, 11)
+    # Cleared-status group: one slot, Not cleared (0).
+    struct.pack_into("<H", report_filter, 0x18 + 10 * 2, 1)
+    struct.pack_into("<H", report_filter, 0x4C, 1)
     struct.pack_into("<H", report_filter, 0x0C, 0x9FEE)
     struct.pack_into("<H", report_filter, 0x10, 0x9FFF)
 
@@ -104,7 +107,7 @@ def _uncleared_report() -> bytes:
     struct.pack_into("<H", record, component_start + 0x4E, 0x020D)
     struct.pack_into("<H", record, component_start + 0x52, 23)
     struct.pack_into("<H", record, component_start + 0x9E, 0)
-    struct.pack_into("<H", record, component_start + 0x96, 2)
+    struct.pack_into("<H", record, component_start + 0xB2, 2)
     struct.pack_into("<H", record, component_start + 0x9A, 3)
     struct.pack_into("<I", record, component_start + 0x112, len(report_filter))
     record[466:] = report_filter
@@ -319,7 +322,7 @@ def test_reproduce_saved_report_rejects_unknown_type4_transfer_setting(tmp_path)
     source = tmp_path / "qdb-reports.bin"
     data = bytearray(_grocery_report())
     component_start = 16 + 8 + 0x78
-    struct.pack_into("<H", data, component_start + 0x96, 99)
+    struct.pack_into("<H", data, component_start + 0xB2, 99)
     source.write_bytes(data)
     _materialize_report(database, source)
     source.unlink()
@@ -354,7 +357,7 @@ def _capital_gains_database(tmp_path):
         component_id = connection.execute("SELECT id FROM report_components").fetchone()[0]
         connection.executescript(
             f"""
-            UPDATE report_components SET name = 'Capital gains test', report_type = 11,
+            UPDATE report_components SET name = 'Capital gains test', report_type = 11, transfer_mode_code = 1,
                 date_range = 'Year to date', account_filter_mode = 'Only selected accounts',
                 category_filter_mode = 'Include values with any categories',
                 status_filter_all = 1 WHERE id = {component_id};
