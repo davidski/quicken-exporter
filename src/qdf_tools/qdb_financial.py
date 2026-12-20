@@ -2625,14 +2625,6 @@ def write_qdb_investment_balance_periods_to_sqlite(
             "VALUES (?, ?, ?, ?, ?, ?, ?)",
             position_rows,
         )
-        connection.executemany(
-            "INSERT INTO metadata(key, value) VALUES (?, ?) "
-            "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-            [
-                ("investment_account_balance_period_count", str(len(account_rows))),
-                ("investment_position_balance_period_count", str(len(position_rows))),
-            ],
-        )
     return len(account_rows)
 
 
@@ -2711,11 +2703,6 @@ def write_qdb_register_balance_periods_to_sqlite(
                 "balance_source",
                 "qdb-register-0xf7-with-transaction-fallback",
             ),
-        )
-        connection.execute(
-            "INSERT INTO metadata(key, value) VALUES (?, ?) "
-            "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-            ("balance_period_count", str(len(period_rows))),
         )
     return len(period_rows)
 
@@ -2851,6 +2838,25 @@ def export_qdb_financial_to_sqlite(
         connection.executemany(
             "DELETE FROM accounts WHERE name = ?",
             [(name,) for name in internal_accounts],
+        )
+        # Count after the delete: its cascade removes balance rows.
+        connection.executemany(
+            "INSERT INTO metadata(key, value) VALUES (?, ?) "
+            "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            [
+                (key, str(connection.execute(f"SELECT count(*) FROM {table}").fetchone()[0]))
+                for key, table in (
+                    ("balance_period_count", "banking_account_balance_periods"),
+                    (
+                        "investment_account_balance_period_count",
+                        "investment_account_balance_periods",
+                    ),
+                    (
+                        "investment_position_balance_period_count",
+                        "investment_position_balance_periods",
+                    ),
+                )
+            ],
         )
         account_records = directory / "qdb-type-0a3.bin"
         if account_records.is_file():
