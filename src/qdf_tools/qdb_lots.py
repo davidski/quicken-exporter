@@ -2,8 +2,8 @@
 
 Quicken stores a sell-to-lot match only when the user picked lots (specific
 ID). Every other close is matched FIFO, or at average cost, when a report
-runs; nothing about those is stored, so open lots, remaining shares and cost
-basis are not exported.
+runs; nothing about those is stored, so ``open_lots`` is replayed from the
+transaction history by the capital-gains replay in ``report_reproduction``.
 
 Records (see ``docs/extraction-files.md``):
 
@@ -123,5 +123,111 @@ def write_qdb_security_lot_sales_to_sqlite(
             acquisition_transaction_id, seq, entry_index, closing_transaction_id,
             close_date, shares_in_lot_terms, shares_in_close_terms
         ) VALUES (?, ?, ?, ?, ?, ?, ?)""",
+        rows,
+    )
+
+
+# Why a holding has no lot detail; the replay's own failure, most specific first.
+_UNMODELLED_REASONS = (
+    ("return_of_capital", {"RtrnCap"}),
+    ("short_sale", {"ShtSell", "CvrShrt"}),
+)
+_SHARE_TOLERANCE = Decimal("0.000001")
+
+
+def write_open_lots(connection: sqlite3.Connection) -> None:
+    """Fill ``open_lots`` for every holding whose latest position exceeds rounding dust.
+
+    Lots come from the capital-gains replay. A holding it cannot model, or whose
+    replayed shares differ from the latest position, becomes one row with the
+    position's shares, so the shares per holding always equal the position.
+    """
+    from .report_reproduction import UnsupportedReportError, _capital_gains_for_security
+    from .sqlite_export import _money, _quantity
+
+    positions_only = {
+        row[0] for row in connection.execute("SELECT id FROM accounts WHERE is_positions_only = 1")
+    }
+    specific = {
+        row[0]
+        for row in connection.execute("SELECT acquisition_transaction_id FROM security_lot_sales")
+    }
+    acquired = dict(
+        connection.execute(
+            "SELECT transaction_id, COALESCE(acquired_date, transaction_date) "
+            "FROM investment_transactions WHERE transaction_id IS NOT NULL"
+        )
+    )
+    holdings = connection.execute(
+        "SELECT p.account_id, p.security_id, p.shares, s.uses_average_cost, s.security_type "
+        "FROM investment_position_balance_periods AS p "
+        "JOIN securities AS s ON s.id = p.security_id "
+        "WHERE p.next_balance_date IS NULL AND ABS(CAST(p.shares AS REAL)) > ? "
+        "ORDER BY p.account_id, p.security_id",
+        (float(_SHARE_TOLERANCE),),
+    ).fetchall()
+    rows = []
+    for account_id, security_id, position, average, security_type in holdings:
+        lots: dict = {}
+        reason = None
+        open_lots = []
+        try:
+            # Start after every date so no disposal is reported; end after all history.
+            _capital_gains_for_security(
+                connection, account_id, "", security_id, "9999-12-31", "9999-12-31", lots
+            )
+            open_lots = sorted(
+                ((ref, lot) for ref, lot in lots.items() if lot.shares > Decimal("0.00000001")),
+                key=lambda item: (item[1].acquired, item[0]),
+            )
+            replayed = sum((lot.shares for _, lot in open_lots), Decimal(0))
+            if abs(replayed - Decimal(position)) > _SHARE_TOLERANCE:
+                reason = "shares_mismatch"
+        except UnsupportedReportError:
+            types = {
+                row[0]
+                for row in connection.execute(
+                    "SELECT transaction_type FROM investment_transactions "
+                    "WHERE account_id = ? AND security_id = ?",
+                    (account_id, security_id),
+                )
+            }
+            reason = next(
+                (code for code, found in _UNMODELLED_REASONS if types & found),
+                "espp" if security_type == "ESPP" else "unmodelled_history",
+            )
+        if reason:
+            rows.append((account_id, security_id, None, None, position, None, None, reason))
+            continue
+        pool = sum((lot.basis for _, lot in open_lots), Decimal(0))
+        pool_shares = sum((lot.shares for _, lot in open_lots), Decimal(0))
+        assigned = Decimal(0)
+        for index, (ref, lot) in enumerate(open_lots):
+            if average:
+                # Pooled basis prorated by shares; the last lot takes the rounding remainder.
+                basis = (
+                    pool - assigned
+                    if index == len(open_lots) - 1
+                    else (pool * lot.shares / pool_shares).quantize(Decimal("0.01"))
+                )
+                assigned += basis
+            else:
+                basis = lot.basis
+            rows.append(
+                (
+                    account_id,
+                    security_id,
+                    ref,
+                    acquired.get(ref, lot.acquired.isoformat()),
+                    _quantity(lot.shares),
+                    _money(basis),
+                    "average" if average else "specific" if ref in specific else "fifo",
+                    "positions_only" if account_id in positions_only else None,
+                )
+            )
+    connection.executemany(
+        "INSERT INTO open_lots(account_id, security_id, acquisition_transaction_id, "
+        "acquired_date, shares, cost_basis_amount, basis_method, reason) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
         rows,
     )

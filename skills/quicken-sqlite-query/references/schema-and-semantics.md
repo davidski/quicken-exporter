@@ -109,7 +109,7 @@ timestamp as a substitute.
 `source_as_of` is the source QDF's modification time: use it to say
 how fresh the data is, and report it as unavailable when absent.
 
-`schema_version` identifies the export; this reference describes 82. Tables
+`schema_version` identifies the export; this reference describes 83. Tables
 are `STRICT`; a `malformed database schema` error means the reader's SQLite is
 older than 3.37. The saved-report tables always exist (empty without
 reports). Native account handles appear only when the QDF
@@ -295,8 +295,23 @@ chose (specific ID): `acquisition_transaction_id` and `closing_transaction_id`
 splits) and `shares_in_close_terms` (the sell's terms; per sell they sum to
 its share count). Sells with no rows were matched FIFO, or at average cost
 when `securities.uses_average_cost` = 1 (probable meaning), at report time.
-Open lots and remaining shares are not in the export; if asked, say so, and
-label anything derived from these rows as your own computation.
+`open_lots` holds the replayed open lots (see below).
+
+`open_lots` has one row per open lot as of the export:
+`account_id`, `security_id`, `acquisition_transaction_id`, `acquired_date`,
+`shares`, `cost_basis_amount` (with `_cents`), `basis_method` (`specific`,
+`fifo` or `average`) and `reason`. It is a replay, not data Quicken stores, so
+call it an estimate. For an average-cost security each lot carries the pooled
+holding basis prorated by shares. A holding the replay cannot model is one row
+with `NULL` acquisition, date, basis and method, the latest position's shares
+and a `reason` (`return_of_capital`, `short_sale`, `espp`, `unmodelled_history`
+or `shares_mismatch`). `reason = 'positions_only'` marks lots in a
+positions-only account, which may not match Quicken. Per account and security,
+`SUM(shares)` equals the latest `investment_position_balance_periods` shares.
+Dust positions (under 0.000001 shares) have no row. Count lots with
+`acquisition_transaction_id IS NOT NULL`, and report holdings with a `reason`
+other than `positions_only` as lacking lot detail. For realized gains and basis
+of record, use the stored `cost_basis_amount` on the sales.
 
 IRA contributions: `investment_transactions.contribution_tax_year` is the
 tax year of a `ContribX` row (`NULL` elsewhere and when unset). For
@@ -341,6 +356,54 @@ FROM security_lot_sales l
 JOIN transactions a ON a.id = l.acquisition_transaction_id
 JOIN transactions c ON c.id = l.closing_transaction_id
 ORDER BY c.transaction_date, acquired;
+```
+
+### Unrealized gain by lot and term
+
+Price each open lot at the latest `security_prices` close on or before the
+as-of date. A lot is long term when acquired before the as-of date minus one
+year. Lots with no price, and whole-holding rows, drop out of the join; list
+them separately.
+
+```sql
+WITH latest AS (
+  SELECT security_id, price
+  FROM (SELECT security_id, price_numeric AS price,
+               ROW_NUMBER() OVER (PARTITION BY security_id
+                                  ORDER BY price_date DESC) AS rn
+        FROM security_prices WHERE price_date <= date(:as_of))
+  WHERE rn = 1
+)
+SELECT a.name AS account, s.symbol, l.acquired_date, l.shares_numeric AS shares,
+       l.cost_basis_amount_cents / 100.0 AS basis,
+       ROUND(l.shares_numeric * latest.price, 2) AS market_value,
+       ROUND(l.shares_numeric * latest.price
+             - l.cost_basis_amount_cents / 100.0, 2) AS unrealized_gain,
+       CASE WHEN l.acquired_date < date(:as_of, '-1 year')
+            THEN 'long' ELSE 'short' END AS term
+FROM open_lots l
+JOIN accounts a ON a.id = l.account_id
+JOIN securities s ON s.id = l.security_id
+JOIN latest ON latest.security_id = l.security_id
+WHERE l.acquisition_transaction_id IS NOT NULL
+ORDER BY a.name, s.symbol, l.acquired_date;
+```
+
+### Income by security and year
+
+`cash_remainder_leg` is the income amount on each of these actions,
+including reinvested dividends and capital-gain distributions.
+
+```sql
+SELECT CAST(substr(i.transaction_date, 1, 4) AS INTEGER) AS year,
+       s.symbol, s.name,
+       SUM(i.cash_remainder_leg_cents) / 100.0 AS income
+FROM investment_transactions i
+LEFT JOIN securities s ON s.id = i.security_id
+WHERE i.transaction_type IN ('Div', 'ReinvDiv', 'IntInc', 'IntIncX', 'ReinvInt',
+                             'CGShort', 'CGLong', 'ReinvSh', 'ReinvLg')
+GROUP BY year, i.security_id
+ORDER BY year DESC, income DESC;
 ```
 
 ## Category hierarchy and transfer pairing
@@ -468,7 +531,8 @@ Investment amounts and transfer names:
   gain of 0. Use `ABS(transaction_amount) - ABS(cost_basis_amount)` for gains.
 - `cost_basis_amount` is 0 on a `Sold` or `SoldX` out of lots with no basis. On
   `Sold` and `SoldX` it equals `-cash_basis_leg`; use it as the stored basis,
-  not a FIFO replay of lots (replays can differ by a few cents).
+  not a replay of lots. A replay must follow `securities.uses_average_cost`:
+  on an average-cost security a FIFO replay differs by thousands.
 - `transactions.transfer_account` names the other account on investment rows,
   from the linked leg or the transfer handle. It is never the row's own account.
 - `investment_transactions.transfer_account_qdb_handle` is a QDB account handle. Join

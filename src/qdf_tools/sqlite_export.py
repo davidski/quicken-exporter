@@ -321,7 +321,7 @@ CREATE TABLE transaction_notes (
     CHECK (note IS NOT NULL OR is_flagged = 1)
 ) STRICT;
 -- Stored specific-ID lot matches only; Quicken matches every other close FIFO
--- or at average cost when a report runs. Open lots and basis are not stored.
+-- or at average cost when a report runs. open_lots is the replayed result.
 CREATE TABLE security_lot_sales (
     acquisition_transaction_id INTEGER NOT NULL REFERENCES transactions(id) ON DELETE CASCADE,
     seq INTEGER NOT NULL,
@@ -334,6 +334,20 @@ CREATE TABLE security_lot_sales (
     shares_in_close_terms_numeric REAL GENERATED ALWAYS AS (CAST(shares_in_close_terms AS REAL)) VIRTUAL,
     PRIMARY KEY (acquisition_transaction_id, seq, entry_index)
 ) STRICT, WITHOUT ROWID;
+-- Open lots at the export, from the capital-gains lot replay. A holding the replay
+-- cannot model is one row with NULL acquisition and basis, and a reason.
+CREATE TABLE open_lots (
+    account_id INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+    security_id INTEGER NOT NULL REFERENCES securities(id) ON DELETE CASCADE,
+    acquisition_transaction_id INTEGER REFERENCES transactions(id) ON DELETE SET NULL,
+    acquired_date TEXT CHECK (date(acquired_date) IS acquired_date),
+    shares TEXT NOT NULL,
+    cost_basis_amount TEXT,
+    basis_method TEXT CHECK (basis_method IN ('specific', 'fifo', 'average')),
+    reason TEXT,
+    shares_numeric REAL GENERATED ALWAYS AS (CAST(shares AS REAL)) VIRTUAL,
+    cost_basis_amount_cents INTEGER GENERATED ALWAYS AS (CAST(ROUND(CAST(cost_basis_amount AS REAL) * 100) AS INTEGER)) VIRTUAL
+) STRICT;
 CREATE TABLE transaction_attachments (
     id INTEGER PRIMARY KEY,
     transaction_id INTEGER NOT NULL REFERENCES transactions(id) ON DELETE CASCADE,
@@ -512,6 +526,7 @@ CREATE INDEX ix_transactions_transfer ON transactions(transfer_transaction_id);
 CREATE INDEX ix_transaction_attachments_transaction
     ON transaction_attachments(transaction_id);
 CREATE INDEX ix_security_lot_sales_closing ON security_lot_sales(closing_transaction_id);
+CREATE INDEX ix_open_lots_holding ON open_lots(account_id, security_id);
 CREATE INDEX ix_transaction_downloads_fit_id ON transaction_downloads(fit_id);
 CREATE INDEX ix_transaction_downloads_account_date ON transaction_downloads(account_id, transaction_date);
 CREATE INDEX ix_transaction_downloads_register ON transaction_downloads(register_transaction_id);
@@ -856,7 +871,7 @@ def write_transactions(
         connection.executemany(
             "INSERT INTO metadata(key, value) VALUES (?, ?)",
             [
-                ("schema_version", "82"),
+                ("schema_version", "83"),
                 ("export_date", dt.date.today().isoformat()),
             ]
             + ([("source_name", source_name)] if source_name else [])

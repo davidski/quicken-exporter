@@ -72,6 +72,8 @@ def test_security_lot_sales_and_average_cost(tmp_path):
         assert db.execute("SELECT name, uses_average_cost FROM securities").fetchall() == [
             ("Fund", 1)
         ]
+        # The export runs the open-lot replay; this fixture has no investment history.
+        assert db.execute("SELECT COUNT(*) FROM open_lots").fetchone() == (0,)
 
 
 def test_unknown_share_encoding_fails_the_export(tmp_path):
