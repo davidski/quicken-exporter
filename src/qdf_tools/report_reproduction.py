@@ -1597,6 +1597,8 @@ CAPITAL_GAINS_COLUMNS = (
 )
 _CENT = Decimal("0.01")
 _SHARE_EPSILON = Decimal("0.00000001")
+# Earlier partial sales store their basis rounded to the cent, so a replay can drift a little.
+_BASIS_TOLERANCE = Decimal("0.02")
 
 
 @dataclass
@@ -1673,6 +1675,69 @@ def _validate_capital_gains_definition(component: QdbReportDefinition) -> None:
         )
 
 
+def _acquisition_lot(
+    symbol: str,
+    ref: int | None,
+    day: str,
+    acquired_day: str | None,
+    action: str,
+    quantity: Decimal,
+    amount: object,
+    basis: object,
+) -> _Lot:
+    """Build the lot an acquisition row opens, or raise when its cost is not stored."""
+    if ref is None:
+        raise UnsupportedReportError(f"capital gains: {symbol} {action} on {day} unlinked")
+    if action == "Added":
+        if basis is None:
+            raise UnsupportedReportError(
+                f"capital gains: {symbol} Added on {day} has no cost basis"
+            )
+        lot_basis = abs(Decimal(str(basis)))
+        lot_date = date.fromisoformat(acquired_day or day)
+    else:
+        if amount is None:
+            raise UnsupportedReportError(f"capital gains: {symbol} {action} on {day} has no amount")
+        lot_basis = abs(Decimal(str(amount)))
+        lot_date = date.fromisoformat(day)
+    return _Lot(lot_date, quantity, lot_basis, quantity, lot_basis)
+
+
+def _return_capital(
+    lots: dict[int, _Lot], symbol: str, day: str, amount: object, basis: object
+) -> None:
+    """Lower the open lots' basis by a return of capital, shared in proportion to shares.
+
+    Each lot takes its share rounded to the cent and the last lot the remainder.
+    """
+    stored = basis if basis is not None else amount
+    if stored is None:
+        raise UnsupportedReportError(f"capital gains: {symbol} RtrnCap on {day} has no amount")
+    returned = abs(Decimal(str(stored)))
+    open_lots = sorted(
+        (item for item in lots.items() if item[1].shares > 0),
+        key=lambda item: (item[1].acquired, item[0]),
+    )
+    if not open_lots:
+        raise UnsupportedReportError(f"capital gains: {symbol} RtrnCap on {day} has no open lot")
+    total = sum((lot.shares for _, lot in open_lots), Decimal(0))
+    left = returned
+    for position, (_, lot) in enumerate(open_lots):
+        cut = left if position == len(open_lots) - 1 else _money(returned * lot.shares / total)
+        if cut > lot.basis:
+            raise UnsupportedReportError(
+                f"capital gains: {symbol} RtrnCap on {day} exceeds a lot's cost basis"
+            )
+        lot.original_basis *= (lot.basis - cut) / lot.basis if lot.basis else 1
+        lot.basis -= cut
+        left -= cut
+
+
+def _negligible(shares: Decimal, total_shares: Decimal, amount: object) -> bool:
+    """Whether these shares of a close are worth under half a cent of its amount."""
+    return bool(amount) and shares * abs(Decimal(str(amount))) / total_shares < _CENT / 2
+
+
 def _capital_gains_for_security(
     connection: sqlite3.Connection,
     account_id: int,
@@ -1687,48 +1752,57 @@ def _capital_gains_for_security(
     Explicit lot assignments are authoritative. Other closes take lots first in,
     first out, or the average cost of the open lots when the security uses
     average cost. Transfer-out Removed rows consume lots but are not reported.
-    Any history the replay cannot model raises instead of being skipped.
+    A close that finds too few lots takes the rest from the next acquisitions,
+    and only when that reproduces its stored cost basis. Any other history the
+    replay cannot model raises instead of being skipped.
     ``open_lots``, when given, receives the lots still open after the replay.
     """
     security_name, symbol, uses_average_cost, security_type = connection.execute(
         "SELECT name, symbol, uses_average_cost, security_type FROM securities WHERE id = ?",
         (security_id,),
     ).fetchone()
+    underlying_id = None
     if security_type == "ESPP":
-        # ESPP lots also follow the underlying stock's splits, which are not modelled.
-        raise UnsupportedReportError(f"capital gains: ESPP {symbol} lots are not modelled")
+        # An ESPP security's lots also follow the StkSplit rows of its underlying security.
+        columns = {row[1] for row in connection.execute("PRAGMA table_info(securities)")}
+        if "underlying_security_id" not in columns:
+            raise UnsupportedReportError(
+                f"capital gains: ESPP {symbol} lots are not modelled: the export does not say "
+                "which security underlies them"
+            )
+        underlying_id = connection.execute(
+            "SELECT underlying_security_id FROM securities WHERE id = ?", (security_id,)
+        ).fetchone()[0]
     rows = connection.execute(
         """
         SELECT transaction_id, transaction_date, acquired_date, transaction_type, shares,
                transaction_amount, cost_basis_amount, is_shares_transfer_out
         FROM investment_transactions
-        WHERE account_id = ? AND security_id = ? AND transaction_date <= ?
+        WHERE account_id = ? AND transaction_date <= ?
+          AND (security_id = ? OR (security_id = ? AND transaction_type = 'StkSplit'))
         ORDER BY transaction_date, register_key
         """,
-        (account_id, security_id, end),
+        (account_id, end, security_id, underlying_id),
     ).fetchall()
     lots: dict[int, _Lot] = {}
+    # Shares and basis that earlier closes took from an acquisition not yet reached.
+    borrowed: dict[int, tuple[Decimal, Decimal]] = {}
     report: list[CapitalGainRow] = []
-    for ref, day, acquired_day, action, shares, amount, basis, transfer_out in rows:
+
+    def open_lot(row: tuple) -> _Lot:
+        lot = _acquisition_lot(
+            symbol, row[0], row[1], row[2], row[3], abs(Decimal(str(row[4]))), row[5], row[6]
+        )
+        taken_shares, taken_basis = borrowed.get(row[0], (Decimal(0), Decimal(0)))
+        lot.shares -= taken_shares
+        lot.basis -= taken_basis
+        return lot
+
+    for index, row in enumerate(rows):
+        ref, day, _, action, shares, amount, basis, transfer_out = row
         quantity = abs(Decimal(str(shares or 0)))
         if action in CAPITAL_GAINS_ACQUISITIONS and quantity:
-            if ref is None:
-                raise UnsupportedReportError(f"capital gains: {symbol} {action} on {day} unlinked")
-            if action == "Added":
-                if basis is None:
-                    raise UnsupportedReportError(
-                        f"capital gains: {symbol} Added on {day} has no cost basis"
-                    )
-                lot_basis = abs(Decimal(str(basis)))
-                lot_date = date.fromisoformat(acquired_day or day)
-            else:
-                if amount is None:
-                    raise UnsupportedReportError(
-                        f"capital gains: {symbol} {action} on {day} has no amount"
-                    )
-                lot_basis = abs(Decimal(str(amount)))
-                lot_date = date.fromisoformat(day)
-            lots[ref] = _Lot(lot_date, quantity, lot_basis, quantity, lot_basis)
+            lots[ref] = open_lot(row)
             continue
         if action in CAPITAL_GAINS_CLOSES and quantity:
             if ref is None:
@@ -1742,6 +1816,25 @@ def _capital_gains_for_security(
                 """,
                 (ref,),
             ).fetchall()
+            open_shares = sum((lot.shares for lot in lots.values()), Decimal(0))
+            early: list[int] = []
+            missing = quantity - open_shares
+            if (
+                not explicit
+                and missing > _SHARE_EPSILON
+                and not _negligible(missing, quantity, amount)
+            ):
+                # Quicken filled such a sale from acquisitions entered after it (a later Added
+                # lot). Take them in order, up to the next split, which would change the terms.
+                for later in rows[index + 1 :]:
+                    if later[3] == "StkSplit" or missing <= _SHARE_EPSILON:
+                        break
+                    if later[3] in CAPITAL_GAINS_ACQUISITIONS and later[4]:
+                        later_lot = open_lot(later)
+                        if later_lot.shares > _SHARE_EPSILON:
+                            lots[later[0]] = later_lot
+                            early.append(later[0])
+                            missing -= later_lot.shares
             open_shares = sum((lot.shares for lot in lots.values()), Decimal(0))
             open_basis = sum((lot.basis for lot in lots.values()), Decimal(0))
             average = open_basis / open_shares if open_shares else Decimal(0)
@@ -1757,6 +1850,7 @@ def _capital_gains_for_security(
                     if lots[lot_id].shares > 0
                 ]
             remaining = quantity
+            allocated_basis = Decimal(0)
             for lot_id, lot_terms, close_terms in assignments:
                 if remaining <= _SHARE_EPSILON:
                     break
@@ -1777,6 +1871,7 @@ def _capital_gains_for_security(
                     lot_share_basis = lot.basis * used / lot.shares
                     share_basis = average * taken if uses_average_cost else lot_share_basis
                     basis_to_remove = share_basis
+                allocated_basis += share_basis
                 if not transfer_out:
                     if action == "Removed" and uses_average_cost:
                         if closing_basis is None:
@@ -1812,11 +1907,23 @@ def _capital_gains_for_security(
                 lot.shares -= used
                 lot.basis -= basis_to_remove
                 remaining -= taken
-            if remaining > _SHARE_EPSILON:
+            if remaining > _SHARE_EPSILON and not _negligible(remaining, quantity, amount):
                 raise UnsupportedReportError(
                     f"capital gains: {symbol} {action} on {day} leaves {remaining} shares "
                     "without a lot"
                 )
+            if early:
+                if closing_basis is None or abs(allocated_basis - closing_basis) > _BASIS_TOLERANCE:
+                    raise UnsupportedReportError(
+                        f"capital gains: {symbol} {action} on {day} finds too few lots, and the "
+                        "later acquisitions do not reproduce its stored cost basis"
+                    )
+                for later_ref in early:
+                    lot = lots.pop(later_ref)
+                    borrowed[later_ref] = (
+                        lot.original_shares - lot.shares,
+                        lot.original_basis - lot.basis,
+                    )
             continue
         if action == "StkSplit":
             # The stored shares is the account-local ratio (3 means 3-for-1). Open lots
@@ -1828,6 +1935,16 @@ def _capital_gains_for_security(
                 )
             for lot in lots.values():
                 lot.shares *= ratio
+            continue
+        if action == "RtrnCap":
+            _return_capital(lots, symbol, day, amount, basis)
+            continue
+        if action == "Div" and quantity and uses_average_cost:
+            # A money-market dividend credited as shares opens a lot with no cost: the stored
+            # basis of the sales that follow only adds up that way.
+            if ref is None:
+                raise UnsupportedReportError(f"capital gains: {symbol} Div on {day} unlinked")
+            lots[ref] = _Lot(date.fromisoformat(day), quantity, Decimal(0), quantity, Decimal(0))
             continue
         if action in CAPITAL_GAINS_ACQUISITIONS or action in CAPITAL_GAINS_CLOSES:
             continue  # zero-share rows change neither lots nor basis

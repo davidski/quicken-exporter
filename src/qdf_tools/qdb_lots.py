@@ -1,4 +1,4 @@
-"""Stored investment lot assignments and the per-security average-cost flag.
+"""Stored investment lot assignments, the average-cost flag and underlying securities.
 
 Quicken stores a sell-to-lot match only when the user picked lots (specific
 ID). Every other close is matched FIFO, or at average cost, when a report
@@ -14,7 +14,9 @@ Records (see ``docs/extraction-files.md``):
   reads them only for an acquisition whose ``0x0f7`` row has bit ``0x10000``
   set in the u32 at ``+95``.
 - ``0x0f2`` security: byte ``0xB4`` bit 5 is probably "uses average cost"
-  (read by ``SIUseAverageCost``; not checked against Quicken's UI).
+  (read by ``SIUseAverageCost``; not checked against Quicken's UI). ``+0x109``
+  u16 is the underlying security's ref on ESPP and employee stock option
+  securities, 0 on the rest.
 """
 
 from __future__ import annotations
@@ -30,6 +32,7 @@ from .qdb_financial import (
     SECURITY_NAME_RECORD_NAME,
     SECURITY_NAME_RECORD_SIZE,
     _read_fixed_records,
+    _security_underlying_refs,
 )
 from .sqlite_export import _quantity
 
@@ -57,7 +60,7 @@ def _fixed(directory: Path, name: str, size: int) -> list[bytes]:
 def write_qdb_security_lot_sales_to_sqlite(
     source: str | Path, connection: sqlite3.Connection
 ) -> None:
-    """Fill ``security_lot_sales`` and ``securities.uses_average_cost``.
+    """Fill ``security_lot_sales``, ``securities.uses_average_cost`` and ``underlying_security_id``.
 
     Rows link through ``transactions.qdb_register_ref``; a record is skipped
     when either transaction was not exported, and fails only if it would be.
@@ -69,6 +72,16 @@ def write_qdb_security_lot_sales_to_sqlite(
             (struct.unpack_from("<I", record)[0],)
             for record in _fixed(directory, SECURITY_NAME_RECORD_NAME, SECURITY_NAME_RECORD_SIZE)
             if record[AVERAGE_COST_BYTE] & AVERAGE_COST_BIT
+        ),
+    )
+
+    connection.executemany(
+        "UPDATE securities SET underlying_security_id = "
+        "(SELECT id FROM securities AS u WHERE u.qdb_security_ref = ?) "
+        "WHERE qdb_security_ref = ?",
+        (
+            (underlying_ref, ref)
+            for ref, underlying_ref in _security_underlying_refs(directory).items()
         ),
     )
 
@@ -128,10 +141,7 @@ def write_qdb_security_lot_sales_to_sqlite(
 
 
 # Why a holding has no lot detail; the replay's own failure, most specific first.
-_UNMODELLED_REASONS = (
-    ("return_of_capital", {"RtrnCap"}),
-    ("short_sale", {"ShtSell", "CvrShrt"}),
-)
+_UNMODELLED_REASONS = (("short_sale", {"ShtSell", "CvrShrt"}),)
 _SHARE_TOLERANCE = Decimal("0.000001")
 # Rows whose stored basis, signed, sums to a holding's basis of record.
 _BASIS_ACTIONS = (

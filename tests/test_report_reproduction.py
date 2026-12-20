@@ -522,17 +522,196 @@ def test_capital_gains_prefers_saved_lot_to_fifo(tmp_path):
     ] == [("2024-02-29", "5", "60.00", "15.00")]
 
 
-def test_capital_gains_rejects_unmodelled_basis_history(tmp_path):
+def _add_investments(database, *entries):
+    """Append (account, txn, key, date, action, security, shares, amount, out, acquired, basis)."""
+    with sqlite3.connect(database) as connection:
+        connection.executemany(
+            "INSERT INTO investment_transactions(account_id, transaction_id, register_key,"
+            " transaction_date, transaction_type, security_id, shares, transaction_amount,"
+            " is_shares_transfer_out, acquired_date, cost_basis_amount)"
+            " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            entries,
+        )
+
+
+def _render_gains(database, tmp_path):
+    output = tmp_path / "out.tsv"
+    reproduce_saved_report(database, "Capital gains test", output)
+    with output.open(newline="", encoding="utf-8") as stream:
+        return list(csv.DictReader(stream, delimiter="\t"))
+
+
+def _lines(rows, symbol):
+    return [
+        (r["Term"], r["Shares"], r["Bought"], r["Sold"], r["Gross Proceeds"], r["Cost Basis"])
+        for r in rows
+        if r["Symbol"] == symbol
+    ]
+
+
+def test_capital_gains_return_of_capital_lowers_open_lot_basis_by_shares(tmp_path):
+    database = _capital_gains_database(tmp_path)
+    # 5.00 returned over 15 open shares: 3.33 to the 10-share lot, the remainder to the last.
+    _add_investments(
+        database, (1, 401, 14, "2024-06-01", "RtrnCap", 1, "0", "-5.00", 0, None, "-5.00")
+    )
+
+    rows = _lines(_render_gains(database, tmp_path), "FND")
+
+    assert ("Long term", "10", "2024-01-10", "2025-02-28", "150.00", "96.67") in rows
+    assert ("Short term", "2", "2024-02-29", "2025-02-28", "30.00", "23.33") in rows
+    assert ("Long term", "3", "2024-02-29", "2025-03-01", "45.00", "35.00") in rows
+
+
+def test_capital_gains_return_of_capital_above_a_lot_basis_raises(tmp_path):
+    database = _capital_gains_database(tmp_path)
+    _add_investments(
+        database, (1, 401, 14, "2024-06-01", "RtrnCap", 1, "0", "-500.00", 0, None, "-500.00")
+    )
+
+    with pytest.raises(UnsupportedReportError, match="RtrnCap on 2024-06-01 exceeds"):
+        reproduce_saved_report(database, "Capital gains test", tmp_path / "out.tsv")
+
+
+def test_capital_gains_espp_lots_follow_underlying_splits_in_the_same_account(tmp_path):
+    database = _capital_gains_database(tmp_path)
+    with sqlite3.connect(database) as connection:
+        connection.execute("ALTER TABLE securities ADD COLUMN underlying_security_id INTEGER")
+        connection.execute("INSERT INTO securities VALUES (3, 'Gadget', 'GDG', 'Stock', 0, NULL)")
+        connection.execute("INSERT INTO securities VALUES (4, 'Gadget ESPP', 'GDG', 'ESPP', 0, 3)")
+    _add_investments(
+        database,
+        (1, 501, 20, "2024-01-10", "Bought", 4, "10", "-100.00", 0, None, None),
+        # Splits of the underlying in the same account apply. Other accounts and other
+        # actions of the underlying do not.
+        (1, 502, 21, "2024-06-01", "StkSplit", 3, "2", "0.00", 0, None, None),
+        (2, 503, 22, "2024-06-02", "StkSplit", 3, "10", "0.00", 0, None, None),
+        (1, 504, 23, "2024-06-03", "Bought", 3, "7", "-70.00", 0, None, None),
+        (1, 505, 24, "2024-09-01", "Bought", 4, "5", "-100.00", 0, None, None),
+        (1, 506, 25, "2025-03-01", "Sold", 4, "-25", "300.00", 0, None, None),
+    )
+
+    assert _lines(_render_gains(database, tmp_path), "GDG") == [
+        ("Short term", "5", "2024-09-01", "2025-03-01", "60.00", "100.00"),
+        ("Long term", "20", "2024-01-10", "2025-03-01", "240.00", "100.00"),
+    ]
+
+
+def test_capital_gains_espp_without_underlying_in_the_export_raises(tmp_path):
+    database = _capital_gains_database(tmp_path)
+    with sqlite3.connect(database) as connection:
+        connection.execute("INSERT INTO securities VALUES (4, 'Gadget ESPP', 'GDG', 'ESPP', 0)")
+    _add_investments(
+        database,
+        (1, 501, 20, "2024-01-10", "Bought", 4, "10", "-100.00", 0, None, None),
+        (1, 506, 25, "2025-03-01", "Sold", 4, "-10", "300.00", 0, None, None),
+    )
+
+    with pytest.raises(UnsupportedReportError, match="ESPP GDG lots are not modelled"):
+        reproduce_saved_report(database, "Capital gains test", tmp_path / "out.tsv")
+
+
+def test_capital_gains_average_cost_dividend_shares_open_a_lot_with_no_cost(tmp_path):
     database = _capital_gains_database(tmp_path)
     with sqlite3.connect(database) as connection:
         connection.execute(
-            "INSERT INTO investment_transactions(account_id, transaction_id, register_key,"
-            " transaction_date, transaction_type, security_id, shares, transaction_amount,"
-            " is_shares_transfer_out) VALUES (1, 401, 14, '2024-06-01', 'RtrnCap', 1, '0',"
-            " '-5.00', 0)"
+            "INSERT INTO securities VALUES (6, 'Cash Fund', 'CSH', 'Mutual Fund', 1)"
         )
+    _add_investments(
+        database,
+        (1, 601, 20, "2025-01-22", "Bought", 6, "2000", "-2000.00", 0, None, None),
+        (1, 602, 21, "2025-03-25", "Div", 6, "0.01", "0.01", 0, None, "0.01"),
+        (1, 603, 22, "2025-03-25", "Sold", 6, "-2000.01", "2000.01", 0, None, None),
+    )
 
-    with pytest.raises(UnsupportedReportError, match="RtrnCap"):
+    assert _lines(_render_gains(database, tmp_path), "CSH") == [
+        ("Short term", "2000", "2025-01-22", "2025-03-25", "2000.00", "1999.99"),
+        ("Short term", "0.01", "2025-03-25", "2025-03-25", "0.01", "0.01"),
+    ]
+
+
+def test_capital_gains_dividend_shares_of_a_fifo_security_are_not_modelled(tmp_path):
+    database = _capital_gains_database(tmp_path)
+    _add_investments(
+        database,
+        (1, 601, 20, "2025-01-22", "Bought", 1, "20", "-20.00", 0, None, None),
+        (1, 602, 21, "2025-03-25", "Div", 1, "0.01", "0.01", 0, None, "0.01"),
+        (1, 603, 22, "2025-03-26", "Sold", 1, "-1", "1.00", 0, None, None),
+    )
+
+    with pytest.raises(UnsupportedReportError, match="Div on 2025-03-25 is not modelled"):
+        reproduce_saved_report(database, "Capital gains test", tmp_path / "out.tsv")
+
+
+def test_capital_gains_sale_beyond_its_lots_takes_the_rest_from_a_later_added_lot(tmp_path):
+    database = _capital_gains_database(tmp_path)
+    with sqlite3.connect(database) as connection:
+        connection.execute(
+            "INSERT INTO securities VALUES (5, 'Late Fund', 'LTE', 'Mutual Fund', 0)"
+        )
+    _add_investments(
+        database,
+        (1, 701, 20, "2024-01-10", "Bought", 5, "10", "-100.00", 0, None, None),
+        # Sells 12 of 10 held: 100.00 for the held lot plus 24.00 for 2 of the next Added lot.
+        (1, 702, 21, "2025-01-10", "Sold", 5, "-12", "180.00", 0, None, "-124.00"),
+        (1, 703, 22, "2025-01-15", "Added", 5, "5", "0.00", 0, "2025-01-15", "60.00"),
+        (1, 704, 23, "2025-06-01", "Sold", 5, "-3", "45.00", 0, None, "-36.00"),
+    )
+
+    assert _lines(_render_gains(database, tmp_path), "LTE") == [
+        ("Short term", "10", "2024-01-10", "2025-01-10", "150.00", "100.00"),
+        ("Short term", "2", "2025-01-15", "2025-01-10", "30.00", "24.00"),
+        ("Short term", "3", "2025-01-15", "2025-06-01", "45.00", "36.00"),
+    ]
+
+
+def test_capital_gains_sale_beyond_its_lots_raises_unless_the_stored_basis_agrees(tmp_path):
+    database = _capital_gains_database(tmp_path)
+    with sqlite3.connect(database) as connection:
+        connection.execute(
+            "INSERT INTO securities VALUES (5, 'Late Fund', 'LTE', 'Mutual Fund', 0)"
+        )
+    _add_investments(
+        database,
+        (1, 701, 20, "2024-01-10", "Bought", 5, "10", "-100.00", 0, None, None),
+        (1, 702, 21, "2025-01-10", "Sold", 5, "-12", "180.00", 0, None, "-130.00"),
+        (1, 703, 22, "2025-01-15", "Added", 5, "5", "0.00", 0, "2025-01-15", "60.00"),
+    )
+    with pytest.raises(UnsupportedReportError, match="do not reproduce its stored cost basis"):
+        reproduce_saved_report(database, "Capital gains test", tmp_path / "out.tsv")
+
+    with sqlite3.connect(database) as connection:
+        connection.execute("DELETE FROM investment_transactions WHERE transaction_id = 703")
+    with pytest.raises(UnsupportedReportError, match="leaves 2 shares without a lot"):
+        reproduce_saved_report(database, "Capital gains test", tmp_path / "out.tsv")
+
+
+def test_capital_gains_ignores_shares_missing_from_a_sale_worth_under_half_a_cent(tmp_path):
+    database = _capital_gains_database(tmp_path)
+    with sqlite3.connect(database) as connection:
+        connection.execute(
+            "INSERT INTO securities VALUES (5, 'Late Fund', 'LTE', 'Mutual Fund', 0)"
+        )
+    _add_investments(
+        database,
+        (1, 701, 20, "2024-01-10", "Bought", 5, "10", "-100.00", 0, None, None),
+        (1, 702, 21, "2025-02-01", "Sold", 5, "-10.0000001", "150.00", 0, None, None),
+    )
+
+    assert _lines(_render_gains(database, tmp_path), "LTE") == [
+        ("Long term", "10", "2024-01-10", "2025-02-01", "150.00", "100.00")
+    ]
+
+
+def test_capital_gains_zero_share_sale_has_no_line_and_a_short_sale_raises(tmp_path):
+    database = _capital_gains_database(tmp_path)
+    _add_investments(database, (1, 701, 20, "2025-01-05", "SoldX", 1, "0", "0.00", 0, None, "0.00"))
+    assert len(_render_gains(database, tmp_path)) == 5
+
+    _add_investments(
+        database, (1, 702, 21, "2025-01-06", "ShtSell", 1, "-1", "10.00", 0, None, "-10.00")
+    )
+    with pytest.raises(UnsupportedReportError, match="short sale on 2025-01-06 is not modelled"):
         reproduce_saved_report(database, "Capital gains test", tmp_path / "out.tsv")
 
 
