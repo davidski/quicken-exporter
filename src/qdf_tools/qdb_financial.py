@@ -2100,6 +2100,14 @@ def write_qdb_investment_transactions_to_sqlite(
                 ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                 rows,
             )
+            # By account handle only; an unmatched handle stays in the raw column.
+            connection.execute(
+                """UPDATE investment_transactions
+                   SET transfer_account_id = (
+                           SELECT id FROM accounts
+                           WHERE accounts.qdb_handle = investment_transactions.transfer_account_qdb_handle)
+                   WHERE transfer_account_qdb_handle IS NOT NULL"""
+            )
             connection.execute(
                 """UPDATE transactions
                    SET security = (

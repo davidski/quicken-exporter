@@ -751,6 +751,11 @@ def test_investment_transactions_decode_lot_and_transfer_fields(tmp_path):
     destination = tmp_path / "export.sqlite"
     write_transactions(destination, [])
     write_catalog(tmp_path, (77, 8, "Brokerage"))
+    with sqlite3.connect(destination) as db:
+        db.execute(
+            "INSERT INTO accounts(id, name, account_type, qdb_handle) "
+            "VALUES (5, 'Checking', 'Banking', 88)"
+        )
 
     def register(ref, flags, basis_cents):
         record = bytearray(211)
@@ -805,11 +810,12 @@ def test_investment_transactions_decode_lot_and_transfer_fields(tmp_path):
         "807\t77\t7\t0\t0\t0\t100\t100\t0\t0\t0\t0\t\t\t200\t0\tContribX\t1\t2024-02-01\n"
         "808\t77\t8\t0\t0\t0\t100\t100\t0\t0\t0\t0\t\t\t300\t0\tContribX\t1\t2023-03-01\n"
         "809\t77\t9\t0\t0\t0\t100\t100\t0\t0\t0\t0\t\t\t400\t0\tContribX\t1\t2024-02-20\n"
-        "810\t77\t10\t0\t0\t0\t100\t100\t0\t0\t0\t0\t\t\t500\t0\tContribX\t1\t2024-03-01\n",
+        "810\t77\t10\t0\t0\t0\t100\t100\t0\t0\t0\t0\t\t\t500\t0\tContribX\t1\t2024-03-01\n"
+        "811\t77\t11\t0\t1\t20\t-2000\t-2000\t0\t0\t901\t99\t\t\t0\t0\tBoughtX\t0\t2024-03-02\n",
         encoding="utf-8",
     )
 
-    assert write_qdb_investment_transactions_to_sqlite(tmp_path, destination) == (10, 0)
+    assert write_qdb_investment_transactions_to_sqlite(tmp_path, destination) == (11, 0)
     with sqlite3.connect(destination) as db:
         tax_years = db.execute(
             "SELECT contribution_tax_year FROM investment_transactions ORDER BY register_key"
@@ -817,24 +823,25 @@ def test_investment_transactions_decode_lot_and_transfer_fields(tmp_path):
         rows = db.execute(
             """SELECT register_key, is_shares_transfer_out, acquired_date, cost_basis_amount,
                       cost_basis_amount_cents, transfer_qdb_register_ref,
-                      transfer_account_qdb_handle
+                      transfer_account_qdb_handle, transfer_account_id
                FROM investment_transactions ORDER BY register_key"""
         ).fetchall()
 
     assert rows == [
-        (1, 1, None, "-123.45", -12345, None, None),
-        (2, 0, None, "-5.00", -500, None, None),
-        (3, 0, "2019-03-15", "123.45", 12345, None, None),
-        (4, 0, None, "7.00", 700, None, None),
-        (5, 0, None, "-99.99", -9999, 900, 88),
-        (6, 0, None, None, None, None, None),
-        (7, 0, None, "0.00", 0, None, None),
-        (8, 0, None, "0.00", 0, None, None),
-        (9, 0, None, "0.00", 0, None, None),
-        (10, 0, None, "0.00", 0, None, None),
+        (1, 1, None, "-123.45", -12345, None, None, None),
+        (2, 0, None, "-5.00", -500, None, None, None),
+        (3, 0, "2019-03-15", "123.45", 12345, None, None, None),
+        (4, 0, None, "7.00", 700, None, None, None),
+        (5, 0, None, "-99.99", -9999, 900, 88, 5),  # handle 88 is the Checking account
+        (6, 0, None, None, None, None, None, None),
+        (7, 0, None, "0.00", 0, None, None, None),
+        (8, 0, None, "0.00", 0, None, None, None),
+        (9, 0, None, "0.00", 0, None, None, None),
+        (10, 0, None, "0.00", 0, None, None, None),
+        (11, 0, None, None, None, 901, 99, None),  # no account: raw handle kept, ID NULL
     ]
     # Only ContribX rows carry a tax year: the year of +0xE0, whatever its day order.
-    assert [y for (y,) in tax_years] == [None] * 6 + [2023, 2022, 2024, None]
+    assert [y for (y,) in tax_years] == [None] * 6 + [2023, 2022, 2024, None, None]
 
 
 def test_link_statements_resolves_only_existing_statements(tmp_path):

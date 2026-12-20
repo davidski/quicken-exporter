@@ -735,7 +735,7 @@ def _investment_transactions_database(tmp_path):
             CREATE TABLE investment_transactions(transaction_id INTEGER, transaction_type TEXT,
                 security_id INTEGER, shares TEXT, price TEXT, transaction_amount TEXT,
                 cash_basis_leg TEXT, cash_remainder_leg TEXT, cash_transfer_leg TEXT,
-                transfer_account_qdb_handle INTEGER);
+                transfer_account_id INTEGER);
             CREATE TABLE investment_account_balance_periods(account_id INTEGER,
                 balance_date TEXT, next_balance_date TEXT, cash_balance TEXT,
                 investment_value TEXT);
@@ -948,7 +948,7 @@ def _investment_transactions_database(tmp_path):
                         price,
                         amount,
                         *legs,
-                        None if action not in ("XIn", "IntIncX", "SoldX") else 12,
+                        None if action not in ("XIn", "IntIncX", "SoldX") else 3,
                     ),
                 )
     return database
@@ -1161,7 +1161,7 @@ def test_investment_transactions_render_each_action(
         )
         connection.execute(
             "INSERT INTO investment_transactions VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-            (action, security, shares, price, amount, *legs, 12 if moved else None),
+            (action, security, shares, price, amount, *legs, 3 if moved else None),
         )
     output = tmp_path / "investment.tsv"
 
