@@ -73,7 +73,7 @@ def test_security_lot_sales_and_average_cost(tmp_path):
             ("Fund", 1)
         ]
         # The export runs the open-lot replay; this fixture has no investment history.
-        assert db.execute("SELECT COUNT(*) FROM open_lots").fetchone() == (0,)
+        assert db.execute("SELECT COUNT(*) FROM security_open_lots").fetchone() == (0,)
 
 
 def test_espp_security_links_to_its_underlying_security(tmp_path):

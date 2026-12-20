@@ -1,11 +1,11 @@
-"""open_lots: the capital-gains replay's open lots, one row per lot or per unmodelled holding."""
+"""security_open_lots: the capital-gains replay's open lots, one row per lot or per unmodelled holding."""
 
 import sqlite3
 from decimal import Decimal
 
 import pytest
 
-from qdf_tools.qdb_lots import write_open_lots
+from qdf_tools.qdb_lots import write_security_open_lots
 from qdf_tools.sqlite_export import SCHEMA
 
 
@@ -69,11 +69,11 @@ class _Book:
         )
 
     def lots(self):
-        write_open_lots(self.db)
+        write_security_open_lots(self.db)
         assert self.db.execute("PRAGMA foreign_key_check").fetchall() == []
         return self.db.execute(
             "SELECT account_id, security_id, acquisition_transaction_id, acquired_date, shares, "
-            "cost_basis_amount, basis_method, reason FROM open_lots "
+            "cost_basis_amount, basis_method, reason FROM security_open_lots "
             "ORDER BY account_id, security_id, acquired_date, acquisition_transaction_id"
         ).fetchall()
 
@@ -241,7 +241,7 @@ def test_shares_per_holding_equal_the_latest_position(book):
     book.lots()
 
     totals = book.db.execute(
-        "SELECT p.shares, (SELECT SUM(shares_numeric) FROM open_lots o "
+        "SELECT p.shares, (SELECT SUM(shares_numeric) FROM security_open_lots o "
         "WHERE o.account_id = p.account_id AND o.security_id = p.security_id) "
         "FROM investment_position_balance_periods p WHERE p.next_balance_date IS NULL"
     ).fetchall()

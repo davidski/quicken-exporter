@@ -2,7 +2,7 @@
 
 Quicken stores a sell-to-lot match only when the user picked lots (specific
 ID). Every other close is matched FIFO, or at average cost, when a report
-runs; nothing about those is stored, so ``open_lots`` is replayed from the
+runs; nothing about those is stored, so ``security_open_lots`` is replayed from the
 transaction history by the capital-gains replay in ``report_reproduction``.
 
 Records (see ``docs/extraction-files.md``):
@@ -150,8 +150,8 @@ _BASIS_ACTIONS = (
 )  # fmt: skip
 
 
-def write_open_lots(connection: sqlite3.Connection) -> None:
-    """Fill ``open_lots`` for every holding whose latest position exceeds rounding dust.
+def write_security_open_lots(connection: sqlite3.Connection) -> None:
+    """Fill ``security_open_lots`` for every holding whose latest position exceeds rounding dust.
 
     Lots come from the capital-gains replay. A holding it cannot model, or whose
     replayed shares differ from the latest position, becomes one row with the
@@ -255,7 +255,7 @@ def write_open_lots(connection: sqlite3.Connection) -> None:
                 )
             )
     connection.executemany(
-        "INSERT INTO open_lots(account_id, security_id, acquisition_transaction_id, "
+        "INSERT INTO security_open_lots(account_id, security_id, acquisition_transaction_id, "
         "acquired_date, shares, cost_basis_amount, basis_method, reason) "
         "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
         rows,

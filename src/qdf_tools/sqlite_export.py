@@ -323,7 +323,7 @@ CREATE TABLE transaction_notes (
     CHECK (note IS NOT NULL OR is_flagged = 1)
 ) STRICT;
 -- Stored specific-ID lot matches only; Quicken matches every other close FIFO
--- or at average cost when a report runs. open_lots is the replayed result.
+-- or at average cost when a report runs. security_open_lots is the replayed result.
 CREATE TABLE security_lot_sales (
     acquisition_transaction_id INTEGER NOT NULL REFERENCES transactions(id) ON DELETE CASCADE,
     seq INTEGER NOT NULL,
@@ -338,7 +338,7 @@ CREATE TABLE security_lot_sales (
 ) STRICT, WITHOUT ROWID;
 -- Open lots at the export, from the capital-gains lot replay. A holding the replay
 -- cannot model is one row with NULL acquisition and basis, and a reason.
-CREATE TABLE open_lots (
+CREATE TABLE security_open_lots (
     account_id INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
     security_id INTEGER NOT NULL REFERENCES securities(id) ON DELETE CASCADE,
     acquisition_transaction_id INTEGER REFERENCES transactions(id) ON DELETE SET NULL,
@@ -528,7 +528,7 @@ CREATE INDEX ix_transactions_transfer ON transactions(transfer_transaction_id);
 CREATE INDEX ix_transaction_attachments_transaction
     ON transaction_attachments(transaction_id);
 CREATE INDEX ix_security_lot_sales_closing ON security_lot_sales(closing_transaction_id);
-CREATE INDEX ix_open_lots_holding ON open_lots(account_id, security_id);
+CREATE INDEX ix_security_open_lots_holding ON security_open_lots(account_id, security_id);
 CREATE INDEX ix_transaction_downloads_fit_id ON transaction_downloads(fit_id);
 CREATE INDEX ix_transaction_downloads_account_date ON transaction_downloads(account_id, transaction_date);
 CREATE INDEX ix_transaction_downloads_register ON transaction_downloads(register_transaction_id);
@@ -873,7 +873,7 @@ def write_transactions(
         connection.executemany(
             "INSERT INTO metadata(key, value) VALUES (?, ?)",
             [
-                ("schema_version", "85"),
+                ("schema_version", "86"),
                 ("export_date", dt.date.today().isoformat()),
             ]
             + ([("source_name", source_name)] if source_name else [])
