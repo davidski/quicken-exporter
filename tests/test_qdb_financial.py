@@ -477,6 +477,14 @@ def test_export_finds_internal_accounts_by_field_not_name(tmp_path):
             ("Tax Impact of 401(k) Accounts",)
         ]
         assert connection.execute("SELECT * FROM account_orphans").fetchall() == []
+        for key, table in (
+            ("balance_period_count", "banking_account_balance_periods"),
+            ("investment_account_balance_period_count", "investment_account_balance_periods"),
+            ("investment_position_balance_period_count", "investment_position_balance_periods"),
+        ):
+            stored = connection.execute("SELECT value FROM metadata WHERE key = ?", (key,))
+            rows = connection.execute(f"SELECT count(*) FROM {table}").fetchone()[0]
+            assert stored.fetchone() == (str(rows),)
 
 
 def test_export_keeps_catalog_accounts_missing_from_the_native_list(tmp_path):
@@ -1046,7 +1054,6 @@ def test_write_qdb_register_balance_periods_uses_register_amounts(tmp_path):
         ("2024-01-03", None, 8500),
     ]
     assert metadata == {
-        "balance_period_count": "2",
         "balance_source": "qdb-register-0xf7-with-transaction-fallback",
     }
 
