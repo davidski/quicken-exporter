@@ -26,7 +26,6 @@ REPORT_HEADER_SETTING_OFFSET = 0x42
 REPORT_ORGANIZATION_OFFSET = REPORT_HEADER_SETTING_OFFSET
 REPORT_DATE_RANGE_OFFSET = 0x52
 REPORT_INTERVAL_OFFSET = 0x56
-REPORT_ROUNDING_OFFSET = 0x9E
 REPORT_TRANSFER_MODE_OFFSET = 0x96
 REPORT_SUBCATEGORY_MODE_OFFSET = 0x9A
 REPORT_STATUS_HEADER_WORD_OFFSET = 0x0C
@@ -62,7 +61,7 @@ TRANSFER_WORD_B2_TYPES = {4, 13, 14, 29}
 # Interval of a custom date range, by report type, checked against
 # Quicken-saved control reports.
 CUSTOM_INTERVAL_OFFSETS = {1: 0x96, 2: 0x96, 29: 0x9A}
-CUSTOM_INTERVAL_NAMES = {5: "Month", 8: "Year"}
+CUSTOM_INTERVAL_NAMES = {1: "None", 5: "Month", 6: "Quarter", 8: "Year"}
 TYPE4_SORT_NAMES = {2: "Account/Date", 3: "Date/Account"}
 CASH_FLOW_SUBCATEGORY_NAMES = {2: "Show all", 6: "Hide all"}  # +0x92, types 13, 14, 29
 REPORT_TRANSFER_MODE_NAMES = {
@@ -221,26 +220,13 @@ class QdbReportComponent:
         return struct.unpack_from("<H", self.settings, offset)[0]
 
     @property
-    def rounding_raw_code(self) -> int:
-        """Return the raw word at the rounding-control offset."""
-        return self._setting_word(REPORT_ROUNDING_OFFSET)
-
-    @property
     def rounding_code(self) -> int:
-        """Return the validated semantic cents/rounding code."""
-        # The transaction-family encoding is inverted: raw zero means
-        # the Cents (no rounding) checkbox is checked.
-        if self.report_type == 4 and self.rounding_raw_code == 0:
-            return 1
-        return self.rounding_raw_code
+        """Return the Cents (no rounding) checkbox: bit 0 of component +0x76."""
+        return struct.unpack_from("<I", self.settings, 0x76)[0] & 1
 
     @property
-    def rounding_checked(self) -> bool | None:
-        """Return whether the cents/no-rounding checkbox is checked."""
-        # In an Investment Transactions report +0x9E belongs to a different settings
-        # layout, so it says nothing about cents.
-        if self.report_type == 9 or self.rounding_code not in (0, 1):
-            return None
+    def rounding_checked(self) -> bool:
+        """Return whether the Cents (no rounding) checkbox is checked."""
         return bool(self.rounding_code)
 
     @property

@@ -46,7 +46,7 @@ def _report_extract(
     struct.pack_into("<H", record, 0x78 + 0x4E, report_option)
     struct.pack_into("<H", record, 0x78 + 0x52, date_range)
     struct.pack_into("<H", record, 0x78 + 0x56, interval)
-    struct.pack_into("<H", record, 0x78 + 0x9E, rounding_checked)
+    struct.pack_into("<I", record, 0x78 + 0x76, rounding_checked)
     struct.pack_into("<I", record, 0x78 + 0x112, len(report_filter))
     record[466:] = report_filter
     return struct.pack("<4sIII", b"QRPT", 1, 466, 1) + struct.pack("<II", 21, len(record)) + record
@@ -243,11 +243,11 @@ DISPLAY_CONTROL_CASES = [
         id="unchecked-rounding-year-to-date",
     ),
     pytest.param(
-        # +0x9E is not the cents flag in an Investment Transactions report.
-        {"rounding_checked": 0, "date_range": 2, "report_type": 9},
+        # +0x76 bit 0 is the cents flag on every report type.
+        {"rounding_checked": 1, "date_range": 2, "report_type": 9},
         {},
-        {"report_type_name": "Investment Transactions", "rounding_checked": None},
-        id="investment-transactions-no-cents-flag",
+        {"report_type_name": "Investment Transactions", "rounding_checked": True},
+        id="investment-transactions-cents",
     ),
     pytest.param(
         {
@@ -290,7 +290,6 @@ DISPLAY_CONTROL_CASES = [
     ),
     pytest.param(
         {
-            "rounding_checked": 0,
             "report_type": 4,
             "report_option": 0x020D,
             "status_words": (0x9FEE, 0x9FFF),
@@ -440,10 +439,11 @@ DISPLAY_CONTROL_CASES = [
         id="cash-flow-graph-subcategory-word-5",
     ),
     pytest.param(
+        # +0x9E = 0 no longer means cents on Transaction reports.
         {"rounding_checked": 0, "report_type": 4, "report_option": 0x020D},
         {0x9A: 3},
-        {"rounding_checked": True, "subcategory_mode": "Show all"},
-        id="transactions-forced-rounding",
+        {"rounding_checked": False, "subcategory_mode": "Show all"},
+        id="transactions-cents-unchecked",
     ),
 ]
 
