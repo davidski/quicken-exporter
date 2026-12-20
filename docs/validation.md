@@ -366,7 +366,7 @@ balance row.
 | Categories by month 2025 | Itemized Categories (7) | Checking, Savings and Visa selected, 2025, by month | 452 | Net 48,857.93 over 868 entries | matches |
 | Itemized payees 2025 | Itemized Payees (47) | Checking, Savings and Visa selected, 2025, by month | 392 | Net 48,857.93 over 868 entries | matches |
 | Checking cash flow 2026 | Cash Flow, table (29) | Checking only, 2026, by month, all subcategories hidden, self-transfers excluded | 200 | Inflows 164,953.82, outflows 156,597.92, card payments 7,905.50, transfers to Savings 43,700.00, paycheck lines to the IRA 5,522.40, mortgage principal 3,558.40 | matches |
-| Spending by category 2025 | Spending (32) | All categories except Home:Mortgage, 2025 | 51 | Spending 473,162.87 over 755 entries, transfers out included (303,065.32 of it to the loan, see Limitations) | matches |
+| Spending by category 2025 | Spending by Category (32) | All categories except Home:Mortgage, 2025 | 51 | Spending 473,162.87 over 755 entries, transfers out included (303,065.32 of it to the loan, see Limitations) | matches |
 | Checking expenses, last 12 months | Expense Summary, graph (14) | Checking only, all categories except Tax:Property Tax, last 12 months to the export date (2025-12-20 to 2026-12-19), all transfers excluded, no subtotal | 37 | Spending 90,997.14 over 476 entries | matches |
 | Capital gains | Capital Gains (11) | Brokerage, Brokerage 2 and IRA, 2025-01-01 to 2026-12-31 | 3 | Realized gain 46.72: two short-term lots (one sold by specific lot) and one long-term lot after a 2-for-1 split | matches |
 | Brokerage transactions 2025 | Investment Transactions (9) | Brokerage only, 2025 | 26 | Cash 7,980.15 over 21 entries, equal to the 2025-12-31 cash balance | cash matches |

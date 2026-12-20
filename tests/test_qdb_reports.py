@@ -100,7 +100,13 @@ def test_parse_qdb_reports_recovers_carving_report(tmp_path):
 
 
 @pytest.mark.parametrize(
-    ("code", "name"), [(13, "Cash Flow (graph)"), (99, "Unknown report type 99")]
+    ("code", "name"),
+    [
+        (13, "Cash Flow (graph)"),
+        (32, "Spending by Category"),
+        (42, "Spending by Payee"),
+        (99, "Unknown report type 99"),
+    ],
 )
 def test_report_type_name(code, name):
     assert report_type_name(code) == name
