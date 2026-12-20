@@ -333,7 +333,7 @@ possible.
 | `cusip_id` | The Security List's CUSIP field, which may hold a CUSIP, a ticker or another ID. |
 | `bond_type`, `bond_type_code` | Bond type for `Bond` and `US Savings Bond` securities, otherwise `NULL`. Labels: Corporate (0), Fannie Mae (1), Freddie Mac (2), Ginnie Mae (3), Municipal (4), Treasury Bill (5), Treasury Bond (6), Treasury Note (7), Other (8), Zero Coupon (9). An unlisted code keeps `bond_type_code` with a `NULL` label. Quicken stores 0 (Corporate) as the default, so 0 on a bond may be unset. Needs `security_type_code`. |
 | `coupon_rate` | Coupon rate from the security record; `NULL` when the stored value is 0. Not yet seen nonzero in a real file. |
-| `uses_average_cost` | Security uses average cost. Not yet compared with Quicken's screens. |
+| `uses_average_cost` | Security uses average cost (the Use Average Cost option in Quicken's Edit Security dialog). Sales then store the average-cost basis in `cost_basis_amount`. |
 | `is_watched`, `is_hidden`, `download_quotes` | Quicken's Watch, Hide and Download Quotes settings. |
 | `qdb_security_ref` | Quicken's security reference. Unique. |
 
@@ -380,7 +380,7 @@ Investment register actions.
 | `acquired_date` | Date Acquired of an `Added` lot. `NULL` on other actions, and on `Added` rows where it is unset. |
 | `contribution_tax_year` | Tax year of a `ContribX` (an IRA contribution), as Quicken shows it in the contribution's Tax year field. Usually the row's year. A contribution made early in the year can count for the year before. `NULL` on other actions, and on `ContribX` rows where it is unset. |
 | `cost_basis_amount` | Cost basis Quicken carries on the row, signed as stored (`Added` positive, `Removed` and `Sold` negative). 0 on a `Sold` or `SoldX` out of lots with no basis. On share transfers it differs from `investment_amount`, which is the market value. `NULL` when the register row was not extracted. |
-| `cash_basis_leg`, `cash_remainder_leg`, `cash_transfer_leg` | The row's effect on the account's cash, split the way Quicken's Investment Transactions report prints it. `cash_basis_leg` is the cash paid for or received as basis (Amount Invested is its negation). `cash_remainder_leg` is the realized gain, reinvested dividend, income or plain cash amount. `cash_transfer_leg` is the amount moved to or from another account (or booked to the account itself on `Added` and `Removed`). `NULL` when the register row was not extracted. |
+| `cash_basis_leg`, `cash_remainder_leg`, `cash_transfer_leg` | The row's effect on the account's cash, split the way Quicken's Investment Transactions report prints it. `cash_basis_leg` is the cash paid for or received as basis (Amount Invested is its negation). `cash_remainder_leg` is the realized gain, reinvested dividend, income or plain cash amount. On a `Sold` or `SoldX` with `investment_amount` 0 the legs net to zero and `cash_remainder_leg` is minus the basis, not the gain. Quicken reports a gain of 0 there. `cash_transfer_leg` is the amount moved to or from another account (or booked to the account itself on `Added` and `Removed`). `NULL` when the register row was not extracted. |
 
 `cost_basis_amount` and `cash_basis_leg` are the basis Quicken stored on the
 row, from two separate fields. On `Sold` and `SoldX` rows they are
