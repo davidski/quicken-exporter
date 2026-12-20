@@ -51,6 +51,8 @@ CREATE TABLE account_reconciliations (
     last_cleared_date TEXT,
     opening_balance TEXT NOT NULL,
     ending_balance TEXT NOT NULL,
+    -- Inferred: the account's first statement, with opening balance 0.
+    is_opening_statement INTEGER NOT NULL DEFAULT 0 CHECK (is_opening_statement IN (0, 1)),
     opening_balance_numeric REAL GENERATED ALWAYS AS (CAST(opening_balance AS REAL)) VIRTUAL,
     opening_balance_cents INTEGER GENERATED ALWAYS AS (
         CAST(ROUND(CAST(opening_balance AS REAL) * 100) AS INTEGER)
@@ -903,7 +905,7 @@ def write_transactions(
         connection.executemany(
             "INSERT INTO metadata(key, value) VALUES (?, ?)",
             [
-                ("schema_version", "88"),
+                ("schema_version", "89"),
                 ("export_date", dt.date.today().isoformat()),
             ]
             + ([("source_name", source_name)] if source_name else [])
