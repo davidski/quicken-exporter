@@ -182,7 +182,9 @@ CREATE TABLE securities (
     download_quotes INTEGER CHECK (download_quotes IN (0, 1)),
     bond_type_code INTEGER,
     bond_type TEXT,
-    coupon_rate REAL
+    coupon_rate REAL,
+    -- 0x0f2 +0x109: the stock an ESPP or employee stock option security is based on.
+    underlying_security_id INTEGER REFERENCES securities(id) ON DELETE SET NULL
 ) STRICT;
 CREATE TABLE security_prices (
     security_id INTEGER NOT NULL REFERENCES securities(id) ON DELETE CASCADE,
@@ -871,7 +873,7 @@ def write_transactions(
         connection.executemany(
             "INSERT INTO metadata(key, value) VALUES (?, ?)",
             [
-                ("schema_version", "83"),
+                ("schema_version", "84"),
                 ("export_date", dt.date.today().isoformat()),
             ]
             + ([("source_name", source_name)] if source_name else [])

@@ -76,6 +76,26 @@ def test_security_lot_sales_and_average_cost(tmp_path):
         assert db.execute("SELECT COUNT(*) FROM open_lots").fetchone() == (0,)
 
 
+def test_espp_security_links_to_its_underlying_security(tmp_path):
+    source = _lots(tmp_path)
+    plain, espp = bytearray(390), bytearray(390)
+    struct.pack_into("<I4s", plain, 0, 5, b"Fund")
+    struct.pack_into("<I4s", espp, 0, 6, b"ESPP")
+    struct.pack_into("<H", espp, 0x109, 5)
+    _fixed(source / "qdb-type-0f2.bin", 390, [plain, espp])
+    (source / "qdb-securities.tsv").write_text(
+        "qdb_security_ref\tname\tsymbol\n5\tFund\tFND\n6\tFund ESPP\tFND\n"
+    )
+    output = tmp_path / "quicken.sqlite"
+    _export(source, output)
+
+    with sqlite3.connect(output) as db:
+        assert db.execute(
+            "SELECT s.name, u.name FROM securities s LEFT JOIN securities u "
+            "ON u.id = s.underlying_security_id ORDER BY s.name"
+        ).fetchall() == [("Fund", None), ("Fund ESPP", "Fund")]
+
+
 def test_unknown_share_encoding_fails_the_export(tmp_path):
     with pytest.raises(subprocess.CalledProcessError) as error:
         _export(_lots(tmp_path, share=69), tmp_path / "quicken.sqlite")

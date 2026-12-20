@@ -6,7 +6,7 @@ What the export database contains. The source of truth is `SCHEMA` in
 The home inventory export is a separate database. See
 [qhi-sqlite-schema.md](qhi-sqlite-schema.md).
 
-Current `schema_version`: **83**. Every export has the same tables. The
+Current `schema_version`: **84**. Every export has the same tables. The
 saved-report tables are empty when the source has no saved reports. Schema
 changes in each release are listed in the [changelog](../CHANGELOG.md).
 
@@ -337,6 +337,7 @@ possible.
 | `bond_type`, `bond_type_code` | Bond type for `Bond` and `US Savings Bond` securities, otherwise `NULL`. Labels: Corporate (0), Fannie Mae (1), Freddie Mac (2), Ginnie Mae (3), Municipal (4), Treasury Bill (5), Treasury Bond (6), Treasury Note (7), Other (8), Zero Coupon (9). An unlisted code keeps `bond_type_code` with a `NULL` label. Quicken stores 0 (Corporate) as the default, so 0 on a bond may be unset. Needs `security_type_code`. |
 | `coupon_rate` | Coupon rate from the security record; `NULL` when the stored value is 0. Not yet seen nonzero in a real file. |
 | `uses_average_cost` | Security uses average cost (the Use Average Cost option in Quicken's Edit Security dialog). Sales then store the average-cost basis in `cost_basis_amount`. |
+| `underlying_security_id` | The stock an `ESPP` or `Emp. Stock Opt.` security is based on (`securities.id`). `NULL` on other securities. An ESPP security's lots and shares also follow the `StkSplit` rows of its underlying security in the same account. |
 | `is_watched`, `is_hidden`, `download_quotes` | Quicken's Watch, Hide and Download Quotes settings. |
 | `qdb_security_ref` | Quicken's security reference. Unique. |
 
