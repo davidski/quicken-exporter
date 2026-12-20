@@ -59,6 +59,12 @@ REPORT_INTERVAL_NAMES = {
 # Word +0xB2 on types 4, 13, 14 and 29, checked against Quicken-saved controls.
 REPORT_TRANSFER_WORD_B2_OFFSET = 0xB2
 TRANSFER_WORD_B2_TYPES = {4, 13, 14, 29}
+# Interval of a custom date range, by report type, checked against
+# Quicken-saved control reports.
+CUSTOM_INTERVAL_OFFSETS = {1: 0x96, 2: 0x96, 29: 0x9A}
+CUSTOM_INTERVAL_NAMES = {5: "Month", 8: "Year"}
+TYPE4_SORT_NAMES = {2: "Account/Date", 3: "Date/Account"}
+REPORT_HIDE_SUBCATEGORIES_FLAG = 0x10  # component +0x76, type 29
 REPORT_TRANSFER_MODE_NAMES = {
     0: "Include all",
     1: "Exclude all",
@@ -268,12 +274,10 @@ class QdbReportComponent:
             # Budget reports with settings word +0xAE = 2 have a column per
             # month; the others cover the whole range in one column.
             return "Month" if self._setting_word(0xAE) == 2 else None
-        if (
-            self.report_type in (1, 2)
-            and self.interval_code == 0xFFFF
-            and self._setting_word(0x4E) == 0x020F
-        ):
-            return "Year"
+        if self.interval_code == 0xFFFF and self.report_type in CUSTOM_INTERVAL_OFFSETS:
+            # A custom range keeps its interval in the per-type settings block.
+            word = self._setting_word(CUSTOM_INTERVAL_OFFSETS[self.report_type])
+            return CUSTOM_INTERVAL_NAMES.get(word)
         return REPORT_INTERVAL_NAMES.get(self.interval_code)
 
     @property
@@ -343,8 +347,9 @@ class QdbReportComponent:
             and self.subcategory_mode_code == 0
         ):
             return "Show all"
-        if self.report_type == 29 and self.subcategory_mode_code == 5:
-            return "Hide all"
+        if self.report_type == 29:
+            flags = struct.unpack_from("<I", self.settings, 0x76)[0]
+            return "Hide all" if flags & REPORT_HIDE_SUBCATEGORIES_FLAG else None
         if (
             self.report_type == 32
             and self.report_filter.groups[9].values
@@ -403,8 +408,8 @@ class QdbReportComponent:
     @property
     def sort_by(self) -> str | None:
         """Return the confirmed report sort label when its control is known."""
-        if self.report_type == 4 and self.report_filter.groups[7].values:
-            return "Date/Account"
+        if self.report_type == 4:
+            return TYPE4_SORT_NAMES.get(self._setting_word(0x9A))
         if self.header_setting_code == 10:
             return "Account/Date"
         return None

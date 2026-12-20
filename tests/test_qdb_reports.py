@@ -361,7 +361,7 @@ DISPLAY_CONTROL_CASES = [
     ),
     pytest.param(
         {"report_type": 1, "interval": 0xFFFF, "report_option": 0x020F},
-        {},
+        {0x96: 8},
         {"header_setting": None, "interval": "Year"},
         id="portfolio-by-year",
     ),
@@ -373,7 +373,7 @@ DISPLAY_CONTROL_CASES = [
             "report_option": 0x020F,
             "rounding_checked": 0,
         },
-        {},
+        {0x96: 8},
         {"interval": "Year", "rounding_checked": False, "transfer_mode": None},
         id="type-2-unchecked-rounding",
     ),
@@ -384,7 +384,7 @@ DISPLAY_CONTROL_CASES = [
             "report_option": 0x020D,
             "status_words": (0xFFFE, 0xFFFF),
         },
-        {0x9A: 5, 0xB2: 3},
+        {0x76: 0x10, 0x9A: 5, 0xB2: 3},
         {
             "transfer_mode": "Exclude internal",
             "subcategory_mode": "Hide all",
@@ -400,7 +400,7 @@ DISPLAY_CONTROL_CASES = [
             "report_option": 0x0206,
             "status_words": (0xFFFE, 0xFFFF),
         },
-        {0x9A: 5, 0xB2: 2},
+        {0x76: 0x10, 0x9A: 5, 0xB2: 2},
         {
             "transfer_mode": "Exclude self-transfers",
             "status_newly_reconciled": None,
@@ -414,12 +414,25 @@ DISPLAY_CONTROL_CASES = [
         {"organization": "Cash flow basis", "transfer_mode": "Exclude self-transfers"},
         id="cash-flow-graph",
     ),
-    # "Hide all" is validated only for type 29 with word 5: each half alone is unlabeled.
+    # On type 29, +0x9A is the custom-range interval, not subcategories: without the
+    # +0x76 flag, word 5 alone is unlabeled.
     pytest.param(
         {"report_type": 29, "report_option": 0x020D},
-        {0x9A: 3},
+        {0x9A: 5},
         {"subcategory_mode": None},
-        id="cash-flow-table-other-subcategory-word",
+        id="cash-flow-table-interval-word-not-subcategories",
+    ),
+    pytest.param(
+        {"report_type": 29, "date_range": 0xFFFF, "interval": 0xFFFF, "report_option": 0x020B},
+        {0x9A: 8},
+        {"interval": "Year"},
+        id="cash-flow-table-custom-range-year",
+    ),
+    pytest.param(
+        {"report_type": 4, "date_range": 0xFFFF, "report_option": 0x020B},
+        {0x9A: 2},
+        {"sort_by": "Account/Date"},
+        id="transactions-sort-account-date",
     ),
     pytest.param(
         {"report_type": 13, "report_option": 0x020D},
