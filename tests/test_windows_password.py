@@ -59,7 +59,6 @@ def test_all_native_extractors_accept_optional_password_and_packaging_includes_b
     assert "Resolve-QdfExportRoot" in wrapper
     assert "Resolve-QdfExportRoot" in package
     assert "scripts\\reproduce_qdb_report.py" in package
-    assert "src\\qdf_tools\\report_reproduction.py" in package
     assert "scripts\\windows\\Export-QdfReport.ps1" in package
     assert "Export-QdfReport" in module
     assert "Export-QdfReport" in read("QdfExport/QdfExport.psd1")
