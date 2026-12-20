@@ -20,9 +20,13 @@ def _report_extract(
     report_option: int = 0,
     status_words: tuple[int, int] = (0xFFFE, 0xFFFF),
     group9_ref: int | None = None,
+    statuses: tuple[int, ...] = (),
 ) -> bytes:
     filter_size = (
-        281 + (2 if category_ref is not None else 0) + (2 if group9_ref is not None else 0)
+        281
+        + (2 if category_ref is not None else 0)
+        + (2 if group9_ref is not None else 0)
+        + 2 * len(statuses)
     )
     report_filter = bytearray(filter_size)
     struct.pack_into("<H", report_filter, 0x18 + 6 * 2, 64)
@@ -34,6 +38,11 @@ def _report_extract(
         struct.pack_into("<H", report_filter, 0x18 + 9 * 2, 1)
         group9_offset = 0x118 + (2 if category_ref is not None else 0)
         struct.pack_into("<H", report_filter, group9_offset, group9_ref)
+    if statuses:  # cleared-status group: capacity, used count, then its values
+        struct.pack_into("<H", report_filter, 0x18 + 10 * 2, len(statuses))
+        struct.pack_into("<H", report_filter, 0x4C, len(statuses))
+        status_offset = 0x118 + 2 * ((category_ref is not None) + (group9_ref is not None))
+        struct.pack_into(f"<{len(statuses)}H", report_filter, status_offset, *statuses)
     struct.pack_into("<H", report_filter, 0x0C, status_words[0])
     struct.pack_into("<H", report_filter, 0x10, status_words[1])
 
@@ -189,7 +198,7 @@ def test_write_qdb_reports_to_existing_sqlite(tmp_path):
                           subcategory_mode_code, subcategory_mode,
                           status_not_cleared, status_newly_cleared, status_reconciled
                    FROM report_settings"""
-        ).fetchone() == (None, None, 0, "Include all", 0, None, None, None, None)
+        ).fetchone() == (None, None, 0, "Include all", 0, None, 1, 1, 1)
         # Only decoded filter groups are stored.
         assert connection.execute(
             "SELECT group_index, semantic_kind FROM report_filter_groups ORDER BY group_index"
@@ -293,6 +302,7 @@ DISPLAY_CONTROL_CASES = [
             "report_type": 4,
             "report_option": 0x020D,
             "status_words": (0x9FEE, 0x9FFF),
+            "statuses": (0,),
         },
         {0xB2: 2},
         {
@@ -339,7 +349,7 @@ DISPLAY_CONTROL_CASES = [
             "category_filter_mode": "All categories except selected",
             "transfer_mode": "Exclude all",
             "subcategory_mode": "Show all",
-            "status_not_cleared": None,
+            "status_not_cleared": True,
             "status_newly_cleared": True,
             "status_newly_reconciled": True,
             "status_reconciled": True,

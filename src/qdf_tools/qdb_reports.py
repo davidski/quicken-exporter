@@ -62,6 +62,8 @@ TRANSFER_WORD_B2_TYPES = {4, 13, 14, 29}
 # Quicken-saved control reports.
 CUSTOM_INTERVAL_OFFSETS = {1: 0x96, 2: 0x96, 29: 0x9A}
 CUSTOM_INTERVAL_NAMES = {1: "None", 5: "Month", 6: "Quarter", 8: "Year"}
+STATUS_GROUP = 10  # filter group 4 in Quicken's numbering
+STATUS_CODES = {"not_cleared": 0, "newly_cleared": 1, "reconciled": 2}
 TYPE4_SORT_NAMES = {2: "Account/Date", 3: "Date/Account"}
 CASH_FLOW_SUBCATEGORY_NAMES = {2: "Show all", 6: "Hide all"}  # +0x92, types 13, 14, 29
 REPORT_TRANSFER_MODE_NAMES = {
@@ -434,6 +436,16 @@ class QdbReportComponent:
         return self._status_value("reconciled")
 
     def _status_value(self, name: str) -> bool | None:
+        if self.report_type not in (4, 7, 13, 14, 29, 32):
+            return None
+        if name in STATUS_CODES:
+            # The cleared-status group lists the ticked statuses; with no list, all are
+            # ticked. Its used-slot count is at filter header +0x4C.
+            used = self._filter_header_word(0x4C)
+            ticked = {
+                v for v in self.report_filter.groups[STATUS_GROUP].raw_values[:used] if v != 0xFFFF
+            }
+            return STATUS_CODES[name] in ticked if used else True
         status_values = {
             (0x9FFE, 0x9FFF): {
                 "not_cleared": True,

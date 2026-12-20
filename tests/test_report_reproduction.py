@@ -89,10 +89,13 @@ def _grocery_report() -> bytes:
 
 
 def _uncleared_report() -> bytes:
-    report_filter = bytearray(0x98 + 4)
+    report_filter = bytearray(0x98 + 6)
     struct.pack_into("<H", report_filter, 0x18 + 6 * 2, 2)
     struct.pack_into("<H", report_filter, 0x98, 10)
     struct.pack_into("<H", report_filter, 0x9A, 11)
+    # Cleared-status group: one slot, Not cleared (0).
+    struct.pack_into("<H", report_filter, 0x18 + 10 * 2, 1)
+    struct.pack_into("<H", report_filter, 0x4C, 1)
     struct.pack_into("<H", report_filter, 0x0C, 0x9FEE)
     struct.pack_into("<H", report_filter, 0x10, 0x9FFF)
 
