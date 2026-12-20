@@ -760,7 +760,6 @@ CREATE TABLE reports (
     name TEXT NOT NULL,
     report_type INTEGER,
     report_type_name TEXT,
-    component_count INTEGER NOT NULL,
     next_record_qid INTEGER,
     next_catalog_handle INTEGER
 ) STRICT;
@@ -957,8 +956,8 @@ def write_qdb_reports_to_sqlite(
             report_cursor = connection.execute(
                 """INSERT INTO reports(
                     qdb_index, qdb_qid, name, report_type, report_type_name,
-                    component_count, next_record_qid, next_catalog_handle
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
+                    next_record_qid, next_catalog_handle
+                ) VALUES (?, ?, ?, ?, ?, ?, ?)""",
                 (
                     report.qdb_index,
                     report.qdb_qid,
@@ -969,7 +968,6 @@ def write_qdb_reports_to_sqlite(
                         if report.report_type is not None
                         else None
                     ),
-                    len(report.components),
                     report.next_record_qid,
                     report.next_catalog_handle,
                 ),
