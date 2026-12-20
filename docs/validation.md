@@ -408,3 +408,17 @@ The report totals agree with the export checks above:
 - Reports are reproduced by the exporter's own reproduction code. The report
   checks test consistency between that code and the expected values. They do
   not test how Quicken renders the same reports.
+
+### Planned coverage
+
+The test data generator is complete for the household above. These gaps are
+added only when an exporter feature needs them checked:
+
+- Tags and fractional shares.
+- Budget actuals compared with a reproduced budget report.
+- A completed reconciliation.
+- Scheduled transactions beyond Quicken's own reminders, and a check of them.
+- An extra principal payment and an escrow change on the mortgage.
+- Investment Transactions report Shares and Amount Invested, and Quicken-rendered
+  samples for short sales, return of capital, stock splits and most transfer
+  and reinvest actions.
