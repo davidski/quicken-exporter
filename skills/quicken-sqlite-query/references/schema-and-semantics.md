@@ -463,7 +463,9 @@ Investment amounts and transfer names:
   row's cash effect the way Quicken's Investment Transactions report does:
   basis paid or received, then gain, dividend, income or plain cash, then the
   transfer to or from another account. Realized gain on a `Sold` is
-  `cash_remainder_leg`.
+  `cash_remainder_leg`, except when `investment_amount` is 0: the legs then
+  net to zero, `cash_remainder_leg` is minus the basis and Quicken reports a
+  gain of 0. Use `ABS(transaction_amount) - ABS(cost_basis_amount)` for gains.
 - `cost_basis_amount` is 0 on a `Sold` or `SoldX` out of lots with no basis. On
   `Sold` and `SoldX` it equals `-cash_basis_leg`; use it as the stored basis,
   not a FIFO replay of lots (replays can differ by a few cents).
