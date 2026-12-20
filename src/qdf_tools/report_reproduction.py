@@ -6,8 +6,8 @@ import csv
 import re
 import sqlite3
 from dataclasses import dataclass, replace
-from datetime import date
-from decimal import ROUND_HALF_UP, Decimal
+from datetime import date, timedelta
+from decimal import ROUND_DOWN, ROUND_HALF_UP, Decimal
 from pathlib import Path
 from typing import Protocol
 
@@ -43,6 +43,7 @@ REPORT_TYPE_RULES = {
     13: ReportTypeRule(13, "cash-flow", ()),
     14: ReportTypeRule(14, "expense-summary", ()),
     20: ReportTypeRule(20, "budget-detail", ()),
+    22: ReportTypeRule(22, "investment-performance", ()),
     29: ReportTypeRule(29, "cash-flow", ()),
     32: ReportTypeRule(32, "spending", ()),
     47: ReportTypeRule(47, "itemized-payee", ()),
@@ -2293,6 +2294,159 @@ class InvestmentTransactionsRenderer:
         )
 
 
+PERFORMANCE_COLUMNS = ("Account", "Investments", "Returns", "Avg. Annual Return")
+
+
+def _account_value(connection: sqlite3.Connection, account_id: int, day: str) -> Decimal:
+    """Cash plus shares x price at the end of a day, rounded once; zero before the first row."""
+    row = connection.execute(
+        "SELECT cash_balance FROM investment_account_balance_periods WHERE account_id = ?"
+        " AND balance_date <= ? AND (next_balance_date IS NULL OR ? < next_balance_date)",
+        (account_id, day, day),
+    ).fetchone()
+    if row is None:
+        return Decimal(0)
+    value = _decimal(row[0])
+    for shares, price, market_value in connection.execute(
+        "SELECT shares, price, market_value FROM investment_position_balance_periods"
+        " WHERE account_id = ? AND balance_date <= ? AND (next_balance_date IS NULL"
+        " OR ? < next_balance_date)",
+        (account_id, day, day),
+    ):
+        value += _decimal(shares) * _decimal(price) if price else _decimal(market_value)
+    return _money(value)
+
+
+def _performance_flows(
+    connection: sqlite3.Connection, account_id: int, start: str, end: str
+) -> list[tuple[str, Decimal]]:
+    """(date, amount into the account) for every external flow in the range."""
+    out: list[tuple[str, Decimal]] = []
+    # Every cash transfer leg except the share rows below, which carry a cost basis
+    # rather than money. Income, fees, buys, sells and reinvestments stay inside the
+    # account value: an income row paid out to another account contributes only its
+    # transfer leg.
+    for day, amount in connection.execute(
+        "SELECT transaction_date, cash_transfer_leg FROM investment_transactions"
+        " WHERE account_id = ? AND transaction_type NOT IN ('Added', 'Removed')"
+        " AND cash_transfer_leg IS NOT NULL AND transaction_date BETWEEN ? AND ?",
+        (account_id, start, end),
+    ):
+        out.append((day, _decimal(amount)))
+    # Register cash rows with no security and no investment row.
+    for day, amount in connection.execute(
+        "SELECT t.transaction_date, t.amount FROM transactions t WHERE t.account_id = ?"
+        " AND t.security_id IS NULL AND t.transaction_date BETWEEN ? AND ?"
+        " AND NOT EXISTS (SELECT 1 FROM investment_transactions i WHERE i.transaction_id = t.id)",
+        (account_id, start, end),
+    ):
+        out.append((day, _decimal(amount)))
+    # Share transfers at the latest close on or before the transfer date: every Added
+    # row, and Removed rows flagged as transfers or with an exact Added partner in
+    # another account on the same date.
+    for day, action, security_id, shares in connection.execute(
+        "SELECT i.transaction_date, i.transaction_type, i.security_id, i.shares"
+        " FROM investment_transactions i WHERE i.account_id = ? AND i.security_id IS NOT NULL"
+        " AND i.transaction_date BETWEEN ? AND ? AND (i.transaction_type = 'Added'"
+        " OR (i.transaction_type = 'Removed' AND (i.is_shares_transfer_out = 1 OR EXISTS ("
+        "   SELECT 1 FROM investment_transactions a WHERE a.transaction_type = 'Added'"
+        "   AND a.security_id = i.security_id AND a.transaction_date = i.transaction_date"
+        "   AND a.account_id <> i.account_id AND ABS(a.shares + i.shares) < 0.001))))",
+        (account_id, start, end),
+    ):
+        price = connection.execute(
+            "SELECT price FROM security_prices WHERE security_id = ? AND price_date <= ?"
+            " ORDER BY price_date DESC LIMIT 1",
+            (security_id, day),
+        ).fetchone()
+        if price is None:
+            raise UnsupportedReportError(
+                f"investment performance: no price for security {security_id} on or before {day}"
+            )
+        sign = 1 if action == "Added" else -1
+        # Quicken cuts each transferred position to the cent rather than rounding it.
+        value = sign * abs(_decimal(shares)) * _decimal(price[0])
+        out.append((day, value.quantize(_CENT, rounding=ROUND_DOWN)))
+    return out
+
+
+def _annual_rate(events: list[tuple[date, float]]) -> float | None:
+    """Rate where the events (investor sign: deposits negative) have zero value, 365-day year."""
+    first = min(day for day, _ in events)
+
+    def npv(rate: float) -> float:
+        return sum(amount / (1 + rate) ** ((day - first).days / 365.0) for day, amount in events)
+
+    low, high = -0.9999, 100.0
+    if npv(low) * npv(high) > 0:
+        return None
+    for _ in range(300):
+        mid = (low + high) / 2
+        low, high = (low, mid) if npv(low) * npv(mid) <= 0 else (mid, high)
+    return (low + high) / 2
+
+
+def _performance_row(
+    label: str, investments: Decimal, returns: Decimal, events: list[tuple[date, float]]
+) -> tuple[object, ...]:
+    rate = _annual_rate(events)
+    percent = None if rate is None else _money(Decimal(rate * 100))
+    return (label, _money(investments), _money(returns), percent)
+
+
+def _performance_table(
+    connection: sqlite3.Connection, component: QdbReportDefinition
+) -> ReportTable:
+    """Build Quicken's Investment Performance table: a row per account, then Overall Total."""
+    if any(component.filter_group(index).values for index in range(16) if index != 6):
+        raise UnsupportedReportError(f"{component.name!r}: only account filters are implemented")
+    start, end = _type4_date_bounds(connection, component)
+    account_filter = _report_account_filter(connection, component, strict=True)
+    opening = (date.fromisoformat(start) - timedelta(days=1)).isoformat()
+    rows: list[tuple[object, ...]] = []
+    total_in = total_out = Decimal(0)
+    total_events: list[tuple[date, float]] = []
+    for account_id, name, handle in connection.execute(
+        "SELECT id, name, qdb_handle FROM accounts WHERE account_type = 'Investing' ORDER BY name"
+    ).fetchall():
+        if not account_filter.matches(name, handle):
+            continue
+        begin, finish = (_account_value(connection, account_id, day) for day in (opening, end))
+        flows = _performance_flows(connection, account_id, start, end)
+        if not (begin or finish or flows):
+            continue
+        events = [(date.fromisoformat(opening), -float(begin))]
+        events += [(date.fromisoformat(day), -float(amount)) for day, amount in flows]
+        events.append((date.fromisoformat(end), float(finish)))
+        investments = begin + sum((a for _, a in flows if a > 0), Decimal(0))
+        returns = finish - sum((a for _, a in flows if a < 0), Decimal(0))
+        rows.append(_performance_row(name, investments, returns, events))
+        total_in += investments
+        total_out += returns
+        total_events += events
+    if rows:
+        rows.append(_performance_row("Overall Total", total_in, total_out, total_events))
+    return ReportTable(PERFORMANCE_COLUMNS, tuple(rows))
+
+
+class InvestmentPerformanceRenderer:
+    """Render report type 22 as Quicken's Investment Performance table by account."""
+
+    report_type = 22
+
+    def write(
+        self,
+        connection: sqlite3.Connection,
+        component: QdbReportDefinition,
+        destination: str | Path,
+        output_format: str = "tsv",
+    ) -> int:
+        """Render the per-account rows and Overall Total and return the row count."""
+        return _write_report_table(
+            _performance_table(connection, component), destination, output_format, component.name
+        )
+
+
 REPORT_RENDERERS: dict[int, ReportRenderer] = {
     1: BalanceRenderer(1),
     2: BalanceRenderer(2),
@@ -2303,6 +2457,7 @@ REPORT_RENDERERS: dict[int, ReportRenderer] = {
     13: CashFlowRenderer(13),
     14: ExpenseSummaryRenderer(),
     20: BudgetRenderer(),
+    22: InvestmentPerformanceRenderer(),
     29: CashFlowRenderer(29),
     32: SpendingRenderer(),
     47: ItemizedPayeeRenderer(),
@@ -2344,6 +2499,7 @@ __all__ = [
     "ItemizedCategoryRenderer",
     "ItemizedPayeeRenderer",
     "ItemizedTagRenderer",
+    "InvestmentPerformanceRenderer",
     "InvestmentTransactionsRenderer",
     "ReportRenderer",
     "ReportTable",

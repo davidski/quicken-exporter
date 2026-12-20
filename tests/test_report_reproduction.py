@@ -333,7 +333,7 @@ def test_renderer_registry_exposes_type4_renderer():
     renderer = get_report_renderer(4)
 
     assert renderer.report_type == 4
-    assert supported_report_types() == (1, 2, 4, 7, 9, 11, 13, 14, 20, 29, 32, 47, 55)
+    assert supported_report_types() == (1, 2, 4, 7, 9, 11, 13, 14, 20, 22, 29, 32, 47, 55)
 
 
 def _capital_gains_database(tmp_path):
@@ -987,6 +987,109 @@ def test_investment_transactions_render_continuation_total_and_balance_rows(tmp_
         "TOTAL 2025-01-01 - 2025-12-31|||||||||0.10|87.10|39.40|126.50",
         "BALANCE 2025-12-31|||||||||0.00|70.00|260.00|330.00",
     ]
+
+
+def _performance_database(tmp_path):
+    """A saved Investment Performance report (type 22) over two synthetic investing accounts."""
+    database = _capital_gains_database(tmp_path)
+    with sqlite3.connect(database) as connection:
+        connection.executescript(
+            """
+            UPDATE report_components SET name = 'Performance test', report_type = 22;
+            DROP TABLE investment_transactions;
+            ALTER TABLE accounts ADD COLUMN account_type TEXT;
+            UPDATE accounts SET account_type = 'Investing';
+            CREATE TABLE transactions(id INTEGER PRIMARY KEY, account_id INTEGER,
+                transaction_date TEXT, amount TEXT, security_id INTEGER);
+            CREATE TABLE investment_transactions(id INTEGER PRIMARY KEY, account_id INTEGER,
+                transaction_id INTEGER, transaction_date TEXT, transaction_type TEXT,
+                security_id INTEGER, shares TEXT, cash_transfer_leg TEXT,
+                is_shares_transfer_out INTEGER);
+            CREATE TABLE investment_account_balance_periods(account_id INTEGER,
+                balance_date TEXT, next_balance_date TEXT, cash_balance TEXT);
+            CREATE TABLE investment_position_balance_periods(account_id INTEGER,
+                security_id INTEGER, balance_date TEXT, next_balance_date TEXT, shares TEXT,
+                price TEXT, market_value TEXT);
+            CREATE TABLE security_prices(security_id INTEGER, price_date TEXT, price TEXT);
+            INSERT INTO security_prices VALUES (7, '2025-06-30', '50.00'),
+                (8, '2025-05-01', '33.335');
+            -- Brokerage holds cash only: 1,000.00 at the start, 2,300.00 at the end.
+            INSERT INTO investment_account_balance_periods VALUES
+                (1, '2024-06-01', '2025-12-31', '1000.00'),
+                (1, '2025-12-31', NULL, '2300.00'),
+                (2, '2024-06-01', NULL, '0.00');
+            -- Other is empty at the start and holds 3 shares at 40.1015 at the end.
+            INSERT INTO investment_position_balance_periods VALUES
+                (2, 8, '2025-05-01', NULL, '3', '40.1015', '120.30');
+            INSERT INTO transactions VALUES (11, 1, '2025-07-01', '500.00', NULL),
+                (12, 1, '2025-07-01', '0.00', 7), (13, 1, '2025-08-01', '9.00', 7),
+                (14, 1, '2025-09-01', '-100.00', NULL), (21, 2, '2025-05-01', '0.00', 8),
+                (22, 2, '2025-06-01', '0.00', NULL);
+            INSERT INTO investment_transactions VALUES
+                (1, 1, 11, '2025-07-01', 'XIn', NULL, '0', '500.00', 0),
+                (2, 1, 12, '2025-07-01', 'Added', 7, '10', '0.00', 0),
+                (3, 1, 13, '2025-08-01', 'Div', 7, '0', '0.00', 0),
+                (4, 2, 21, '2025-05-01', 'Added', 8, '3', '0.00', 0),
+                (5, 2, 22, '2025-06-01', 'IntIncX', NULL, '0', '-1.50', 0);
+            """
+        )
+    return database
+
+
+def _performance_rows(database, tmp_path):
+    output = tmp_path / "performance.tsv"
+    reproduce_saved_report(database, "Performance test", output)
+    with output.open(newline="", encoding="utf-8") as stream:
+        return list(csv.reader(stream, delimiter="\t"))
+
+
+def test_performance_counts_cash_shares_and_register_flows_but_not_income(tmp_path):
+    rows = _performance_rows(_performance_database(tmp_path), tmp_path)
+
+    # XIn 500, 10 shares in at the prior close 50.00, and a register-only withdrawal of
+    # 100. The dividend stays inside the account value. IRR 0.2777.
+    assert rows[0] == ["Account", "Investments", "Returns", "Avg. Annual Return"]
+    assert rows[1:] == [
+        ["Brokerage", "2000.00", "2400.00", "27.77"],
+        ["Overall Total", "2000.00", "2400.00", "27.77"],
+    ]
+
+
+def test_performance_overall_total_combines_selected_accounts(tmp_path):
+    database = _performance_database(tmp_path)
+    with sqlite3.connect(database) as connection:
+        connection.execute(
+            "INSERT INTO report_filter_values(filter_group_id, slot, entity_ref, entity_name,"
+            " catalog_type) VALUES (1, 1, 11, 'Other', 8)"
+        )
+
+    rows = _performance_rows(database, tmp_path)
+
+    # Other: 3 shares transferred in at 33.335 are cut to 100.00, not rounded to 100.01.
+    # Its end value 3 x 40.1015 is rounded once to 120.30. The interest paid out through
+    # the transfer leg is a 1.50 outflow.
+    assert [row[:3] for row in rows[1:]] == [
+        ["Brokerage", "2000.00", "2400.00"],
+        ["Other", "100.00", "121.80"],
+        ["Overall Total", "2100.00", "2521.80"],
+    ]
+    assert all(row[3] for row in rows[1:])
+
+
+def test_performance_rejects_non_account_filters(tmp_path):
+    database = _performance_database(tmp_path)
+    with sqlite3.connect(database) as connection:
+        component_id = connection.execute("SELECT id FROM report_components").fetchone()[0]
+        connection.execute(
+            "INSERT INTO report_filter_groups VALUES (2, ?, 7, 'category', 64, 1)", (component_id,)
+        )
+        connection.execute(
+            "INSERT INTO report_filter_values(filter_group_id, slot, entity_ref, entity_name,"
+            " catalog_type) VALUES (2, 0, 5, 'Food', 1)"
+        )
+
+    with pytest.raises(UnsupportedReportError, match="only account filters"):
+        reproduce_saved_report(database, "Performance test", tmp_path / "out.tsv")
 
 
 # (action, security, shares, price, amount, 0x0f8 cash legs, category, to Checking,
