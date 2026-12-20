@@ -109,7 +109,7 @@ timestamp as a substitute.
 `source_as_of` is the source QDF's modification time: use it to say
 how fresh the data is, and report it as unavailable when absent.
 
-`schema_version` identifies the export; this reference describes 89. Tables
+`schema_version` identifies the export; this reference describes 90. Tables
 are `STRICT`; a `malformed database schema` error means the reader's SQLite is
 older than 3.37. The saved-report tables always exist (empty without
 reports). Native account handles appear only when the QDF
@@ -562,10 +562,13 @@ Investment amounts and transfer names:
   on an average-cost security a FIFO replay differs by thousands.
 - `transactions.transfer_account` names the other account on investment rows,
   from the linked leg or the transfer handle. It is never the row's own account.
-- `investment_transactions.transfer_account_qdb_handle` is a QDB account handle. Join
-  `accounts.qdb_handle`, not `accounts.id`. It and `transfer_qdb_register_ref`
-  are the cash-transfer link and are `NULL` when the row has none; they never
-  link the legs of a share transfer.
+- `investment_transactions.transfer_account_id` → `accounts.id` is the other
+  account of a cash transfer; join on it. It is resolved from the raw
+  `transfer_account_qdb_handle` by account handle only and is `NULL` when that
+  handle matches no account. On some non-transfer rows Quicken reuses the field
+  for the row's own account, so compare it with `account_id` when that matters.
+  The handle and `transfer_qdb_register_ref` are the cash-transfer link and are
+  `NULL` when the row has none; they never link the legs of a share transfer.
 
 For FI/register reconciliation, join only through the recorded register link:
 
@@ -619,6 +622,13 @@ year and `fiscal_year` is Quicken's label for it, the calendar year for a
 January start, else the year it ends (an April 2026 start is `2027`, covering
 2026-04 through 2027-03).
 
+Query budgets through the `budget_lines` view. It has every `budgets` row
+with its target already resolved (`category_status`, `category_id`,
+`account_id`, `paycheck_name`, `is_parent_remainder`). Use the `budgets`
+table only for `budget_date` and `item_count`, and never join
+`budgets.target_qdb_handle` to another table by hand: the handle means
+something different for each `target_kind`.
+
 First discover budget candidates covering the requested year range:
 
 ```sql
@@ -627,8 +637,8 @@ SELECT budget_qid,
        MIN(year) AS first_year,
        MAX(year) AS last_year,
        COUNT(DISTINCT year) AS covered_years,
-       GROUP_CONCAT(DISTINCT substr(budget_date, 6, 2)) AS start_months
-FROM budgets
+       GROUP_CONCAT(DISTINCT fiscal_year) AS fiscal_years
+FROM budget_lines
 WHERE year BETWEEN :year_from AND :year_to
 GROUP BY budget_qid, budget_name
 ORDER BY budget_name, budget_qid;
@@ -664,11 +674,15 @@ rows: summing every row counts the parent and each child twice. For a total or a
 exclude the rollup rows except whole-parent rows, and sum the rest:
 
 ```sql
-SELECT target_kind, target_qdb_handle, SUM(budget_amount_cents) / 100.0 AS planned
-FROM budgets
+SELECT category_status,
+       COALESCE(category_name, account_name, paycheck_name) AS target,
+       SUM(budget_amount_cents) / 100.0 AS planned
+FROM budget_lines
 WHERE budget_qid = :budget_qid AND year = :year
   AND (is_parent_rollup = 0 OR is_whole_parent = 1)
-GROUP BY target_kind, target_qdb_handle;
+  AND category_status <> 'budget_group'
+GROUP BY category_status, target
+ORDER BY category_status, target;
 ```
 
 This sums a calendar year. For the budget year Quicken shows (for example
@@ -677,8 +691,15 @@ categories that are not in the budget and their subtrees, which Quicken does
 not list; drop them to match Quicken's totals.
 
 Alternatively, read only the rollup rows for top-level parents;
-each equals its own rows plus its in-budget descendants' rows. `target_qdb_handle` can be a category, account, paycheck or budget-group
-handle; `budgets.target_kind` says which. `budget_lines.account_id` and
+each equals its own rows plus its in-budget descendants' rows.
+`target_kind` in budgets is Quicken's integer, kept as stored: 0 category or
+`:ZZZZZ` remainder handle, 1 and 2 transfer account handle, 16 paycheck
+handle, 17 an account's `record_qid` (loan payment), 18 savings-goal account
+handle. A group row's `target_qdb_handle` is its group ID. So
+`target_qdb_handle` is a key whose table depends on the kind, not always a
+handle. `paycheck_splits.target_kind` is different: a text label
+(`account`, `category`, `unresolved`) generated from that row's `account_id`
+and `category_id`. `budget_lines.account_id` and
 `account_name` resolve transfer, loan and savings-goal targets (an orphaned
 account has a name but no id); use them instead of joining by hand.
 Use `budget_lines.category_status` to classify each line

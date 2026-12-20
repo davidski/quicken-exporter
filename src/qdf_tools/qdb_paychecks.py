@@ -145,21 +145,23 @@ def write_qdb_paychecks_to_sqlite(source: str | Path, destination: str | Path) -
             )
     with sqlite3.connect(destination) as connection:
         connection.execute("PRAGMA foreign_keys = ON")
-        category_ids = {
-            handle: category_id
-            for category_id, handle in connection.execute(
-                "SELECT id, qdb_handle FROM categories WHERE qdb_handle IS NOT NULL"
-            )
-        }
-        # Categories and accounts share the 0x80 catalog's handle space. The only
-        # overlap is an account record named "Cash" that is also kept as a
-        # category; a catalog account record resolves as the account.
-        account_ids = {
-            handle: account_id
-            for account_id, handle in connection.execute(
-                "SELECT id, qdb_handle FROM accounts WHERE qdb_handle IS NOT NULL"
-            )
-        }
+        # qdb_handle is unique within each table, not across them. Categories and
+        # accounts share the 0x80 catalog's handle space; the known overlap is an
+        # account record named "Cash" that is also kept as a category, and the
+        # account wins. target_kind is generated from the two IDs.
+        category_ids = dict(
+            connection.execute("SELECT qdb_handle, id FROM categories WHERE qdb_handle IS NOT NULL")
+        )
+        account_ids = dict(
+            connection.execute("SELECT qdb_handle, id FROM accounts WHERE qdb_handle IS NOT NULL")
+        )
+
+        def target(handle: int) -> tuple[int | None, int | None]:
+            """Return (category_id, account_id) for a split's target handle."""
+            if handle in account_ids:
+                return None, account_ids[handle]
+            return category_ids.get(handle), None
+
         connection.execute("DELETE FROM paycheck_splits")
         connection.execute("DELETE FROM paychecks")
         connection.executemany(
@@ -177,18 +179,9 @@ def write_qdb_paychecks_to_sqlite(source: str | Path, destination: str | Path) -
         connection.executemany(
             "INSERT INTO paycheck_splits("
             "paycheck_qdb_handle, line_number, target_qdb_handle, line_type, amount, memo, "
-            "target_kind, category_id, account_id) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-            (
-                (
-                    (*row, "account", None, account_ids[row[2]])
-                    if row[2] in account_ids
-                    else (*row, "category", category_ids[row[2]], None)
-                    if row[2] in category_ids
-                    else (*row, "unresolved", None, None)
-                )
-                for row in line_rows
-            ),
+            "category_id, account_id) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            ((*row, *target(row[2])) for row in line_rows),
         )
         # The ID links a row only when it names a paycheck that still exists; on
         # other rows the same field holds a scheduled-transaction ID.

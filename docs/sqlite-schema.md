@@ -6,7 +6,7 @@ What the export database contains. The source of truth is `SCHEMA` in
 The home inventory export is a separate database. See
 [qhi-sqlite-schema.md](qhi-sqlite-schema.md).
 
-Current `schema_version`: **89**. Every export has the same tables. The
+Current `schema_version`: **90**. Every export has the same tables. The
 saved-report tables are empty when the source has no saved reports. Schema
 changes in each release are listed in the [changelog](../CHANGELOG.md).
 
@@ -31,8 +31,14 @@ cannot open a database with `STRICT` tables and report a malformed schema.
   `REAL` twin for sorting and comparing. Money columns also have an `*_cents`
   `INTEGER` twin for exact sums. The column tables below leave the twins out.
 - **`qdb_*` columns** are Quicken's own identifiers. Use them to trace a row
-  back to Quicken or to join on a shared Quicken key, for example
-  `budgets.target_qdb_handle` → `categories.qdb_handle`.
+  back to Quicken. Join tables through the `*_id` foreign keys instead. A
+  `qdb_handle` is scoped to its own table. Accounts, categories, paychecks and
+  remainders each have their own handles, and one value can name an account in
+  one table and a category or paycheck in another. `accounts` and `categories`
+  declare their handles unique, but `tags` doesn't. `*_qdb_handle` columns hold
+  handles and `*_qid` columns hold record IDs. For budget targets, use
+  `budget_lines`, which resolves each line in the table its `target_kind`
+  names.
 - **Balance periods** have one row per date on which a balance changes. A row
   covers `balance_date` up to, not including, `next_balance_date`, which is
   `NULL` on the latest row. The balance on day `D` is the row where
@@ -91,7 +97,8 @@ erDiagram
     securities ||--o{ security_prices : security_id
     securities |o--o{ investment_transactions : security_id
     securities ||--o{ investment_position_balance_periods : security_id
-    categories ||--o{ budgets : "qdb_handle = target_qdb_handle"
+    categories ||--o{ budgets : "target_kind 0 only: qdb_handle = target_qdb_handle"
+    accounts |o--o{ investment_transactions : transfer_account_id
     reports ||--o{ report_components : report_id
     report_components ||--o{ report_filter_groups : component_id
     report_filter_groups ||--o{ report_filter_values : filter_group_id
@@ -386,7 +393,8 @@ Investment register actions.
 | `native_cash_balance` | Quicken's running cash balance after this row. |
 | `backfill_pair_ref`, `is_backfill_cash` | Pair the cash leg Quicken adds for some actions with its partner. |
 | `transfer_qdb_register_ref` | `transactions.qdb_register_ref` of the other leg of a cash transfer (`XIn`, `XOut`, `BoughtX`, `SoldX` and similar). `NULL` when the row has none. |
-| `transfer_account_qdb_handle` | Other account of a cash transfer, as `accounts.qdb_handle`. `NULL` when the row has none. |
+| `transfer_account_qdb_handle` | Other account of a cash transfer, as Quicken stores it (an `accounts.qdb_handle`). `NULL` when the row has none. Some non-transfer rows hold their own account's handle here. |
+| `transfer_account_id` | → `accounts.id` of `transfer_account_qdb_handle`, matched by account handle only. `NULL` when the handle is `NULL` or matches no account. |
 | `is_shares_transfer_out` | 1 on a `Removed` row that transferred shares to another account. Quicken leaves these out of realized gains. 0 on every other row. The incoming `Added` rows have no flag and no link back. |
 | `acquired_date` | Date Acquired of an `Added` lot. `NULL` on other actions, and on `Added` rows where it is unset. |
 | `contribution_tax_year` | Tax year of a `ContribX` (an IRA contribution), as Quicken shows it in the contribution's Tax year field. Usually the row's year. A contribution made early in the year can count for the year before. `NULL` on other actions, and on `ContribX` rows where it is unset. |
@@ -559,8 +567,8 @@ Saved paycheck definitions and their lines. Decoded from Quicken 27.1 only.
 | `paycheck_splits` column | Meaning |
 |---|---|
 | `paycheck_qdb_handle`, `line_number` | Paycheck and line position. Primary key. |
-| `target_kind` | `account`, `category`, or `unresolved`. |
-| `account_id`, `category_id` | The resolved target. |
+| `target_kind` | `account`, `category` or `unresolved`. Generated from `account_id` and `category_id`, so it changes to `unresolved` when the target row is deleted. Not the integer `budgets.target_kind`. |
+| `account_id`, `category_id` | The resolved target. At most one is set. When an account and a category share the handle, the account wins. |
 | `target_qdb_handle` | Quicken's handle for the target. |
 | `line_type` | Quicken's line type. 1 counts toward gross, and 2 and 6 are 401(k) lines. Other values are unknown. |
 | `line_type_name` | Name of the line type: `gross_pay` (1), `employee_deduction` (2, a deduction or contribution, negative) or `employer_contribution` (6, a transfer to the plan account and an offsetting income line). `NULL` for other types, whose roles are not confirmed. |
@@ -667,6 +675,8 @@ are the last saved template, not the next payment.
 ### `budgets`
 
 Monthly budget amounts. Primary key `(budget_qid, year, month, item_index)`.
+Query them through [`budget_lines`](#views), which carries every row of this
+table with its target resolved.
 
 | Column | Meaning |
 |---|---|
@@ -675,8 +685,8 @@ Monthly budget amounts. Primary key `(budget_qid, year, month, item_index)`.
 | `fiscal_year` | Quicken's label for the budget year: the calendar year for a January start, otherwise the year it ends (an April 2026 start is 2027). |
 | `year`, `month` | Calendar month of the amount. |
 | `item_count`, `item_index` | Line position within the budget. |
-| `target_kind` | What the line budgets (see below). |
-| `target_qdb_handle` | Handle of the target, in the table that `target_kind` names. |
+| `target_kind` | What the line budgets: Quicken's integer kind, kept as stored (see below). |
+| `target_qdb_handle` | Key of the target in the table that `target_kind` names. For kind 17 it is an account's `record_qid`, not a handle, and on a group row it is the group ID. Use `budget_lines` rather than joining it by hand. |
 | `group_id` | Budget group: the row's own ID on a group row, otherwise its group. 0 for no group. |
 | `group_name` | Group name: `category_groups.name`, or `Paychecks`, `Loan Payments` or `Savings Goals`. |
 | `is_group_row` | 1 for a budget group row. |

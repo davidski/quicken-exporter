@@ -96,6 +96,29 @@ def test_paychecks_decode_lines_and_gross(tmp_path):
         ]
 
 
+def test_split_target_kind_follows_the_ids(tmp_path):
+    # Handle 7001 names both an account and a category (the dual-listed "Cash"
+    # case): the account wins. The label is generated from the IDs.
+    _write_extract(tmp_path, [_record(2, 8001, "Example Payroll", [(7001, 1_000, 1)])])
+    destination = tmp_path / "paychecks.sqlite"
+    write_transactions(destination, [])
+    with sqlite3.connect(destination) as connection:
+        connection.execute("INSERT INTO categories(name, qdb_handle) VALUES ('Cash', 7001)")
+        connection.execute(
+            "INSERT INTO accounts(name, account_type, qdb_handle) VALUES ('Cash', 'Cash', 7001)"
+        )
+
+    write_qdb_paychecks_to_sqlite(tmp_path, destination)
+    with sqlite3.connect(destination) as connection:
+        connection.execute("PRAGMA foreign_keys = ON")
+        split = "SELECT target_kind, category_id, account_id FROM paycheck_splits"
+        assert connection.execute(split).fetchall() == [("account", None, 1)]
+        with pytest.raises(sqlite3.IntegrityError, match="CHECK"):
+            connection.execute("UPDATE paycheck_splits SET category_id = 1")
+        connection.execute("DELETE FROM accounts")
+        assert connection.execute(split).fetchall() == [("unresolved", None, None)]
+
+
 def test_paycheck_lines_carry_their_memo(tmp_path):
     _write_extract(
         tmp_path,

@@ -2241,7 +2241,7 @@ def _investment_transactions_table(
             JOIN accounts AS a ON a.id = t.account_id
             LEFT JOIN investment_transactions AS it ON it.transaction_id = t.id
             LEFT JOIN securities AS s ON s.id = it.security_id
-            LEFT JOIN accounts AS x ON x.qdb_handle = it.transfer_account_qdb_handle
+            LEFT JOIN accounts AS x ON x.id = it.transfer_account_id
             WHERE a.account_type = 'Investing' AND t.transaction_date BETWEEN ? AND ?
             ORDER BY a.name, t.transaction_date, t.id
             """,

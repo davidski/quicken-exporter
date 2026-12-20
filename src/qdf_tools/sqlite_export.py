@@ -122,13 +122,19 @@ CREATE TABLE paycheck_splits (
     ) VIRTUAL,
     amount TEXT NOT NULL,
     memo TEXT,
-    target_kind TEXT NOT NULL CHECK (
-        target_kind IN ('category', 'account', 'unresolved')
-    ),
+    -- Derived from the IDs, so it stays right after ON DELETE SET NULL.
+    target_kind TEXT GENERATED ALWAYS AS (
+        CASE
+            WHEN account_id IS NOT NULL THEN 'account'
+            WHEN category_id IS NOT NULL THEN 'category'
+            ELSE 'unresolved'
+        END
+    ) VIRTUAL,
     category_id INTEGER REFERENCES categories(id) ON DELETE SET NULL,
     account_id INTEGER REFERENCES accounts(id) ON DELETE SET NULL,
     amount_numeric REAL GENERATED ALWAYS AS (CAST(amount AS REAL)) VIRTUAL,
     amount_cents INTEGER GENERATED ALWAYS AS (CAST(ROUND(CAST(amount AS REAL) * 100) AS INTEGER)) VIRTUAL,
+    CHECK (account_id IS NULL OR category_id IS NULL),
     PRIMARY KEY (paycheck_qdb_handle, line_number)
 ) STRICT, WITHOUT ROWID;
 CREATE TABLE tags (
@@ -236,6 +242,8 @@ CREATE TABLE investment_transactions (
     cash_basis_leg_cents INTEGER GENERATED ALWAYS AS (CAST(ROUND(CAST(cash_basis_leg AS REAL) * 100) AS INTEGER)) VIRTUAL,
     cash_remainder_leg_cents INTEGER GENERATED ALWAYS AS (CAST(ROUND(CAST(cash_remainder_leg AS REAL) * 100) AS INTEGER)) VIRTUAL,
     cash_transfer_leg_cents INTEGER GENERATED ALWAYS AS (CAST(ROUND(CAST(cash_transfer_leg AS REAL) * 100) AS INTEGER)) VIRTUAL,
+    -- transfer_account_qdb_handle resolved by account handle only; NULL when it matches none.
+    transfer_account_id INTEGER REFERENCES accounts(id) ON DELETE SET NULL,
     UNIQUE(account_id, register_key)
 ) STRICT;
 CREATE TABLE investment_account_balance_periods (
@@ -572,7 +580,7 @@ CREATE INDEX ix_scheduled_transaction_splits_category_id
     ON scheduled_transaction_splits(category_id);
 CREATE INDEX ix_scheduled_transaction_adjustments_category_id
     ON scheduled_transaction_adjustments(category_id);
-CREATE INDEX ix_budgets_category ON budgets(target_qdb_handle);
+CREATE INDEX ix_budgets_target_qdb_handle ON budgets(target_qdb_handle);
 CREATE INDEX ix_security_prices_date ON security_prices(price_date);
 CREATE INDEX ix_investment_transactions_account_date
     ON investment_transactions(account_id, transaction_date);
@@ -905,7 +913,7 @@ def write_transactions(
         connection.executemany(
             "INSERT INTO metadata(key, value) VALUES (?, ?)",
             [
-                ("schema_version", "89"),
+                ("schema_version", "90"),
                 ("export_date", dt.date.today().isoformat()),
             ]
             + ([("source_name", source_name)] if source_name else [])

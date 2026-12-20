@@ -425,7 +425,8 @@ def test_budget_lines_category_status_keeps_every_budget_row(tmp_path):
 def test_budget_target_kind_picks_the_one_table_a_handle_resolves_in(tmp_path):
     # Synthetic 0x14b year with offsets written out: item +0x00 handle, +0x04
     # flags (0x0001 = group row), +0xE0 u8 target kind, +0xE1 u32 group ID.
-    # Paycheck "Payroll" and account "Checking" both use handle 1.
+    # Paycheck "Payroll", account "Checking" and category "Transfers" all use
+    # handle 1: handles are unique per table only, and kind picks the table.
     items = [
         # (handle, flags, kind, group)
         (1, 0x1002, 0x01, 0),  # transfer in -> account
@@ -463,6 +464,7 @@ def test_budget_target_kind_picks_the_one_table_a_handle_resolves_in(tmp_path):
     with sqlite3.connect(destination) as connection:
         connection.execute("UPDATE accounts SET qdb_handle = 1 WHERE name = 'Checking'")
         connection.execute("INSERT INTO categories(name, qdb_handle) VALUES ('Food', 7)")
+        connection.execute("INSERT INTO categories(name, qdb_handle) VALUES ('Transfers', 1)")
     write_qdb_budgets_to_sqlite(tmp_path, destination)
     write_qdb_paychecks_to_sqlite(tmp_path, destination)
 

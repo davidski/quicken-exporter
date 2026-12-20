@@ -27,7 +27,7 @@ description: "Use when answering questions from a Quicken SQLite extract (QUICKE
    - `export_date` is the date the database was
      written. `source_as_of` is the source QDF's modification time. Neither is
      the end of the data's date coverage.
-   - If `schema_version` is not 89, say that this skill's table and column
+   - If `schema_version` is not 90, say that this skill's table and column
      names may not match, and check the actual schema before every query.
 4. **Use the right ledger.** Use `transactions` as the register-first surface
    for ordinary analysis and `transactions.payee` for displayed payees. Use
@@ -36,11 +36,13 @@ description: "Use when answering questions from a Quicken SQLite extract (QUICKE
    shares, prices, types, and transfer metadata, and `transactions.amount` for the
    cash effect of investment rows. Never union or deduplicate these families by
    date and amount.
-5. **Keep identifiers distinct.** Join ordinary foreign keys through
-   `accounts.id`. Use native `accounts.qdb_handle` for QDB references, report
-   filters, budget/category references, and
-   `investment_transactions.transfer_account_qdb_handle`. Handles are not
-   stable across exports.
+5. **Keep identifiers distinct.** Join through the `*_id` foreign keys, such
+   as `investment_transactions.transfer_account_id` → `accounts.id`. Native
+   `qdb_handle` values are for tracing rows back to Quicken and for report
+   filters. A handle is unique only within its own table (`tags.qdb_handle` is
+   not declared unique): an account, a category and a paycheck can share one.
+   Resolve budget targets through `budget_lines`, not by joining
+   `target_qdb_handle`. Handles are not stable across exports.
 6. **Respect account and transaction semantics.**
    - Accounts: exclude closed and separate accounts by default with
      `a.is_closed = 0 AND a.is_separate = 0`. When the user opts into one of
@@ -116,7 +118,7 @@ before using them and report deliberate differences:
   residue of historical or zero-amount rows, so compare against a prior extract
   rather than expecting zero)
 
-**This skill describes `schema_version` 89.** The saved-report tables always
+**This skill describes `schema_version` 90.** The saved-report tables always
 exist and are empty when the source has none. Rows have no guaranteed order,
 so always use `ORDER BY`. Tables are `STRICT` and need SQLite 3.37 or later. Native exports fill `transactions.tag` and
 `transaction_splits.tag` from the `tags` catalog. The catalog includes `qdb_handle`,
