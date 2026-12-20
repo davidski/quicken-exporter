@@ -350,6 +350,34 @@ CREATE TABLE security_open_lots (
     shares_numeric REAL GENERATED ALWAYS AS (CAST(shares AS REAL)) VIRTUAL,
     cost_basis_amount_cents INTEGER GENERATED ALWAYS AS (CAST(ROUND(CAST(cost_basis_amount AS REAL) * 100) AS INTEGER)) VIRTUAL
 ) STRICT;
+-- Every lot a close consumed, from the same replay, for holdings whose whole replay
+-- succeeded. Replay-derived, not read from Quicken; security_lot_sales is the stored part.
+CREATE TABLE security_lot_closes (
+    account_id INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+    security_id INTEGER NOT NULL REFERENCES securities(id) ON DELETE CASCADE,
+    acquisition_transaction_id INTEGER NOT NULL REFERENCES transactions(id) ON DELETE CASCADE,
+    closing_transaction_id INTEGER NOT NULL REFERENCES transactions(id) ON DELETE CASCADE,
+    close_date TEXT NOT NULL CHECK (date(close_date) IS close_date),
+    shares_in_lot_terms TEXT NOT NULL,
+    shares_in_close_terms TEXT NOT NULL,
+    match_source TEXT NOT NULL CHECK (match_source IN ('specific', 'fifo')),
+    basis_method TEXT NOT NULL CHECK (basis_method IN ('lot', 'average')),
+    close_kind TEXT NOT NULL CHECK (close_kind IN ('sold', 'removed', 'transfer_out')),
+    discrepancy TEXT CHECK (discrepancy IN ('over_assigned', 'split_units')),
+    shares_in_lot_terms_numeric REAL GENERATED ALWAYS AS (CAST(shares_in_lot_terms AS REAL)) VIRTUAL,
+    shares_in_close_terms_numeric REAL GENERATED ALWAYS AS (CAST(shares_in_close_terms AS REAL)) VIRTUAL
+) STRICT;
+-- One row per account and security with investment history: whether its closes are in
+-- security_lot_closes, and why not or what to watch for.
+CREATE TABLE security_lot_close_coverage (
+    account_id INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+    security_id INTEGER NOT NULL REFERENCES securities(id) ON DELETE CASCADE,
+    is_replayed INTEGER NOT NULL CHECK (is_replayed IN (0, 1)),
+    close_count INTEGER NOT NULL,
+    reason TEXT,
+    detail TEXT,
+    PRIMARY KEY (account_id, security_id)
+) STRICT;
 CREATE TABLE transaction_attachments (
     id INTEGER PRIMARY KEY,
     transaction_id INTEGER NOT NULL REFERENCES transactions(id) ON DELETE CASCADE,
@@ -529,6 +557,8 @@ CREATE INDEX ix_transaction_attachments_transaction
     ON transaction_attachments(transaction_id);
 CREATE INDEX ix_security_lot_sales_closing ON security_lot_sales(closing_transaction_id);
 CREATE INDEX ix_security_open_lots_holding ON security_open_lots(account_id, security_id);
+CREATE INDEX ix_security_lot_closes_acquisition ON security_lot_closes(acquisition_transaction_id);
+CREATE INDEX ix_security_lot_closes_closing ON security_lot_closes(closing_transaction_id);
 CREATE INDEX ix_transaction_downloads_fit_id ON transaction_downloads(fit_id);
 CREATE INDEX ix_transaction_downloads_account_date ON transaction_downloads(account_id, transaction_date);
 CREATE INDEX ix_transaction_downloads_register ON transaction_downloads(register_transaction_id);
@@ -873,7 +903,7 @@ def write_transactions(
         connection.executemany(
             "INSERT INTO metadata(key, value) VALUES (?, ?)",
             [
-                ("schema_version", "87"),
+                ("schema_version", "88"),
                 ("export_date", dt.date.today().isoformat()),
             ]
             + ([("source_name", source_name)] if source_name else [])

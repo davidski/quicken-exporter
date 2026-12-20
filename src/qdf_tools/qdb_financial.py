@@ -2968,10 +2968,15 @@ def export_qdb_financial_to_sqlite(
         write_qdb_transaction_annotations_to_sqlite(
             directory, connection, destination, attachments_directory
         )
-        from .qdb_lots import write_qdb_security_lot_sales_to_sqlite, write_security_open_lots
+        from .qdb_lots import (
+            write_qdb_security_lot_sales_to_sqlite,
+            write_security_lot_closes,
+            write_security_open_lots,
+        )
 
         write_qdb_security_lot_sales_to_sqlite(directory, connection)
         write_security_open_lots(connection)
+        write_security_lot_closes(connection)
         _link_statements(directory, connection)
         count = connection.execute("SELECT COUNT(*) FROM transactions").fetchone()[0]
         connection.execute(

@@ -1564,6 +1564,8 @@ _CENT = Decimal("0.01")
 _SHARE_EPSILON = Decimal("0.00000001")
 # Earlier partial sales store their basis rounded to the cent, so a replay can drift a little.
 _BASIS_TOLERANCE = Decimal("0.02")
+# A stored match whose two share units disagree with the replay's split factor by more.
+_SPLIT_UNIT_TOLERANCE = Decimal("0.0001")
 
 
 @dataclass
@@ -1575,6 +1577,22 @@ class _Lot:
     basis: Decimal
     original_shares: Decimal
     original_basis: Decimal
+    # Product of the split ratios applied since the lot opened: shares now / shares then.
+    split_factor: Decimal = Decimal(1)
+
+
+@dataclass(frozen=True)
+class LotClose:
+    """Shares of one acquisition that one close consumed, as the replay allocated them."""
+
+    acquisition_ref: int
+    closing_ref: int
+    close_date: str
+    shares_in_lot_terms: Decimal
+    shares_in_close_terms: Decimal
+    match_source: str  # specific | fifo
+    close_kind: str  # sold | removed | transfer_out
+    discrepancy: str | None  # over_assigned | split_units
 
 
 @dataclass(frozen=True)
@@ -1711,6 +1729,7 @@ def _capital_gains_for_security(
     start: str,
     end: str,
     open_lots: dict[int, _Lot] | None = None,
+    closes: list[LotClose] | None = None,
 ) -> list[CapitalGainRow]:
     """Replay one account's lots for one security in register order and allocate each close.
 
@@ -1720,7 +1739,8 @@ def _capital_gains_for_security(
     A close that finds too few lots takes the rest from the next acquisitions,
     and only when that reproduces its stored cost basis. Any other history the
     replay cannot model raises instead of being skipped.
-    ``open_lots``, when given, receives the lots still open after the replay.
+    ``open_lots``, when given, receives the lots still open after the replay, and
+    ``closes`` every lot a close consumed, transfers included, in replay order.
     """
     security_name, symbol, uses_average_cost, security_type = connection.execute(
         "SELECT name, symbol, uses_average_cost, security_type FROM securities WHERE id = ?",
@@ -1753,6 +1773,7 @@ def _capital_gains_for_security(
     # Shares and basis that earlier closes took from an acquisition not yet reached.
     borrowed: dict[int, tuple[Decimal, Decimal]] = {}
     report: list[CapitalGainRow] = []
+    replayed: list[LotClose] = []
 
     def open_lot(row: tuple) -> _Lot:
         lot = _acquisition_lot(
@@ -1837,6 +1858,33 @@ def _capital_gains_for_security(
                     share_basis = average * taken if uses_average_cost else lot_share_basis
                     basis_to_remove = share_basis
                 allocated_basis += share_basis
+                if explicit:
+                    # The stored entry gives both units; the replay's split factor checks them.
+                    lot_units, close_units = abs(lot_terms), taken
+                    if used < taken - _SHARE_EPSILON:
+                        discrepancy = "over_assigned"
+                    elif abs(lot_units * lot.split_factor - close_units) > _SPLIT_UNIT_TOLERANCE:
+                        discrepancy = "split_units"
+                    else:
+                        discrepancy = None
+                else:
+                    lot_units, close_units, discrepancy = used / lot.split_factor, used, None
+                replayed.append(
+                    LotClose(
+                        lot_id,
+                        ref,
+                        day,
+                        lot_units,
+                        close_units,
+                        "specific" if explicit else "fifo",
+                        "transfer_out"
+                        if transfer_out
+                        else "removed"
+                        if action == "Removed"
+                        else "sold",
+                        discrepancy,
+                    )
+                )
                 if not transfer_out:
                     if action == "Removed" and uses_average_cost:
                         if closing_basis is None:
@@ -1900,6 +1948,7 @@ def _capital_gains_for_security(
                 )
             for lot in lots.values():
                 lot.shares *= ratio
+                lot.split_factor *= ratio
             continue
         if action == "RtrnCap":
             _return_capital(lots, symbol, day, amount, basis)
@@ -1918,6 +1967,8 @@ def _capital_gains_for_security(
         raise UnsupportedReportError(f"capital gains: {symbol} {action} on {day} is not modelled")
     if open_lots is not None:
         open_lots.update(lots)
+    if closes is not None:
+        closes.extend(replayed)
     return report
 
 

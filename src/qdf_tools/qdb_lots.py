@@ -157,6 +157,24 @@ _BASIS_ACTIONS = (
 )  # fmt: skip
 
 
+def _unmodelled_reason(
+    connection: sqlite3.Connection, account_id: int, security_id: int, security_type: str | None
+) -> str:
+    """Name why the replay could not model a holding, most specific first."""
+    types = {
+        row[0]
+        for row in connection.execute(
+            "SELECT transaction_type FROM investment_transactions "
+            "WHERE account_id = ? AND security_id = ?",
+            (account_id, security_id),
+        )
+    }
+    return next(
+        (code for code, found in _UNMODELLED_REASONS if types & found),
+        ESPP if security_type == "ESPP" else UNMODELLED_HISTORY,
+    )
+
+
 def write_security_open_lots(connection: sqlite3.Connection) -> None:
     """Fill ``security_open_lots`` for every holding whose latest position exceeds rounding dust.
 
@@ -206,18 +224,7 @@ def write_security_open_lots(connection: sqlite3.Connection) -> None:
             if abs(replayed - Decimal(position)) > _SHARE_TOLERANCE:
                 reason = SHARES_MISMATCH
         except UnsupportedReportError:
-            types = {
-                row[0]
-                for row in connection.execute(
-                    "SELECT transaction_type FROM investment_transactions "
-                    "WHERE account_id = ? AND security_id = ?",
-                    (account_id, security_id),
-                )
-            }
-            reason = next(
-                (code for code, found in _UNMODELLED_REASONS if types & found),
-                ESPP if security_type == "ESPP" else UNMODELLED_HISTORY,
-            )
+            reason = _unmodelled_reason(connection, account_id, security_id, security_type)
         if reason:
             rows.append((account_id, security_id, None, None, position, None, None, reason))
             continue
@@ -266,4 +273,80 @@ def write_security_open_lots(connection: sqlite3.Connection) -> None:
         "acquired_date, shares, cost_basis_amount, basis_method, reason) "
         "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
         rows,
+    )
+
+
+def write_security_lot_closes(connection: sqlite3.Connection) -> None:
+    """Fill ``security_lot_closes`` and ``security_lot_close_coverage``.
+
+    Replays every account and security with investment history, fully sold
+    holdings included. A holding's closes are written only when its whole replay
+    succeeds; every holding gets a coverage row either way.
+    """
+    from .report_reproduction import (
+        LotClose,
+        UnsupportedReportError,
+        _capital_gains_for_security,
+    )
+
+    positions_only = {
+        row[0] for row in connection.execute("SELECT id FROM accounts WHERE is_positions_only = 1")
+    }
+    holdings = connection.execute(
+        "SELECT h.account_id, h.security_id, s.uses_average_cost, s.security_type, "
+        "  (SELECT p.shares FROM investment_position_balance_periods AS p "
+        "   WHERE p.account_id = h.account_id AND p.security_id = h.security_id "
+        "     AND p.next_balance_date IS NULL) "
+        "FROM (SELECT DISTINCT account_id, security_id FROM investment_transactions "
+        "      WHERE security_id IS NOT NULL) AS h "
+        "JOIN securities AS s ON s.id = h.security_id "
+        "ORDER BY h.account_id, h.security_id"
+    ).fetchall()
+    closes, coverage = [], []
+    for account_id, security_id, average, security_type, position in holdings:
+        lots: dict = {}
+        found: list[LotClose] = []
+        try:
+            _capital_gains_for_security(
+                connection, account_id, "", security_id, "9999-12-31", "9999-12-31", lots, found
+            )
+        except UnsupportedReportError as error:
+            reason = _unmodelled_reason(connection, account_id, security_id, security_type)
+            coverage.append((account_id, security_id, 0, 0, reason, str(error)))
+            continue
+        replayed = sum((lot.shares for lot in lots.values() if lot.shares > 0), Decimal(0))
+        reason = detail = None
+        if account_id in positions_only:
+            reason = POSITIONS_ONLY
+        elif abs(replayed - Decimal(position or 0)) > _SHARE_TOLERANCE:
+            reason = SHARES_MISMATCH
+            detail = f"replay leaves {_quantity(replayed)} shares, position is {position or 0}"
+        coverage.append((account_id, security_id, 1, len(found), reason, detail))
+        closes.extend(
+            (
+                account_id,
+                security_id,
+                close.acquisition_ref,
+                close.closing_ref,
+                close.close_date,
+                _quantity(close.shares_in_lot_terms),
+                _quantity(close.shares_in_close_terms),
+                close.match_source,
+                "average" if average else "lot",
+                close.close_kind,
+                close.discrepancy,
+            )
+            for close in found
+        )
+    connection.executemany(
+        "INSERT INTO security_lot_closes(account_id, security_id, acquisition_transaction_id, "
+        "closing_transaction_id, close_date, shares_in_lot_terms, shares_in_close_terms, "
+        "match_source, basis_method, close_kind, discrepancy) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        closes,
+    )
+    connection.executemany(
+        "INSERT INTO security_lot_close_coverage(account_id, security_id, is_replayed, "
+        "close_count, reason, detail) VALUES (?, ?, ?, ?, ?, ?)",
+        coverage,
     )

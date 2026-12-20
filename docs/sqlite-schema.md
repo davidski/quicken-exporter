@@ -6,7 +6,7 @@ What the export database contains. The source of truth is `SCHEMA` in
 The home inventory export is a separate database. See
 [qhi-sqlite-schema.md](qhi-sqlite-schema.md).
 
-Current `schema_version`: **87**. Every export has the same tables. The
+Current `schema_version`: **88**. Every export has the same tables. The
 saved-report tables are empty when the source has no saved reports. Schema
 changes in each release are listed in the [changelog](../CHANGELOG.md).
 
@@ -68,6 +68,12 @@ erDiagram
     accounts ||--o{ security_open_lots : account_id
     securities ||--o{ security_open_lots : security_id
     transactions |o--o{ security_open_lots : acquisition_transaction_id
+    accounts ||--o{ security_lot_closes : account_id
+    securities ||--o{ security_lot_closes : security_id
+    transactions ||--o{ security_lot_closes : acquisition_transaction_id
+    transactions ||--o{ security_lot_closes : closing_transaction_id
+    accounts ||--o{ security_lot_close_coverage : account_id
+    securities ||--o{ security_lot_close_coverage : security_id
     transactions |o--o| transactions : transfer_transaction_id
     transaction_splits |o--o| transactions : transfer_transaction_id
     categories |o--o{ categories : parent_id
@@ -445,6 +451,68 @@ On an average-cost security the lots add up to the stored basis of the
 holding. On other securities the basis comes from the replay and can differ
 from the stored sum. The stored `cost_basis_amount` on the sales stays the
 basis of record for realized gains.
+
+### `security_lot_closes`
+
+Every lot that a `Sold`, `SoldX` or `Removed` transaction consumed, from the
+same replay as [`security_open_lots`](#security_open_lots), share transfers
+included. It is derived, not read from Quicken: Quicken stores only the
+specific-lot matches in [`security_lot_sales`](#security_lot_sales), which
+this table repeats as `specific` rows. One row per acquisition per close, in
+replay order.
+
+A holding's closes appear only when its whole replay succeeded. Check
+[`security_lot_close_coverage`](#security_lot_close_coverage) before reading a
+missing row as "no close".
+
+| Column | Meaning |
+|---|---|
+| `account_id` | → `accounts.id`. |
+| `security_id` | → `securities.id`. |
+| `acquisition_transaction_id` | → `transactions.id` of the lot that was closed. |
+| `closing_transaction_id` | → `transactions.id` of the `Sold`, `SoldX` or `Removed`. |
+| `close_date` | Date of the close. |
+| `shares_in_lot_terms` | Shares taken, in the acquisition's units, before any later split. |
+| `shares_in_close_terms` | The same shares in the closing transaction's units, after splits. For each close they add up to its share count. |
+| `match_source` | `specific` for a stored lot match, `fifo` when the replay chose the lot first in, first out. Average-cost securities also consume lots first in, first out. |
+| `basis_method` | `average` for an average-cost security, `lot` otherwise. |
+| `close_kind` | `sold` (`Sold`, `SoldX`), `removed` (a `Removed` that is not a share transfer, such as a fund conversion entered as shares out) or `transfer_out` (a `Removed` that moves the shares to another account). Capital Gains reports leave out `transfer_out`. |
+| `discrepancy` | `NULL` normally. `over_assigned`: the stored match takes more shares than the lot still had open. `split_units`: the stored match's two share units disagree with the splits in the history. Both come from `specific` rows. |
+
+For an acquisition in a fully modelled holding, the sum of
+`shares_in_lot_terms` plus its open shares in `security_open_lots`, divided
+by the splits since it was acquired, equals its shares. Basis is not in this
+table: use the transaction's stored `cost_basis_amount` for realized gains.
+
+### `security_lot_close_coverage`
+
+One row per account and security with any investment transaction, including
+holdings that are fully sold.
+
+| Column | Meaning |
+|---|---|
+| `account_id`, `security_id` | The holding. Primary key. |
+| `is_replayed` | 1 when the replay finished and the holding's closes are in `security_lot_closes`. 0 when it failed and none are. |
+| `close_count` | Rows in `security_lot_closes` for the holding. |
+| `reason` | `NULL` when nothing needs attention. When `is_replayed` is 0: `short_sale`, `espp` or `unmodelled_history`, as in `security_open_lots`. When it is 1: `positions_only` (the account is positions-only and the closes may not match Quicken's) or `shares_mismatch` (the replay's remaining shares differ from the latest position, so some history is missing or extra). |
+| `detail` | The replay's message for a failure, or the share difference for `shares_mismatch`. |
+
+A lot history for one holding, as an example of using both tables:
+
+```sql
+SELECT t.id AS acquisition_id, t.transaction_date,
+       ABS(CAST(it.shares AS REAL)) AS shares_in,
+       COALESCE(SUM(c.shares_in_lot_terms_numeric), 0) AS shares_closed,
+       GROUP_CONCAT(DISTINCT c.close_kind) AS closed_by
+FROM investment_transactions AS it
+JOIN transactions AS t ON t.id = it.transaction_id
+LEFT JOIN security_lot_closes AS c ON c.acquisition_transaction_id = t.id
+WHERE it.account_id = :account AND it.security_id = :security
+  AND it.transaction_type IN ('Bought', 'BoughtX', 'Added', 'ReinvDiv', 'ReinvInt',
+                              'ReinvLg', 'ReinvSh', 'Vest')
+GROUP BY t.id
+ORDER BY t.transaction_date;
+```
 
 ### `banking_account_balance_periods`
 
