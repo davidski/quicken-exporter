@@ -109,7 +109,7 @@ timestamp as a substitute.
 `source_as_of` is the source QDF's modification time: use it to say
 how fresh the data is, and report it as unavailable when absent.
 
-`schema_version` identifies the export; this reference describes 88. Tables
+`schema_version` identifies the export; this reference describes 89. Tables
 are `STRICT`; a `malformed database schema` error means the reader's SQLite is
 older than 3.37. The saved-report tables always exist (empty without
 reports). Native account handles appear only when the QDF
@@ -164,9 +164,12 @@ Reconciliation: `accounts.is_reconciled`, `has_unfinished_reconciliation`,
 `last_statement_date` and `last_statement_balance_cents` describe the latest
 statement (balance `NULL` for investment accounts). `account_reconciliations`
 holds one row per completed reconciliation with opening and ending balances,
-ordered by `id` within an account. Quicken also writes one when an account is
-created, with opening balance 0.00 and the account's opening balance as the
-ending balance. `transactions.statement_id` links a reconciled (`R`) row to
+ordered by `id` within an account. Quicken also writes one itself when an
+account is created or restored, with opening balance 0.00 and the sum of the
+transactions already reconciled as the ending balance (often 0.00 with no
+date). `is_opening_statement` = 1 marks it, inferred as the account's first
+statement with a 0.00 opening; leave those rows out when counting
+reconciliations. `transactions.statement_id` links a reconciled (`R`) row to
 the statement that marked it; it is `NULL` on unreconciled rows and on some
 reconciled ones. `last_cleared_date` is the latest marked transaction's date,
 not the statement date; don't call it a statement date. `account_id` is `NULL`

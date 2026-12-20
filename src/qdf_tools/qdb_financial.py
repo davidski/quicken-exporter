@@ -2943,6 +2943,16 @@ def export_qdb_financial_to_sqlite(
                         if key
                     ),
                 )
+                # No field marks the statement Quicken creates with an account or on
+                # restore (ACCT_AddOpeningStatement: opening 0, ending the sum of the
+                # rows already reconciled). Inferred: the account's first statement,
+                # when its opening balance is 0.
+                connection.execute(
+                    "UPDATE account_reconciliations SET is_opening_statement = 1 "
+                    "WHERE opening_balance_cents = 0 "
+                    "AND id = (SELECT MIN(r.id) FROM account_reconciliations AS r "
+                    "WHERE r.account_record_qid = account_reconciliations.account_record_qid)"
+                )
         # Catalog account records the native account list skips never reach
         # accounts; keep them so budget lines that target them resolve.
         exported = {

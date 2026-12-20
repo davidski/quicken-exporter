@@ -147,6 +147,10 @@ def test_reconciliation_columns_and_history(tmp_path):
         [
             reconciliation(1, 7001, _date(2025, 1, 5), 500000, 712655),
             reconciliation(2, 9999, _date(2020, 6, 1), 0, -2500),  # deleted account
+            reconciliation(3, 7002, bytes(4), 0, 0),  # created with the account
+            reconciliation(4, 7002, bytes(4), 1000, 1000),  # later, no date: not opening
+            # Built over rows already reconciled: dated, with their sum as ending.
+            reconciliation(5, 7005, _date(2025, 3, 1), 0, 250000),
         ],
     )
     _export(tmp_path, a7=[], ae=[], recon_flags=[0x04, 0x0C, 0, 0, 0x04, 0])
@@ -160,7 +164,8 @@ def test_reconciliation_columns_and_history(tmp_path):
         }
         history = db.execute(
             "SELECT r.id, a.qdb_handle, r.account_record_qid, r.last_cleared_date, "
-            "r.opening_balance_cents, r.ending_balance_cents FROM account_reconciliations r "
+            "r.opening_balance_cents, r.ending_balance_cents, r.is_opening_statement "
+            "FROM account_reconciliations r "
             "LEFT JOIN accounts a ON a.id = r.account_id ORDER BY r.id"
         ).fetchall()
     assert accounts[101] == (1, 0, "2025-01-31", 712655)
@@ -169,6 +174,9 @@ def test_reconciliation_columns_and_history(tmp_path):
     assert accounts[104] == (0, 0, None, None)  # no 0x0a6 record
     assert accounts[105] == (1, 0, "2025-03-31", None)
     assert history == [
-        (1, 101, 7001, "2025-01-05", 500000, 712655),
-        (2, None, 9999, "2020-06-01", 0, -2500),
+        (1, 101, 7001, "2025-01-05", 500000, 712655, 0),
+        (2, None, 9999, "2020-06-01", 0, -2500, 1),  # its only statement
+        (3, 102, 7002, None, 0, 0, 1),
+        (4, 102, 7002, None, 1000, 1000, 0),
+        (5, 105, 7005, "2025-03-01", 0, 250000, 1),
     ]

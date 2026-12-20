@@ -6,7 +6,7 @@ What the export database contains. The source of truth is `SCHEMA` in
 The home inventory export is a separate database. See
 [qhi-sqlite-schema.md](qhi-sqlite-schema.md).
 
-Current `schema_version`: **88**. Every export has the same tables. The
+Current `schema_version`: **89**. Every export has the same tables. The
 saved-report tables are empty when the source has no saved reports. Schema
 changes in each release are listed in the [changelog](../CHANGELOG.md).
 
@@ -158,6 +158,7 @@ oldest stored statement on.
 | `account_record_qid` | The account's `record_qid`, kept when `account_id` is `NULL`. |
 | `last_cleared_date` | Date of the latest transaction marked in that reconciliation. Not the statement date, which is not stored for past statements. |
 | `opening_balance`, `ending_balance` | The statement's opening and ending balances. |
+| `is_opening_statement` | 1 on the statement Quicken writes itself when an account is created or restored, not one you finished. Its opening balance is 0.00 and its ending balance is the sum of the transactions already reconciled at that point: often 0.00 with a `NULL` `last_cleared_date`, otherwise the opening balance or an older history with a date. Inferred, because no stored field marks it: 1 when the row is the account's first statement (lowest `id` for its `account_record_qid`) and `opening_balance` is 0.00. Otherwise 0. Count reconciliations without these rows. A first statement with a nonzero opening balance, and a later row with a `NULL` date, are ordinary statements and get 0. |
 
 `transactions.statement_id` points back at a statement from the transactions
 it reconciled.
