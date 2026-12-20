@@ -109,7 +109,7 @@ timestamp as a substitute.
 `source_as_of` is the source QDF's modification time: use it to say
 how fresh the data is, and report it as unavailable when absent.
 
-`schema_version` identifies the export; this reference describes 85. Tables
+`schema_version` identifies the export; this reference describes 86. Tables
 are `STRICT`; a `malformed database schema` error means the reader's SQLite is
 older than 3.37. The saved-report tables always exist (empty without
 reports). Native account handles appear only when the QDF
@@ -295,9 +295,9 @@ chose (specific ID): `acquisition_transaction_id` and `closing_transaction_id`
 splits) and `shares_in_close_terms` (the sell's terms; per sell they sum to
 its share count). Sells with no rows were matched FIFO, or at average cost
 when `securities.uses_average_cost` = 1 (probable meaning), at report time.
-`open_lots` holds the replayed open lots (see below).
+`security_open_lots` holds the replayed open lots (see below).
 
-`open_lots` has one row per open lot as of the export:
+`security_open_lots` has one row per open lot as of the export:
 `account_id`, `security_id`, `acquisition_transaction_id`, `acquired_date`,
 `shares`, `cost_basis_amount` (with `_cents`), `basis_method` (`specific`,
 `fifo` or `average`) and `reason`. It is a replay, not data Quicken stores, so
@@ -387,7 +387,7 @@ SELECT a.name AS account, s.symbol, l.acquired_date, l.shares_numeric AS shares,
              - l.cost_basis_amount_cents / 100.0, 2) AS unrealized_gain,
        CASE WHEN l.acquired_date < date(:as_of, '-1 year')
             THEN 'long' ELSE 'short' END AS term
-FROM open_lots l
+FROM security_open_lots l
 JOIN accounts a ON a.id = l.account_id
 JOIN securities s ON s.id = l.security_id
 JOIN latest ON latest.security_id = l.security_id
