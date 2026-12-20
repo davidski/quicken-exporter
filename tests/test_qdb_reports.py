@@ -332,7 +332,7 @@ DISPLAY_CONTROL_CASES = [
             "report_option": 0x020D,
             "status_words": (0xFFFE, 0xFFFF),
         },
-        {0x9A: 1, 0xB2: 1},
+        {0x92: 2, 0x9A: 1, 0xB2: 1},
         {
             "heading_row": "Category",
             "heading_column": "Don't subtotal",
@@ -384,7 +384,7 @@ DISPLAY_CONTROL_CASES = [
             "report_option": 0x020D,
             "status_words": (0xFFFE, 0xFFFF),
         },
-        {0x76: 0x10, 0x9A: 5, 0xB2: 3},
+        {0x92: 6, 0x9A: 5, 0xB2: 3},
         {
             "transfer_mode": "Exclude internal",
             "subcategory_mode": "Hide all",
@@ -400,7 +400,7 @@ DISPLAY_CONTROL_CASES = [
             "report_option": 0x0206,
             "status_words": (0xFFFE, 0xFFFF),
         },
-        {0x76: 0x10, 0x9A: 5, 0xB2: 2},
+        {0x92: 6, 0x9A: 5, 0xB2: 2},
         {
             "transfer_mode": "Exclude self-transfers",
             "status_newly_reconciled": None,
@@ -414,8 +414,7 @@ DISPLAY_CONTROL_CASES = [
         {"organization": "Cash flow basis", "transfer_mode": "Exclude self-transfers"},
         id="cash-flow-graph",
     ),
-    # On type 29, +0x9A is the custom-range interval, not subcategories: without the
-    # +0x76 flag, word 5 alone is unlabeled.
+    # On type 29, +0x9A is the custom-range interval, not subcategories (+0x92).
     pytest.param(
         {"report_type": 29, "report_option": 0x020D},
         {0x9A: 5},

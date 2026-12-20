@@ -64,7 +64,7 @@ TRANSFER_WORD_B2_TYPES = {4, 13, 14, 29}
 CUSTOM_INTERVAL_OFFSETS = {1: 0x96, 2: 0x96, 29: 0x9A}
 CUSTOM_INTERVAL_NAMES = {5: "Month", 8: "Year"}
 TYPE4_SORT_NAMES = {2: "Account/Date", 3: "Date/Account"}
-REPORT_HIDE_SUBCATEGORIES_FLAG = 0x10  # component +0x76, type 29
+CASH_FLOW_SUBCATEGORY_NAMES = {2: "Show all", 6: "Hide all"}  # +0x92, types 13, 14, 29
 REPORT_TRANSFER_MODE_NAMES = {
     0: "Include all",
     1: "Exclude all",
@@ -320,7 +320,9 @@ class QdbReportComponent:
 
     @property
     def subcategory_mode_code(self) -> int:
-        """Return the raw word currently associated with subcategories."""
+        """Return the subcategory word: +0x92 on types 13, 14 and 29, else +0x9A."""
+        if self.report_type in (13, 14, 29):
+            return self._setting_word(0x92)
         return self._setting_word(REPORT_SUBCATEGORY_MODE_OFFSET)
 
     @property
@@ -347,21 +349,14 @@ class QdbReportComponent:
             and self.subcategory_mode_code == 0
         ):
             return "Show all"
-        if self.report_type == 29:
-            flags = struct.unpack_from("<I", self.settings, 0x76)[0]
-            return "Hide all" if flags & REPORT_HIDE_SUBCATEGORIES_FLAG else None
+        if self.report_type in (13, 14, 29):
+            return CASH_FLOW_SUBCATEGORY_NAMES.get(self._setting_word(0x92))
         if (
             self.report_type == 32
             and self.report_filter.groups[9].values
             and self.subcategory_mode_code == 0
         ):
             return "Hide all"
-        if (
-            self.report_type == 14
-            and self.report_filter.groups[7].values
-            and self.subcategory_mode_code == 1
-        ):
-            return "Show all"
         return None
 
     @property
