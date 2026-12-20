@@ -164,7 +164,8 @@ Open it read-only (`sqlite3 -readonly quicken.sqlite`) so a stray statement
 can't change it. The next export replaces the file anyway.
 
 [docs/sqlite-schema.md](docs/sqlite-schema.md) describes every table and view
-and ends with example queries. A few conventions to know before writing your
+and ends with example queries. [docs/export-scope.md](docs/export-scope.md)
+lists Quicken data the export leaves out on purpose. A few conventions to know before writing your
 own:
 
 - Money is stored as exact decimal text (`-42.10`). Sum the `*_cents` columns
