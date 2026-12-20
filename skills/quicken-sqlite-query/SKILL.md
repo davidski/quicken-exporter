@@ -150,6 +150,15 @@ external flows or performance, read the cash-side `transactions` rows too, and
 reconcile against `investment_transactions` by `transaction_id`. Don't call a
 purchase unfunded until you've checked the register for that account and date.
 
+For an account's return, run `scripts/account_return.py DB "ACCOUNT" START END
+[--flows]` on the cached copy. It reproduces Quicken's Investment Performance
+report (Investments, Returns and Average Annual Return): total value with cash
+at the end of the day before START and at END, cash transfer legs, register-only
+cash rows and share transfers at the prior close as external flows, and IRR on a
+365-day year. Income, buys and sells stay inside the account. A `Removed` row
+with an exact `Added` partner in another account on the same date is a share
+transfer even when `is_shares_transfer_out` is 0.
+
 Stored investment values and `security_prices` can be stale, so don't use them
 as market values without checking their dates. Value holdings as shares from the
 effective position rows × dated closes from a market data source, at both the
