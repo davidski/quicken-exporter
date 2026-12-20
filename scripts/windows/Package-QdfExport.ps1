@@ -73,26 +73,15 @@ $bundleFiles = @(
     @{ Source = 'scripts\windows\Invoke-QdfScheduledExport.ps1'; Target = 'scripts\windows\Invoke-QdfScheduledExport.ps1' },
     @{ Source = 'scripts\windows\Register-QdfScheduledExport.ps1'; Target = 'scripts\windows\Register-QdfScheduledExport.ps1' },
     @{ Source = 'scripts\windows\QdfScheduledExport.config.psd1.example'; Target = 'scripts\windows\QdfScheduledExport.config.psd1.example' },
-    @{ Source = 'src\qdf_tools\__init__.py'; Target = 'src\qdf_tools\__init__.py' },
-    @{ Source = 'src\qdf_tools\qif.py'; Target = 'src\qdf_tools\qif.py' },
-    @{ Source = 'src\qdf_tools\sqlite_export.py'; Target = 'src\qdf_tools\sqlite_export.py' },
-    @{ Source = 'src\qdf_tools\qdb_financial.py'; Target = 'src\qdf_tools\qdb_financial.py' },
-    @{ Source = 'src\qdf_tools\qdb_lots.py'; Target = 'src\qdf_tools\qdb_lots.py' },
-    @{ Source = 'src\qdf_tools\qdb_loans.py'; Target = 'src\qdf_tools\qdb_loans.py' },
-    @{ Source = 'src\qdf_tools\qph.py'; Target = 'src\qdf_tools\qph.py' },
-    @{ Source = 'src\qdf_tools\qdb_budgets.py'; Target = 'src\qdf_tools\qdb_budgets.py' },
-    @{ Source = 'src\qdf_tools\qdb_paychecks.py'; Target = 'src\qdf_tools\qdb_paychecks.py' },
-    @{ Source = 'src\qdf_tools\qdb_annotations.py'; Target = 'src\qdf_tools\qdb_annotations.py' },
-    @{ Source = 'src\qdf_tools\qdb_reports.py'; Target = 'src\qdf_tools\qdb_reports.py' },
-    @{ Source = 'src\qdf_tools\report_reproduction.py'; Target = 'src\qdf_tools\report_reproduction.py' },
-    @{ Source = 'src\qdf_tools\qhi_idb.py'; Target = 'src\qdf_tools\qhi_idb.py' },
-    @{ Source = 'src\qdf_tools\tax_schedule.py'; Target = 'src\qdf_tools\tax_schedule.py' },
     @{ Source = 'demos\README.md'; Target = 'demos\README.md' },
     @{ Source = 'demos\dashboard.html'; Target = 'demos\dashboard.html' },
     @{ Source = 'demos\wrapped.html'; Target = 'demos\wrapped.html' },
     @{ Source = 'demos\vendor\sql-wasm-inline.js'; Target = 'demos\vendor\sql-wasm-inline.js' },
     @{ Source = 'demos\vendor\sql.js-LICENSE.txt'; Target = 'demos\vendor\sql.js-LICENSE.txt' }
 )
+# Every Python module of the package, so a new module cannot be left out.
+$bundleFiles += Get-ChildItem -LiteralPath (Join-Path $exportRoot 'src\qdf_tools') -Filter '*.py' -File |
+    ForEach-Object { @{ Source = "src\qdf_tools\$($_.Name)"; Target = "src\qdf_tools\$($_.Name)" } }
 
 function Build-Extractor {
     param(

@@ -100,6 +100,7 @@ jobs:
           $install.Version = 'dev'
           .\scripts\windows\Install-QdfRelease.ps1 @install
           if ((Get-Content "$root\QdfExport\VERSION") -ne 'dev-abcdef1') { throw 'dev commit not recorded' }
-          if (-not (Test-Path "$root\QdfExport\src\qdf_tools\qdb_lots.py")) { throw 'Lot exporter module was not bundled' }
-          if (-not (Test-Path "$root\QdfExport\src\qdf_tools\qdb_loans.py")) { throw 'Loan exporter module was not bundled' }
+          Get-ChildItem src\qdf_tools\*.py | ForEach-Object {
+            if (-not (Test-Path "$root\QdfExport\src\qdf_tools\$($_.Name)")) { throw "$($_.Name) was not bundled" }
+          }
           Import-Module "$root\QdfExport\QdfExport.psd1"
