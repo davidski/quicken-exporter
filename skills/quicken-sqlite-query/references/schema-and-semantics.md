@@ -109,7 +109,7 @@ timestamp as a substitute.
 `source_as_of` is the source QDF's modification time: use it to say
 how fresh the data is, and report it as unavailable when absent.
 
-`schema_version` identifies the export; this reference describes 87. Tables
+`schema_version` identifies the export; this reference describes 88. Tables
 are `STRICT`; a `malformed database schema` error means the reader's SQLite is
 older than 3.37. The saved-report tables always exist (empty without
 reports). Native account handles appear only when the QDF
@@ -314,6 +314,24 @@ Dust positions (under 0.000001 shares) have no row. Count lots with
 `acquisition_transaction_id IS NOT NULL`, and report holdings with a `reason`
 other than `positions_only` as lacking lot detail. For realized gains and basis
 of record, use the stored `cost_basis_amount` on the sales.
+
+`security_lot_closes` is the same replay's closes: one row per acquisition per
+`Sold`, `SoldX` or `Removed` it fed, share transfers included, for every holding
+(fully sold ones too). Columns: `account_id`, `security_id`,
+`acquisition_transaction_id`, `closing_transaction_id`, `close_date`,
+`shares_in_lot_terms` and `shares_in_close_terms` (with `_numeric`),
+`match_source` (`specific` = a stored match from `security_lot_sales`, `fifo`
+= chosen by the replay; average-cost securities also consume FIFO),
+`basis_method` (`lot` or `average`), `close_kind` (`sold`, `removed` = shares
+out that are not a transfer, `transfer_out` = moved to another account) and
+`discrepancy` (`over_assigned` or `split_units` on a stored match that does
+not tie out). It is derived, so call it the replay's attribution, and it has no
+basis: use the sale's stored `cost_basis_amount`. A holding's closes are present
+only when its whole replay succeeded. `security_lot_close_coverage` has one row
+per account and security with `is_replayed`, `close_count`, `reason`
+(`short_sale`, `espp`, `unmodelled_history` when not replayed;
+`positions_only` or `shares_mismatch` when replayed with a caveat) and
+`detail`. Join to it before treating a missing close as "never closed".
 
 IRA contributions: `investment_transactions.contribution_tax_year` is the
 tax year of a `ContribX` row (`NULL` elsewhere and when unset). For
