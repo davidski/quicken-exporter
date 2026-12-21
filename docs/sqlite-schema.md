@@ -68,7 +68,7 @@ erDiagram
     loans ||--o{ loan_rate_changes : loan_id
     loans ||--o{ loan_payment_splits : loan_id
     loans |o--o{ scheduled_transactions : loan_id
-    category_groups |o--o{ categories : group_id
+    category_groups |o--o{ categories : "group_id (not enforced)"
     scheduled_transactions ||--o{ scheduled_transaction_splits : scheduled_transaction_id
     scheduled_transactions ||--o{ scheduled_transaction_amount_history : scheduled_transaction_id
     scheduled_transactions ||--o{ scheduled_transaction_skipped_occurrences : scheduled_transaction_id
@@ -88,7 +88,7 @@ erDiagram
     accounts ||--o{ security_lot_close_coverage : account_id
     securities ||--o{ security_lot_close_coverage : security_id
     transactions |o--o| transactions : transfer_transaction_id
-    transaction_splits |o--o| transactions : transfer_transaction_id
+    transactions |o--o{ transaction_splits : transfer_transaction_id
     categories |o--o{ categories : parent_id
     categories |o--o{ transactions : category_id
     categories |o--o{ transaction_splits : category_id
@@ -104,6 +104,21 @@ erDiagram
     securities ||--o{ security_prices : security_id
     securities |o--o{ investment_transactions : security_id
     securities ||--o{ investment_position_balance_periods : security_id
+    securities |o--o{ securities : underlying_security_id
+    accounts ||--o{ account_reconciliations : account_id
+    account_reconciliations |o--o{ transactions : statement_id
+    accounts |o--o{ transaction_splits : transfer_account_id
+    accounts |o--o{ scheduled_transactions : transfer_account_id
+    accounts |o--o{ scheduled_transaction_splits : transfer_account_id
+    accounts |o--o{ scheduled_transaction_adjustments : transfer_account_id
+    accounts |o--o{ loans : pay_from_account_id
+    categories |o--o{ loans : interest_category_id
+    accounts |o--o{ loan_payment_splits : account_id
+    categories |o--o{ loan_payment_splits : category_id
+    paychecks ||--o{ paycheck_splits : paycheck_qdb_handle
+    accounts |o--o{ paycheck_splits : account_id
+    categories |o--o{ paycheck_splits : category_id
+    paychecks |o--o{ transactions : paycheck_qdb_handle
     categories ||--o{ budgets : "target_kind 0 only: qdb_handle = target_qdb_handle"
     accounts |o--o{ investment_transactions : transfer_account_id
     reports ||--o{ report_components : report_id
@@ -201,7 +216,7 @@ One row per category, including hidden ones.
 | `parent_id` | → `categories.id` of the parent. `NULL` at the top level. |
 | `depth` | 0 at the top level, 1 for a child, and so on. |
 | `description` | Category description. |
-| `group_id` | → `category_groups.id`. |
+| `group_id` | → `category_groups.id`. Not a declared foreign key: it can name a group Quicken has deleted, so join with `LEFT JOIN` and fall back to `group_name`. |
 | `group_name` | Name of that group. |
 | `tax_line_item_ref` | Quicken's numeric tax-line code. |
 | `tax_line_item_label` | Tax-line label from Quicken's `TAX.SCD`. The Windows wrapper finds the file in the Quicken directory. Elsewhere, pass `--tax-schedule`. `NULL` without it. |
@@ -776,8 +791,8 @@ Quicken's saved reports, mainly for reproducing them.
 |---|---|
 | `reports` | One row per report: `name`, `report_type` and `report_type_name`, Quicken's `qdb_index` and `qdb_qid`, and `next_record_qid`, the next record ID Quicken would have assigned when the report was saved. Accounts whose `record_qid` is at or above it were created later, and an except-selected account list never includes them. `next_catalog_handle` is the same for the account/category catalog: categories whose `qdb_handle` is at or above it were created later, and Quicken leaves them out only when you choose "View the report as I saved it" in its Saved Report Alert. |
 | `report_components` | Each component's settings (date range, interval, grouping, rounding, sorting, filters), each as a raw `*_code` and a decoded text column. `status_filter_all` is 1 when every cleared status is included. `budget_qid` is a budget report's selected budget (`budgets.budget_qid`). `interval` is `Month` for a budget report with a column per month and NULL for one covering the whole range. |
-| `report_filter_groups` | Filter lists per component. `semantic_kind` is `account`, `category` or `tag`. |
-| `report_filter_values` | Entries in each list, with `entity_name`. `report_components.account_filter_mode` says whether the account list holds the ticked accounts (`Only selected accounts`) or the unticked ones (`All accounts except selected`). A populated category list holds the unticked categories (`All categories except selected`). `date_range` `Custom to date` runs from `custom_start_date` to the export date, and `custom_end_date` is NULL. |
+| `report_filter_groups` | Filter lists per component (`component_id` → `report_components.id`), numbered by `group_index`. `semantic_kind` is `account`, `category` or `tag`. `slot_count` is the list's capacity and `selected_count` the number of entries in it. |
+| `report_filter_values` | Entries in each list (`filter_group_id` → `report_filter_groups.id`) at position `slot`. `entity_ref` is the entry's account, category or tag handle, `entity_name` its name and `catalog_type` its catalog family (as in the account families); both are `NULL` when the handle is no longer in the catalog. `report_components.account_filter_mode` says whether the account list holds the ticked accounts (`Only selected accounts`) or the unticked ones (`All accounts except selected`). A populated category list holds the unticked categories (`All categories except selected`). `date_range` `Custom to date` runs from `custom_start_date` to the export date, and `custom_end_date` is NULL. |
 
 ## Views
 
