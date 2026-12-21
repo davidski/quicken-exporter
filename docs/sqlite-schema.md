@@ -142,7 +142,7 @@ Facts about the export, as `key` and `value` pairs.
 | `schema_version` | Version of this schema. |
 | `export_date` | Day the database was written. |
 | `source_name` | Name of the source file. |
-| `source_as_of` | Modification time of the source QDF (ISO 8601 with offset). Absent when the export ran from an extraction directory without `--qdf-path`. |
+| `source_as_of` | Modification time of the source QDF (ISO 8601 with offset). Absent when the export was given neither the QDF file (`--qdf-path`) nor `--source-as-of`. |
 | `tax_schedule_sha256` | SHA-256 of the `TAX.SCD` file used for tax-line labels. Absent when none was used. |
 | `*_count` | Row counts, for example `transaction_count` and `security_count`. |
 
