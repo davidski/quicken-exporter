@@ -779,7 +779,7 @@ Quicken's saved reports, mainly for reproducing them.
 | `investment_position_balances` | Position periods with account name and type, `security_name` and `symbol`. |
 | `budget_lines` | `budgets` with each target resolved (see below). |
 | `report_settings` | Reports flattened with their components and selected filters. |
-| `unpaired_transfers` | Register transactions only: transfers with no linked other leg, excluding opening balances, with `account_name`. Split lines are not checked (see below). Some old or zero-amount rows always remain, so compare with an earlier export rather than expecting none. |
+| `unpaired_transfers` | Register transactions only: transfers with no linked other leg, excluding opening balances, with `account_name`. Split lines are not checked (see below). Some old or zero-amount rows always remain, so compare with an earlier export rather than expecting none. A transfer whose other account is gone, which Quicken's Validate and Repair points at its internal "Unspecified Account", appears here with that name in `transfer_account` and a `NULL` `transfer_account_id`: Quicken's internal accounts are not exported. |
 
 `unpaired_transfers` does not cover split lines. A split line that transfers
 to another account often has no `transfer_transaction_id` even though the other

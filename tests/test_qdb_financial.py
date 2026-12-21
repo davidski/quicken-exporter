@@ -442,6 +442,30 @@ def test_export_excludes_internal_accounts_by_name_without_their_fields(tmp_path
         assert connection.execute("SELECT * FROM account_orphans").fetchall() == []
 
 
+def test_export_skips_broken_transfer_account(tmp_path):
+    # Validate and Repair adds a native type 7, subtype 1 account for transfers
+    # whose other side is gone. Its type has no name, so exporting it used to raise.
+    source = tmp_path / "extract"
+    source.mkdir()
+    (source / "qdb-type-0c6.bin").write_bytes(struct.pack("<II", 0x61, 0))  # no paychecks
+    (source / "qdb-type-13c.bin").write_bytes(struct.pack("<II", 961, 0))
+    write_catalog(source, (0x0700, 3, "Konto ohne Angabe"))
+    (source / "qdb-type-134.bin").write_bytes(struct.pack("<II", 211, 0))
+    (source / "qdb-account-map-134.bin").write_bytes(struct.pack("<4sIII", b"QATM", 1, 211, 0))
+    (source / "qdb-account-status.tsv").write_text(
+        "qdb_handle\taccount_type\taccount_subtype\tis_closed\tis_separate\t"
+        "is_hidden_in_bar\tis_hidden_in_list\n"
+        f"{0x0700}\t7\t1\t0\t0\t0\t0\n",
+        encoding="utf-8",
+    )
+
+    destination = tmp_path / "financial.sqlite"
+    export_qdb_financial_to_sqlite(source, destination)
+    with sqlite3.connect(destination) as connection:
+        assert connection.execute("SELECT name FROM accounts").fetchall() == []
+        assert connection.execute("SELECT * FROM account_orphans").fetchall() == []
+
+
 def test_export_finds_internal_accounts_by_field_not_name(tmp_path):
     # Invented, non-English names. The bill presentment placeholder (handle type 7,
     # subtype 2) is only in the 0x0a3 records; the tax impact account (investing

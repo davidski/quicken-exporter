@@ -280,8 +280,10 @@ def parse_qdb_accounts(source: str | Path) -> dict[int, tuple[str, str | None]]:
 def qdb_internal_account_names(source: str | Path) -> frozenset[str]:
     """Names of the accounts Quicken keeps for its own use, found by their fields.
 
-    The bill presentment placeholder has account type 7 in its handle's high byte
-    and subtype 2; the 401(k) tax impact account is investing (family 8) subtype 5.
+    Account type 7 in the handle's high byte is internal: subtype 1 is the broken
+    transfer account ("Unspecified Account", which Validate and Repair points
+    orphaned transfers at) and subtype 2 the bill presentment placeholder. The
+    401(k) tax impact account is investing (family 8) subtype 5.
     Subtypes come from the 0x0a3 records (+0x66) and the account-status sidecar.
     An extract with neither falls back to the US-English names.
     """
@@ -307,7 +309,7 @@ def qdb_internal_account_names(source: str | Path) -> frozenset[str]:
     for record in _read_fixed_records(catalog, 850):
         handle = struct.unpack_from("<I", record)[0]
         subtype = subtypes.get(handle)
-        if (handle >> 8 == 7 and subtype == 2) or (record[4] == 8 and subtype == 5):
+        if (handle >> 8 == 7 and subtype in (1, 2)) or (record[4] == 8 and subtype == 5):
             name = _cstring(record, 5, len(record))
             if name:
                 names.add(name)
