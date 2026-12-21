@@ -1,0 +1,290 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Quicken register</title>
+<script src="vendor/sql-wasm-inline.js"></script>
+<style>
+@font-face { font-family: "Bricolage Grotesque"; font-weight: 500; font-display: swap; src: url(vendor/fonts/bricolage-grotesque-latin-500-normal.woff2) format("woff2"); }
+@font-face { font-family: "Bricolage Grotesque"; font-weight: 700; font-display: swap; src: url(vendor/fonts/bricolage-grotesque-latin-700-normal.woff2) format("woff2"); }
+@font-face { font-family: "Instrument Sans"; font-weight: 400; font-display: swap; src: url(vendor/fonts/instrument-sans-latin-400-normal.woff2) format("woff2"); }
+@font-face { font-family: "Instrument Sans"; font-weight: 500; font-display: swap; src: url(vendor/fonts/instrument-sans-latin-500-normal.woff2) format("woff2"); }
+@font-face { font-family: "Instrument Sans"; font-weight: 600; font-display: swap; src: url(vendor/fonts/instrument-sans-latin-600-normal.woff2) format("woff2"); }
+
+:root {
+  --paper: #F2F5FA; --band: #E4EAF4; --hover: #D5DFEE; --rule: #C3CEE0;
+  --navy: #16264A; --navy-hi: #22386A; --navy-rule: #3B5486;
+  --ink: #1D2433; --muted: #56606F; --side-text: #DCE4F2; --side-muted: #A9B8D6; --closed: #7B8CB0;
+  --red: #A8322D; --side-red: #F2A7A0; --brass: #B8902F;
+  --display: "Bricolage Grotesque", system-ui, sans-serif;
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; min-height: 100vh; display: flex; flex-direction: column; background: var(--paper); color: var(--ink);
+  font: 15px/1.4 "Instrument Sans", system-ui, sans-serif; font-feature-settings: "tnum"; }
+:focus-visible { outline: 2px solid var(--brass); outline-offset: 2px; }
+h1 { margin: 0; font-family: var(--display); font-weight: 700; color: var(--navy); line-height: 1; }
+
+aside { background: var(--navy); color: var(--side-text); padding: 24px 20px; }
+.open { display: block; cursor: pointer; text-align: center; padding: 10px 16px; border: 1px solid var(--navy-rule); border-radius: 6px; }
+.open:hover { background: var(--navy-hi); }
+.open:focus-within { outline: 2px solid var(--brass); }
+.open input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+#meta { margin: 8px 0 0; font-size: 12px; color: var(--side-muted); }
+#meta.error { color: var(--side-red); }
+nav { margin-top: 24px; }
+details + details { margin-top: 20px; }
+summary { cursor: pointer; font-family: var(--display); font-weight: 500; color: #fff; margin-bottom: 4px; }
+.acct { display: flex; justify-content: space-between; gap: 12px; width: calc(100% + 16px); margin: 0 -8px; padding: 6px 8px;
+  font: inherit; color: inherit; text-align: left; background: none; border: 0; border-left: 4px solid transparent; border-radius: 4px; cursor: pointer; }
+.acct:hover, .acct[aria-current] { background: var(--navy-hi); }
+.acct[aria-current] { border-left-color: var(--brass); }
+.acct.closed { color: var(--closed); }
+.acct span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.acct .neg { color: var(--side-red); }
+
+#empty { flex: 1; display: grid; place-items: center; padding: 40px; text-align: center; }
+#empty div { max-width: 28rem; }
+#empty h1 { font-size: 36px; }
+#empty p { margin-top: 16px; line-height: 1.6; }
+
+header { position: sticky; top: 0; z-index: 2; display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 8px 32px;
+  padding: 24px 24px 12px; background: var(--paper); border-bottom: 2px solid var(--navy); }
+#title, #ending { font-size: 30px; }
+#sub { margin: 8px 0 0; font-size: 14px; color: var(--muted); }
+#ending { margin: 0; font-family: var(--display); font-weight: 500; line-height: 1; color: var(--navy); }
+#ending.neg { color: var(--red); }
+#q { order: 9; flex-basis: 100%; padding: 6px 12px; font: inherit; font-size: 14px; border: 1px solid var(--rule); border-radius: 6px; background: #fff; }
+#q::placeholder { color: var(--closed); }
+
+table { width: 100%; border-collapse: collapse; }
+thead th { position: sticky; top: var(--hdr, 92px); z-index: 1; background: var(--paper); padding: 8px; text-align: left;
+  font-size: 12px; font-weight: 600; color: var(--muted); border-bottom: 1px solid var(--rule); }
+td { padding: 8px; vertical-align: top; }
+th:first-child, td:first-child { padding-left: 24px; }
+th:last-child, td:last-child { padding-right: 24px; }
+.num { text-align: right; }
+.clr { text-align: center; font-weight: 600; }
+.date { white-space: nowrap; }
+.payee { font-weight: 500; }
+.memo { font-size: 14px; color: var(--muted); }
+.bal { font-weight: 500; }
+.neg { color: var(--red); }
+tr.band { background: var(--band); }
+tr[data-split] { cursor: pointer; }
+tr[data-split]:hover { background: var(--hover); }
+tr.split { font-size: 14px; background: rgb(255 255 255 / .7); }
+tr.split td { padding-top: 4px; padding-bottom: 4px; }
+tr.split td:first-child { padding-left: 64px; color: var(--muted); }
+.cat { display: none; }
+@media (prefers-reduced-motion: no-preference) { tr.split { animation: drop .15s ease-out; } }
+@keyframes drop { from { opacity: 0; transform: translateY(-4px); } }
+
+@media (min-width: 768px) {
+  body { height: 100vh; flex-direction: row; }
+  aside { width: 320px; flex-shrink: 0; overflow-y: auto; }
+  main { flex: 1; overflow-y: auto; display: flex; flex-direction: column; }
+  #title, #ending { font-size: 36px; }
+  #q { order: 0; flex-basis: 24rem; }
+  .cat { display: table-cell; }
+}
+</style>
+</head>
+<body>
+
+<aside>
+  <label class="open">
+    <span id="openLabel">Open an export</span>
+    <input id="file" type="file" accept=".sqlite,.db">
+  </label>
+  <p id="meta"></p>
+  <nav id="accounts" aria-label="Accounts"></nav>
+</aside>
+
+<main id="scroller">
+  <section id="empty">
+    <div>
+      <h1>Your registers, read-only</h1>
+      <p>Open a SQLite export from the Quicken exporter, or drop it anywhere on this page. The file stays in your browser and is never changed.</p>
+    </div>
+  </section>
+
+  <div id="view" hidden>
+    <header>
+      <div>
+        <h1 id="title"></h1>
+        <p id="sub"></p>
+      </div>
+      <input id="q" type="search" placeholder="Filter by payee, memo, category or amount" aria-label="Filter transactions">
+      <p id="ending"></p>
+    </header>
+
+    <table>
+      <thead>
+        <tr><th>Date</th><th>Num</th><th>Payee and memo</th><th class="cat">Category</th>
+            <th class="clr" title="R reconciled, c cleared">Clr</th><th class="num">Payment</th><th class="num">Deposit</th><th class="num">Balance</th></tr>
+      </thead>
+      <tbody id="register"></tbody>
+    </table>
+  </div>
+</main>
+
+<script>
+const MIN_SCHEMA = 78;
+let db;
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"]/g, c => `&#${c.charCodeAt(0)};`);
+const money = c => c == null ? '' : (c / 100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const date = d => new Date(d + 'T00:00').toLocaleDateString('en-US', { month: '2-digit', day: '2-digit', year: 'numeric' });
+const rows = (sql, params) => {
+  const st = db.prepare(sql); st.bind(params); const out = [];
+  while (st.step()) out.push(st.getAsObject());
+  st.free(); return out;
+};
+// No ceiling on the schema version: a later schema that drops a column this page reads fails here instead.
+const NEEDS = {
+  metadata: ['key', 'value'],
+  accounts: ['id', 'name', 'account_type', 'is_hidden', 'is_closed'],
+  transactions: ['id', 'account_id', 'transaction_date', 'number', 'payee', 'memo', 'cleared', 'amount_cents', 'category', 'transfer_account', 'transfer_account_id'],
+  transaction_splits: ['transaction_id', 'line_number', 'memo', 'amount_cents', 'category', 'transfer_account'],
+  investment_account_balances: ['account_id', 'next_balance_date', 'total_value_cents'],
+};
+function checkExport() {
+  const names = new Set(rows("SELECT name FROM sqlite_master WHERE type IN ('table', 'view')").map(r => r.name));
+  if (!names.has('metadata')) throw Error(names.has('items')
+    ? 'This is a Home Inventory export. Choose the financial SQLite export instead.'
+    : 'This is not a Quicken exporter database: the metadata table is missing.');
+  const m = Object.fromEntries(rows('SELECT key, value FROM metadata').map(r => [r.key, r.value]));
+  if (!(Number(m.schema_version) >= MIN_SCHEMA))
+    throw Error(`Export schema version ${m.schema_version || '(missing)'} is too old. This page needs version ${MIN_SCHEMA} or later: export again with a newer release.`);
+  for (const [t, cols] of Object.entries(NEEDS)) {
+    const have = new Set(rows(`SELECT name FROM pragma_table_xinfo('${t}')`).map(r => r.name));
+    const missing = cols.filter(c => !have.has(c));
+    if (missing.length) throw Error(`This export's ${t} lacks ${missing.join(', ')}. This page may need updating for schema ${m.schema_version}.`);
+  }
+  return m;
+}
+
+async function load(f) {
+  try {
+    if (!window.initSqlJs) throw Error('Local sql.js did not load. Keep demos/vendor beside this page.');
+    db = new (await window.initSqlJs()).Database(new Uint8Array(await f.arrayBuffer()));
+    db.exec('PRAGMA query_only = ON');
+    const m = checkExport();
+    $('meta').className = '';
+    $('meta').textContent = `${f.name}, exported ${m.export_date || 'on an unrecorded date'}, schema ${m.schema_version}`;
+    $('openLabel').textContent = 'Open another export';
+    $('view').hidden = true; $('empty').hidden = false;
+    renderSidebar();
+  } catch (err) {
+    $('meta').className = 'error';
+    $('meta').textContent = `${f.name} can't be opened. ${err.message}`;
+  }
+}
+$('file').onchange = e => { e.target.files[0] && load(e.target.files[0]); e.target.value = ''; };
+addEventListener('dragover', e => e.preventDefault());
+addEventListener('drop', e => { e.preventDefault(); e.dataTransfer.files[0] && load(e.dataTransfer.files[0]); });
+
+const MARKET = `(SELECT total_value_cents FROM investment_account_balances b WHERE b.account_id = a.id AND b.next_balance_date IS NULL)`;
+
+function renderSidebar() {
+  // Investment accounts show market value: their transactions are only the cash legs.
+  const accts = rows(`
+    SELECT a.id, a.name, COALESCE(a.account_type, 'Other') AS type, a.is_hidden, a.is_closed,
+           COALESCE(${MARKET}, (SELECT SUM(amount_cents) FROM transactions t WHERE t.account_id = a.id)) AS bal
+    FROM accounts a WHERE EXISTS (SELECT 1 FROM transactions t WHERE t.account_id = a.id)
+    ORDER BY a.is_hidden, type, a.name`);
+  const groups = {};
+  for (const a of accts) (groups[a.is_hidden ? 'Hidden accounts' : a.type] ??= []).push(a);
+  $('accounts').innerHTML = Object.entries(groups).map(([g, list]) => `
+    <details ${g === 'Hidden accounts' ? '' : 'open'}>
+      <summary>${esc(g)}</summary>
+      ${list.map(a => `<button data-id="${a.id}" class="acct ${a.is_closed ? 'closed' : ''}">
+        <span>${esc(a.name)}</span><span class="${a.bal < 0 ? 'neg' : ''}">${money(a.bal)}</span></button>`).join('')}
+    </details>`).join('');
+}
+
+$('accounts').onclick = e => {
+  const b = e.target.closest('.acct'); if (!b) return;
+  document.querySelectorAll('.acct').forEach(x => x.toggleAttribute('aria-current', x === b));
+  renderRegister(+b.dataset.id);
+};
+
+function renderRegister(id) {
+  const a = rows(`SELECT name, account_type, is_closed, is_hidden, ${MARKET} AS market FROM accounts a WHERE id = ?`, [id])[0];
+  // Same-day transactions are ordered by export id, which may not match Quicken's own order.
+  const txns = rows(`
+    SELECT id, transaction_date, number, payee, memo, cleared, amount_cents,
+           CASE WHEN transfer_account_id IS NOT NULL AND transfer_account_id <> account_id
+                THEN '[' || transfer_account || ']' ELSE category END AS cat,
+           SUM(amount_cents) OVER (ORDER BY transaction_date, id) AS bal
+    FROM transactions WHERE account_id = ? ORDER BY transaction_date, id`, [id]);
+  const splits = {};
+  for (const s of rows(`
+      SELECT s.transaction_id, s.memo, s.amount_cents,
+             COALESCE('[' || s.transfer_account || ']', s.category) AS cat
+      FROM transaction_splits s JOIN transactions t ON t.id = s.transaction_id
+      WHERE t.account_id = ? ORDER BY s.transaction_id, s.line_number`, [id]))
+    (splits[s.transaction_id] ??= []).push(s);
+
+  const end = a.market ?? txns.at(-1)?.bal ?? 0;
+  $('empty').hidden = true; $('view').hidden = false;
+  $('title').textContent = a.name;
+  $('sub').textContent = [a.account_type, a.is_closed && 'closed', a.is_hidden && 'hidden',
+    `${txns.length.toLocaleString()} transactions`, a.market != null && 'balance is market value'].filter(Boolean).join(', ');
+  $('ending').textContent = money(end);
+  $('ending').classList.toggle('neg', end < 0);
+
+  const amt = c => `<td class="num">${c ? money(Math.abs(c)) : ''}</td>`;
+  // Every row is rendered. Very large accounts may need virtual scrolling.
+  $('register').innerHTML = txns.map(t => {
+    const sp = splits[t.id];
+    const q = [t.transaction_date, date(t.transaction_date), t.number, t.payee, t.memo, t.cat,
+      money(Math.abs(t.amount_cents)), (Math.abs(t.amount_cents) / 100).toFixed(2),
+      ...(sp ?? []).flatMap(s => [s.cat, s.memo])].join(' ').toLowerCase();
+    return `
+    <tr class="txn" data-q="${esc(q)}" ${sp ? `data-split="${t.id}" tabindex="0" aria-expanded="false"` : ''}>
+      <td class="date">${date(t.transaction_date)}</td>
+      <td>${esc(t.number)}</td>
+      <td><div class="payee">${esc(t.payee)}</div>${t.memo ? `<div class="memo">${esc(t.memo)}</div>` : ''}</td>
+      <td class="cat">${sp ? `Split, ${sp.length} lines` : esc(t.cat)}</td>
+      <td class="clr">${esc(t.cleared)}</td>
+      ${amt(t.amount_cents < 0 ? t.amount_cents : 0)}${amt(t.amount_cents > 0 ? t.amount_cents : 0)}
+      <td class="num bal ${t.bal < 0 ? 'neg' : ''}">${a.market == null ? money(t.bal) : ''}</td>
+    </tr>
+    ${(sp ?? []).map(s => `
+    <tr class="split split-${t.id}" hidden>
+      <td colspan="3">${esc(s.memo)}</td><td class="cat">${esc(s.cat)}</td><td></td>
+      ${amt(s.amount_cents < 0 ? s.amount_cents : 0)}${amt(s.amount_cents > 0 ? s.amount_cents : 0)}<td></td>
+    </tr>`).join('')}`;
+  }).join('');
+  document.documentElement.style.setProperty('--hdr', (document.querySelector('header').getBoundingClientRect().height - 1) + 'px');
+  $('q').value = ''; filter();
+  $('scroller').scrollTop = 1e9; // newest at the bottom, like Quicken
+}
+
+// Hides rows that don't match every word. The Balance column stays the whole register's running balance.
+function filter() {
+  const words = $('q').value.toLowerCase().split(/\s+/).filter(Boolean);
+  let n = 0;
+  for (const tr of document.querySelectorAll('#register tr.txn')) {
+    const show = words.every(w => tr.dataset.q.includes(w));
+    tr.hidden = !show;
+    tr.classList.toggle('band', show && n++ % 2 === 0);
+    if (!show && tr.getAttribute('aria-expanded') === 'true') toggle(tr);
+  }
+}
+$('q').oninput = filter;
+
+function toggle(tr) {
+  const id = tr?.dataset.split; if (!id) return;
+  const open = tr.getAttribute('aria-expanded') !== 'true';
+  tr.setAttribute('aria-expanded', open);
+  document.querySelectorAll(`.split-${id}`).forEach(r => r.hidden = !open);
+}
+$('register').onclick = e => toggle(e.target.closest('tr'));
+$('register').onkeydown = e => (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), toggle(e.target.closest('tr')));
+</script>
+</body>
+</html>
