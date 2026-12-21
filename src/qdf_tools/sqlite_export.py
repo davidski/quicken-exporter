@@ -179,7 +179,6 @@ CREATE TABLE securities (
     name TEXT NOT NULL,
     symbol TEXT,
     uses_average_cost INTEGER NOT NULL DEFAULT 0 CHECK (uses_average_cost IN (0, 1)),
-    security_type_index INTEGER,
     security_type_code INTEGER,
     security_type TEXT,
     asset_class_code INTEGER,
@@ -913,7 +912,7 @@ def write_transactions(
         connection.executemany(
             "INSERT INTO metadata(key, value) VALUES (?, ?)",
             [
-                ("schema_version", "91"),
+                ("schema_version", "92"),
                 ("export_date", dt.date.today().isoformat()),
             ]
             + ([("source_name", source_name)] if source_name else [])

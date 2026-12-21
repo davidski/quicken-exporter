@@ -919,7 +919,6 @@ def _security_record_columns(directory: Path, strings: dict[int, str]) -> list[d
         rows.append(
             {
                 "qdb_security_ref": security_ref,
-                "security_type_index": record[0xB3],
                 "security_type_code": type_code,
                 "security_type": type_label,
                 "asset_class_code": asset_class,
@@ -1615,8 +1614,7 @@ def write_qdb_security_prices_to_sqlite(
                 security_count += 1
         # Older sidecars have no 0xf2 record, so these columns stay NULL.
         connection.executemany(
-            """UPDATE securities SET security_type_index = :security_type_index,
-                   security_type_code = :security_type_code, security_type = :security_type,
+            """UPDATE securities SET security_type_code = :security_type_code, security_type = :security_type,
                    asset_class_code = :asset_class_code, asset_class = :asset_class,
                    cusip_id = :cusip_id,
                    is_watched = :is_watched, is_hidden = :is_hidden,

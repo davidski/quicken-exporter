@@ -6,7 +6,7 @@ What the export database contains. The source of truth is `SCHEMA` in
 The home inventory export is a separate database. See
 [qhi-sqlite-schema.md](qhi-sqlite-schema.md).
 
-Current `schema_version`: **91**. Every export has the same tables. The
+Current `schema_version`: **92**. Every export has the same tables. The
 saved-report tables are empty when the source has no saved reports. Schema
 changes in each release are listed in the [changelog](../CHANGELOG.md).
 
@@ -352,7 +352,6 @@ possible.
 | `name`, `symbol` | Full name and ticker. |
 | `security_type` | Type label (see the table below). |
 | `security_type_code` | Quicken's type code for `security_type`. |
-| `security_type_index` | Quicken's raw type index. Use `security_type` instead. |
 | `asset_class`, `asset_class_code` | Asset class label and code. The labels are Quicken's US ones. Other country profiles may differ. |
 | `cusip_id` | The Security List's CUSIP field, which may hold a CUSIP, a ticker or another ID. |
 | `bond_type`, `bond_type_code` | Bond type for `Bond` and `US Savings Bond` securities, otherwise `NULL`. Labels: Corporate (0), Fannie Mae (1), Freddie Mac (2), Ginnie Mae (3), Municipal (4), Treasury Bill (5), Treasury Bond (6), Treasury Note (7), Other (8), Zero Coupon (9). An unlisted code keeps `bond_type_code` with a `NULL` label. Quicken stores 0 (Corporate) as the default, so 0 on a bond may be unset. Needs `security_type_code`. |

@@ -109,7 +109,7 @@ timestamp as a substitute.
 `source_as_of` is the source QDF's modification time: use it to say
 how fresh the data is, and report it as unavailable when absent.
 
-`schema_version` identifies the export; this reference describes 91. Tables
+`schema_version` identifies the export; this reference describes 92. Tables
 are `STRICT`; a `malformed database schema` error means the reader's SQLite is
 older than 3.37. The saved-report tables always exist (empty without
 reports). Native account handles appear only when the QDF
@@ -383,7 +383,7 @@ Lot rules for `investment_transactions`:
 `securities` also has `is_watched`, `is_hidden`, `download_quotes`,
 `asset_class_code`/`asset_class` (US labels; the code is authoritative), and
 `security_type` (label from the code qaccess returns; NULL when unresolved, zero, or
-unknown; `security_type_code` is the code and `security_type_index` the raw byte). These
+unknown; `security_type_code` is the code). These
 are NULL for extracts without the 0x0f2 record.
 
 `securities.underlying_security_id` (→ `securities.id`) names the stock under an ESPP or

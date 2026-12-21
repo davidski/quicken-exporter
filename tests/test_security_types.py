@@ -55,20 +55,19 @@ def test_columns_from_record_and_sidecar(tmp_path):
     _write_extract(tmp_path, records, rows)
     decoded = {
         row["qdb_security_ref"]: (
-            row["security_type_index"],
             row["security_type_code"],
             row["security_type"],
         )
         for row in _security_record_columns(tmp_path, {})
     }
     assert decoded == {
-        1: (7, 7, "Stock"),
-        2: (4, 4, "Emp. Stock Opt."),
-        3: (0, None, None),
-        4: (9, None, None),
-        5: (12, 99, None),
-        6: (3, None, None),
-        7: (2, None, None),
+        1: (7, "Stock"),
+        2: (4, "Emp. Stock Opt."),
+        3: (None, None),
+        4: (None, None),
+        5: (99, None),
+        6: (None, None),
+        7: (None, None),
     }
 
 
