@@ -27,7 +27,7 @@ description: "Use when answering questions from a Quicken SQLite extract (QUICKE
    - `export_date` is the date the database was
      written. `source_as_of` is the source QDF's modification time. Neither is
      the end of the data's date coverage.
-   - If `schema_version` is not 90, say that this skill's table and column
+   - If `schema_version` is not 91, say that this skill's table and column
      names may not match, and check the actual schema before every query.
 4. **Use the right ledger.** Use `transactions` as the register-first surface
    for ordinary analysis and `transactions.payee` for displayed payees. Use
@@ -123,7 +123,7 @@ before using them and report deliberate differences:
   transfers need the separate split diagnostic in the reference;
   never add the two counts)
 
-**This skill describes `schema_version` 90.** The saved-report tables always
+**This skill describes `schema_version` 91.** The saved-report tables always
 exist and are empty when the source has none. Rows have no guaranteed order,
 so always use `ORDER BY`. Tables are `STRICT` and need SQLite 3.37 or later. Native exports fill `transactions.tag` and
 `transaction_splits.tag` from the `tags` catalog. The catalog includes `qdb_handle`,

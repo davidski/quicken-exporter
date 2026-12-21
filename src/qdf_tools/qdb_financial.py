@@ -111,8 +111,15 @@ ACCOUNT_TYPE_NAMES = {
 }
 ACCOUNT_SUBTYPES = {
     (0, 1): "Savings",
+    (2, 1): "Customer Invoices",
     (2, 3): "House",
     (2, 5): "Vehicle",
+    (2, 6): "Home Inventory",
+    (2, 7): "Estimates",
+    (2, 10): "Tax Impact",
+    (2, 11): "Tax Impact",
+    (4, 1): "Vendor Invoices",
+    (4, 3): "Sales Tax",
     (5, 0): "Brokerage",
     (5, 1): "401(k)",
     (5, 2): "IRA",
@@ -383,7 +390,7 @@ def write_qdb_account_status_to_sqlite(
             if not 0 <= account_subtype <= 255:
                 raise ValueError(f"invalid account subtype for handle {handle}")
             subtype = ACCOUNT_SUBTYPES.get((native_code, account_subtype))
-            if native_code == 2 and subtype:
+            if subtype in ("House", "Vehicle"):
                 account_type = subtype
             ira_type = deferred = single_fund = credit_limit = None
             if reader.fieldnames == extended:
