@@ -586,12 +586,17 @@ ORDER BY i.transaction_date, i.id;
 
 Investment amounts and transfer names:
 
-- `transactions.amount` on an investment row with a security is the cash
-  magnitude with its direction: in native exports, `Bought`, `SoldX`, and
-  `Removed` are negative or zero; other security actions (`Sold`, `BoughtX`,
-  `Added`, dividends) are never negative. Cash-only rows keep the register sign. Use it for cash effects.
+- `transactions.amount` on an investment row is the register amount, as the
+  register shows it: in native exports, `Bought`, `SoldX`, and `Removed` are
+  negative or zero; other security actions (`Sold`, `BoughtX`, `Added`,
+  dividends) are never negative. It is not the cash effect: a reinvested
+  dividend or a transfer-funded purchase has a nonzero amount but leaves cash
+  unchanged.
 - `investment_transactions.transaction_amount` is Quicken's native signed
   amount. It is not the cash effect for `SoldX`, `Removed`, `Added`, or `BoughtX`.
+- The account's cash effect is the sum of the three cash legs below. Register
+  rows with no linked investment row are ordinary cash rows: count their
+  `amount_cents` once. See the daily cash-effect query after this list.
 - `cash_basis_leg`, `cash_remainder_leg` and `cash_transfer_leg` split the
   row's cash effect the way Quicken's Investment Transactions report does:
   basis paid or received, then gain, dividend, income or plain cash, then the
@@ -612,6 +617,28 @@ Investment amounts and transfer names:
   for the row's own account, so compare it with `account_id` when that matters.
   The handle and `transfer_qdb_register_ref` are the cash-transfer link and are
   `NULL` when the row has none; they never link the legs of a share transfer.
+
+Daily cash effect per investment account. It equals the day's change in
+`investment_account_balance_periods.cash_balance_cents`. Report a day with
+`rows_missing_legs > 0` as incomplete, not as its sum.
+
+```sql
+WITH flows AS (
+  SELECT t.account_id, t.transaction_date,
+         CASE WHEN i.id IS NULL THEN t.amount_cents
+              ELSE i.cash_basis_leg_cents + i.cash_remainder_leg_cents
+                   + i.cash_transfer_leg_cents END AS cash_cents
+  FROM transactions AS t
+  JOIN accounts AS a ON a.id = t.account_id AND a.account_type = 'Investing'
+  LEFT JOIN investment_transactions AS i ON i.transaction_id = t.id
+)
+SELECT account_id, transaction_date,
+       sum(cash_cents) AS cash_cents,
+       count(*) - count(cash_cents) AS rows_missing_legs
+FROM flows
+GROUP BY account_id, transaction_date
+ORDER BY account_id, transaction_date;
+```
 
 For FI/register reconciliation, join only through the recorded register link:
 

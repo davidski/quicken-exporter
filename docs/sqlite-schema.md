@@ -426,7 +426,7 @@ Investment register actions.
 | `security_id` | → `securities.id`. `NULL` for cash-only actions. |
 | `shares`, `price` | Shares and price. |
 | `investment_amount` | Effect on the investment side. On share transfers this is the market value on the transfer date, not the basis. |
-| `transaction_amount` | Quicken's signed cash amount. For `SoldX`, `Removed`, `Added` and `BoughtX` this isn't the effect on cash. Use `transactions.amount`. |
+| `transaction_amount` | Quicken's signed cash amount. For `SoldX`, `Removed`, `Added` and `BoughtX` this isn't the effect on cash. Neither is `transactions.amount`, the register amount. The cash effect is the sum of the three `cash_*_leg` columns. |
 | `native_cash_balance` | Quicken's running cash balance after this row. |
 | `backfill_pair_ref`, `is_backfill_cash` | Pair the cash leg Quicken adds for some actions with its partner. |
 | `transfer_qdb_register_ref` | `transactions.qdb_register_ref` of the other leg of a cash transfer (`XIn`, `XOut`, `BoughtX`, `SoldX` and similar). `NULL` when the row has none. |
