@@ -76,8 +76,16 @@ $bundleFiles = @(
     @{ Source = 'demos\README.md'; Target = 'demos\README.md' },
     @{ Source = 'demos\dashboard.html'; Target = 'demos\dashboard.html' },
     @{ Source = 'demos\wrapped.html'; Target = 'demos\wrapped.html' },
+    @{ Source = 'demos\register.html'; Target = 'demos\register.html' },
     @{ Source = 'demos\vendor\sql-wasm-inline.js'; Target = 'demos\vendor\sql-wasm-inline.js' },
-    @{ Source = 'demos\vendor\sql.js-LICENSE.txt'; Target = 'demos\vendor\sql.js-LICENSE.txt' }
+    @{ Source = 'demos\vendor\sql.js-LICENSE.txt'; Target = 'demos\vendor\sql.js-LICENSE.txt' },
+    @{ Source = 'demos\vendor\fonts\bricolage-grotesque-latin-500-normal.woff2'; Target = 'demos\vendor\fonts\bricolage-grotesque-latin-500-normal.woff2' },
+    @{ Source = 'demos\vendor\fonts\bricolage-grotesque-latin-700-normal.woff2'; Target = 'demos\vendor\fonts\bricolage-grotesque-latin-700-normal.woff2' },
+    @{ Source = 'demos\vendor\fonts\instrument-sans-latin-400-normal.woff2'; Target = 'demos\vendor\fonts\instrument-sans-latin-400-normal.woff2' },
+    @{ Source = 'demos\vendor\fonts\instrument-sans-latin-500-normal.woff2'; Target = 'demos\vendor\fonts\instrument-sans-latin-500-normal.woff2' },
+    @{ Source = 'demos\vendor\fonts\instrument-sans-latin-600-normal.woff2'; Target = 'demos\vendor\fonts\instrument-sans-latin-600-normal.woff2' },
+    @{ Source = 'demos\vendor\fonts\bricolagegrotesque-OFL.txt'; Target = 'demos\vendor\fonts\bricolagegrotesque-OFL.txt' },
+    @{ Source = 'demos\vendor\fonts\instrumentsans-OFL.txt'; Target = 'demos\vendor\fonts\instrumentsans-OFL.txt' }
 )
 # Every Python module of the package, so a new module cannot be left out.
 $bundleFiles += Get-ChildItem -LiteralPath (Join-Path $exportRoot 'src\qdf_tools') -Filter '*.py' -File |
@@ -157,9 +165,9 @@ assumes the matching x86 Quicken DLL set. The Python materializer remains
 source-based and is run through uv run --script; it is included under
 QdfExport\scripts and QdfExport\src.
 
-To explore an export, open QdfExport\demos\dashboard.html or
-QdfExport\demos\wrapped.html in a browser and choose the SQLite file. Keep
-the vendor folder beside the pages. Updates replace the whole folder.
+To explore an export, open QdfExport\demos\dashboard.html,
+QdfExport\demos\wrapped.html or QdfExport\demos\register.html in a browser
+and choose the SQLite file. Keep the vendor folder beside the pages. Updates replace the whole folder.
 
 The standalone Home Inventory exporter is also included as
 QdfExport\scripts\export_qhi_sqlite.py and reads QHI.IDB without Quicken DLLs.
