@@ -3298,7 +3298,7 @@ def write_qdb_transaction_downloads_to_sqlite(
                     account_ids[handle] = account_id
 
             register_ref = canonical_to_register.get(internal_id)
-            link_method = "0x096" if register_ref in register_rows else None
+            link_method = "quicken" if register_ref in register_rows else None
             if register_ref not in register_rows:
                 fit_id = transaction.fit_id or transaction.number
                 candidates = [
@@ -3310,7 +3310,7 @@ def write_qdb_transaction_downloads_to_sqlite(
                 ]
                 if len(candidates) == 1:
                     register_ref = candidates[0]
-                    link_method = "FITID/0x086"
+                    link_method = "fitid_match"
                 else:
                     register_ref = None
             register_transaction_id = (
