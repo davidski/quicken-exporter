@@ -734,7 +734,7 @@ payment.
 | `record_qid` | Primary key. Not in date order. |
 | `loan_id` | → `loans.id`. |
 | `effective_date` | Date the rate or payment takes effect. The earliest row is the initial rate, which may be dated after the opening date (at the first payment due after the loan was set up). |
-| `rate_percent` | 6.8 means 6.8%. |
+| `rate_percent` | Annual interest rate from this date, in percent as entered in Quicken: 6.8 means 6.8%, not 0.068. Stored as a floating-point `REAL`, so compare it with a tolerance rather than `=`. `loans.compounding_period` says how it compounds. |
 | `payment_cents` | Payment from that date. |
 
 #### `loan_payment_splits`
