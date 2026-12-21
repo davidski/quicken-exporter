@@ -573,14 +573,18 @@ and `market_value` per period. Primary key
 
 Saved paycheck definitions and their lines. Decoded from Quicken 27.1 only.
 
-| `paychecks` column | Meaning |
+#### `paychecks`
+
+| Column | Meaning |
 |---|---|
 | `qdb_handle` | Primary key. The paycheck ID that budgets and register rows refer to. It can equal an unrelated category or account handle. |
 | `record_qid` | Quicken's paycheck record ID. |
 | `name` | Paycheck name. |
 | `gross_amount` | Sum of lines with `line_type = 1`, or the stored gross when there are no lines. |
 
-| `paycheck_splits` column | Meaning |
+#### `paycheck_splits`
+
+| Column | Meaning |
 |---|---|
 | `paycheck_qdb_handle`, `line_number` | Paycheck and line position. Primary key. |
 | `target_kind` | `account`, `category` or `unresolved`. Generated from `account_id` and `category_id`, so it changes to `unresolved` when the target row is deleted. Not the integer `budgets.target_kind`. |
@@ -654,7 +658,9 @@ its register, dated the day it was set up. It holds the principal of the
 payments Quicken assumed were made since the opening date, and it is not a
 payment.
 
-| `loans` column | Meaning |
+#### `loans`
+
+| Column | Meaning |
 |---|---|
 | `id` | Primary key. |
 | `account_id` | → `accounts.id` of the loan account. |
@@ -670,7 +676,9 @@ payment.
 | `pay_from_account_id` | → `accounts.id` the payment comes from. |
 | `record_qid` | Quicken's loan record ID. Unique. |
 
-| `loan_rate_changes` column | Meaning |
+#### `loan_rate_changes`
+
+| Column | Meaning |
 |---|---|
 | `record_qid` | Primary key. Not in date order. |
 | `loan_id` | → `loans.id`. |
@@ -678,7 +686,9 @@ payment.
 | `rate_percent` | 6.8 means 6.8%. |
 | `payment_cents` | Payment from that date. |
 
-| `loan_payment_splits` column | Meaning |
+#### `loan_payment_splits`
+
+| Column | Meaning |
 |---|---|
 | `loan_id`, `line_number` | Primary key. |
 | `account_id`, `category_id` | The line's target. |
