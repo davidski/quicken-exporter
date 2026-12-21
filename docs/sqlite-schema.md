@@ -140,7 +140,7 @@ One row per Quicken account, including closed and hidden ones.
 | `id` | Primary key. |
 | `name` | Account name. Unique. |
 | `account_type` | `Investing`, `Banking`, `Credit Card`, `Loan`, `Asset`, `Vehicle`, `House` or `Cash`. `NULL` when Quicken records no type, as for an account known only as a transfer target. |
-| `account_subtype` | Banking: `Savings`. Asset: `Customer Invoices`, `House`, `Vehicle`, `Home Inventory`, `Estimates` or `Tax Impact` (a tax-advantaged spending account such as an FSA). Loan: `Vendor Invoices` or `Sales Tax`. Investing: `Brokerage`, `401(k)`, `IRA`, `DRIP` or `529`. Otherwise `NULL`. |
+| `account_subtype` | Banking: `Savings`<br>Asset: `Customer Invoices`, `House`, `Vehicle`, `Home Inventory`, `Estimates` or `Tax Impact` (a tax-advantaged spending account such as an FSA)<br>Loan: `Vendor Invoices` or `Sales Tax`<br>Investing: `Brokerage`, `401(k)`, `IRA`, `DRIP` or `529`<br>Otherwise `NULL` |
 | `ira_type` | For IRA accounts: `Unspecified`, `Traditional`, `Roth`, `Coverdell ESA`, `Keogh`, `SEP` or `SIMPLE`. |
 | `is_tax_deferred` | Quicken's tax-deferred setting. |
 | `is_single_mutual_fund` | Account holds a single mutual fund. |
