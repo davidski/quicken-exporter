@@ -2022,3 +2022,16 @@ def test_same_day_quote_beats_transaction_price(tmp_path):
             ("2024-01-31", "10.00000000"),
             ("2024-02-05", "10.20000000"),
         ]
+
+
+def test_account_description(tmp_path):
+    destination = _account_status_export(tmp_path, 3, 0, "\t0\t0\t0")
+    status = tmp_path / "qdb-account-status.tsv"
+    header, row = status.read_text(encoding="utf-8").splitlines()
+    status.write_text(f"{header}\tdescription\n{row}\tEveryday spending card\n", encoding="utf-8")
+
+    assert write_qdb_account_status_to_sqlite(tmp_path, destination) == 1
+    with sqlite3.connect(destination) as db:
+        assert db.execute("SELECT description FROM accounts").fetchone() == (
+            "Everyday spending card",
+        )

@@ -27,7 +27,7 @@ description: "Use when answering questions from a Quicken SQLite extract (QUICKE
    - `export_date` is the date the database was
      written. `source_as_of` is the source QDF's modification time. Neither is
      the end of the data's date coverage.
-   - If `schema_version` is not 92, say that this skill's table and column
+   - If `schema_version` is not 93, say that this skill's table and column
      names may not match, and check the actual schema before every query.
 4. **Use the right ledger.** Use `transactions` as the register-first surface
    for ordinary analysis and `transactions.payee` for displayed payees. Use
@@ -49,7 +49,8 @@ description: "Use when answering questions from a Quicken SQLite extract (QUICKE
      those classes, remove only that predicate.
    - Use `account_subtype`, `ira_type` and `is_tax_deferred`
      instead of guessing from account names. Credit card limits are in
-     `credit_limit_cents`. See the schema reference for missing values.
+     `credit_limit_cents`, and the user's account description in
+     `description`. See the schema reference for missing values.
    - `is_positions_only = 1` investment accounts take holdings from
      reported positions; share and cost figures computed from their
      transactions may not match Quicken. `fi_bid` groups accounts by institution.
@@ -123,7 +124,7 @@ before using them and report deliberate differences:
   transfers need the separate split diagnostic in the reference;
   never add the two counts)
 
-**This skill describes `schema_version` 92.** The saved-report tables always
+**This skill describes `schema_version` 93.** The saved-report tables always
 exist and are empty when the source has none. Rows have no guaranteed order,
 so always use `ORDER BY`. Tables are `STRICT` and need SQLite 3.37 or later. Native exports fill `transactions.tag` and
 `transaction_splits.tag` from the `tags` catalog. The catalog includes `qdb_handle`,

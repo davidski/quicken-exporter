@@ -4,7 +4,7 @@ This page describes the tables and views in the financial export database
 and how to query them. The home inventory export is a separate database: see
 [qhi-sqlite-schema.md](qhi-sqlite-schema.md).
 
-Current `schema_version`: **92**. Every export has the same tables. The
+Current `schema_version`: **93**. Every export has the same tables. The
 saved-report tables are empty when the source has no saved reports. Schema
 changes in each release are listed in the [changelog](../CHANGELOG.md).
 
@@ -165,6 +165,7 @@ One row per Quicken account, including closed and hidden ones.
 | `is_tax_deferred` | Quicken's tax-deferred setting. |
 | `is_single_mutual_fund` | Account holds a single mutual fund. |
 | `credit_limit_cents` | Credit card limit. 0 means no limit: Quicken stores no separate unset value. `NULL` for other accounts. |
+| `description` | The account description from Account Details, with line breaks and runs of spaces collapsed. `NULL` when empty. |
 | `fi_bid` | The institution's "Quicken BID" from its contact details. Not an OFX `FID`. A disconnected account may keep its last BID. |
 | `is_positions_only` | Investment account that uses positions-only (simple) tracking. `NULL` for other accounts. |
 | `is_reconciled` | Account has been reconciled at least once. |
