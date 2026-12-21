@@ -33,8 +33,8 @@ description: "Use when answering questions from a Quicken SQLite extract (QUICKE
    for ordinary analysis and `transactions.payee` for displayed payees. Use
    `transaction_downloads` only for download-specific data or explicit reconciliation
    through `register_transaction_id`; use `investment_transactions` for native
-   shares, prices, types, and transfer metadata, and `transactions.amount` for the
-   cash effect of investment rows. Never union or deduplicate these families by
+   shares, prices, types, and transfer metadata, and its three cash legs for the
+   cash effect of investment rows (see Investment flows). Never union or deduplicate these families by
    date and amount.
 5. **Keep identifiers distinct.** Join through the `*_id` foreign keys, such
    as `investment_transactions.transfer_account_id` → `accounts.id`. Native
@@ -144,9 +144,15 @@ account/date. See the reference for the SQL pattern and position lookup.
 
 ## Investment flows and performance
 
-For cash effects, use `transactions.amount` on investment rows: in native exports,
-`Bought`, `SoldX`, and `Removed` are negative or zero. `investment_transactions.transaction_amount`
-is not the cash effect for `SoldX`, `Removed`, `Added`, or `BoughtX`.
+For an investment account's cash effect, sum `cash_basis_leg_cents +
+cash_remainder_leg_cents + cash_transfer_leg_cents` on rows linked to
+`investment_transactions`, and use `transactions.amount_cents` only for register
+rows with no linked investment row. A linked row with a `NULL` leg makes the
+total incomplete: report it. Neither `transactions.amount` (the register amount:
+nonzero on reinvestments and transfer-funded purchases that leave cash
+unchanged) nor `investment_transactions.transaction_amount` is the cash effect.
+The reference has the daily query, which matches the change in
+`investment_account_balance_periods.cash_balance`.
 
 For lots, an `Added` row's acquired date is `COALESCE(acquired_date,
 transaction_date)` and its basis is `cost_basis_amount`. A `Removed` row with
@@ -192,7 +198,7 @@ start and end dates. Also check for:
 | Summing the `--Split--` parent and its split rows | Sum split rows; use the transaction row only when unsplit |
 | Adding parent rollup budget rows to their children | Exclude `is_parent_rollup = 1` unless `is_whole_parent = 1` |
 | Matching categories by name prefix | Walk `categories.parent_id` |
-| Using `investment_transactions.transaction_amount` as cash | Use `transactions.amount` on the investment row |
+| Using `transactions.amount` or `transaction_amount` as investment cash | Sum the three `cash_*_leg_cents`; register amount only for unlinked rows |
 | Joining across exports on `qdb_handle` | Join on `accounts.id`; handles change between exports |
 | Reading `export_date` as the end of the data | Check `MAX(transaction_date)` for coverage |
 | Treating `NULL` flags, dates or prices as false or zero | Report them as unknown |
