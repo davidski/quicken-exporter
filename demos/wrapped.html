@@ -114,7 +114,7 @@ $('file').addEventListener('change',async e=>{
   const names=new Set(rows("SELECT name FROM sqlite_master WHERE type IN('table','view')").map(r=>r.name));
   if(!names.has('metadata'))throw Error('This is not a Quicken exporter database: metadata table is missing.');
   meta=Object.fromEntries(rows('SELECT key,value FROM metadata').map(r=>[r.key,r.value]));
-  if(!['78','79','80','81','82','83','84','85','86','87','88','89','90','91'].includes(meta.schema_version))throw Error(`Unsupported exporter schema version ${meta.schema_version||'(missing)'}; this page requires version 78 to 91.`);
+  if(!['78','79','80','81','82','83','84','85','86','87','88','89','90','91','92'].includes(meta.schema_version))throw Error(`Unsupported exporter schema version ${meta.schema_version||'(missing)'}; this page requires version 78 to 92.`);
   cats=new Map(rows('SELECT id,name,parent_id,group_name FROM categories').map(c=>[c.id,c]));
   setup();status(`Loaded ${f.name}: ${Number(meta.transaction_count||0).toLocaleString()} transactions, exported ${meta.export_date||'(unknown date)'}.`);
  }catch(err){status(err.message,true)}
