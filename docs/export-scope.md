@@ -23,6 +23,8 @@ column for one of these is a design decision, not a gap.
   dates, coupon frequency and credit rating are left out. The `securities`
   table in [the SQLite schema](sqlite-schema.md#securities) lists the security
   fields that are exported.
+- **Report folders.** The folders that saved reports are filed under in the
+  Reports menu are left out. Saved reports and their settings are exported.
 - **Other features.** Savings goals, financial planners, online banking
   connection settings, and business and rental features are left out.
 
