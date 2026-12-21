@@ -1362,7 +1362,7 @@ def test_download_links_to_the_one_fitid_register_row_in_its_account_with_its_am
         assert db.execute(
             "SELECT qdb_internal_id, qdb_register_ref, link_method FROM transaction_downloads "
             "ORDER BY 1"
-        ).fetchall() == [(1, 9001, "FITID/0x086"), (2, 9003, "FITID/0x086")]
+        ).fetchall() == [(1, 9001, "fitid_match"), (2, 9003, "fitid_match")]
 
 
 def test_parse_qdb_financial_extract_uses_fitid_register_category_and_transfer(tmp_path):

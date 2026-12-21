@@ -4,7 +4,7 @@ This page describes the tables and views in the financial export database
 and how to query them. The home inventory export is a separate database: see
 [qhi-sqlite-schema.md](qhi-sqlite-schema.md).
 
-Current `schema_version`: **93**. Every export has the same tables. The
+Current `schema_version`: **94**. Every export has the same tables. The
 saved-report tables are empty when the source has no saved reports. Schema
 changes in each release are listed in the [changelog](../CHANGELOG.md).
 
@@ -372,7 +372,7 @@ possible.
 | `account_id` | → `accounts.id`. |
 | `register_transaction_id` | → `transactions.id` of the matched register row, or `NULL`. |
 | `transaction_date`, `amount`, `payee`, `fit_id` | As downloaded. |
-| `link_method` | How the match was made: `FITID/0x086`, `0x096`, or `NULL` when unmatched. |
+| `link_method` | How the match was made: `quicken` (Quicken recorded the link), `fitid_match` (the only register row in the same account with the same FITID and amount), or `NULL` when unmatched. |
 | `qdb_internal_id`, `qdb_register_ref` | Quicken's IDs. `qdb_internal_id` is unique. |
 
 ### `securities`
