@@ -298,6 +298,7 @@ chose (specific ID): `acquisition_transaction_id` and `closing_transaction_id`
 splits) and `shares_in_close_terms` (the sell's terms; per sell they sum to
 its share count). Sells with no rows were matched FIFO, or at average cost
 when `securities.uses_average_cost` = 1 (probable meaning), at report time.
+FIFO skips shares that stored matches claim, including matches on later sells.
 `security_open_lots` holds the replayed open lots (see below).
 
 `security_open_lots` has one row per open lot as of the export:

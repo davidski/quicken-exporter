@@ -1769,6 +1769,17 @@ def _capital_gains_for_security(
         """,
         (account_id, end, security_id, underlying_id),
     ).fetchall()
+    # Quicken sets aside every stored lot assignment, whatever its date, before it
+    # matches FIFO: lot terms each assignment still has to take, by acquisition.
+    claims: dict[int, Decimal] = {}
+    close_refs = [row[0] for row in rows if row[3] in CAPITAL_GAINS_CLOSES and row[0] is not None]
+    if close_refs:
+        for lot_id, lot_terms in connection.execute(
+            "SELECT acquisition_transaction_id, shares_in_lot_terms FROM security_lot_sales "
+            f"WHERE closing_transaction_id IN ({', '.join('?' * len(close_refs))})",
+            close_refs,
+        ):
+            claims[lot_id] = claims.get(lot_id, Decimal(0)) + abs(Decimal(str(lot_terms)))
     lots: dict[int, _Lot] = {}
     # Shares and basis that earlier closes took from an acquisition not yet reached.
     borrowed: dict[int, tuple[Decimal, Decimal]] = {}
@@ -1852,13 +1863,17 @@ def _capital_gains_for_security(
                     share_basis = lot.original_basis * abs(lot_terms) / lot.original_shares
                     basis_to_remove = lot_share_basis
                 else:
-                    taken = min(lot.shares, remaining)
+                    free = lot.shares - claims.get(lot_id, Decimal(0)) * lot.split_factor
+                    if free <= _SHARE_EPSILON:
+                        continue
+                    taken = min(free, remaining)
                     used = taken
                     lot_share_basis = lot.basis * used / lot.shares
                     share_basis = average * taken if uses_average_cost else lot_share_basis
                     basis_to_remove = share_basis
                 allocated_basis += share_basis
                 if explicit:
+                    claims[lot_id] = claims.get(lot_id, Decimal(0)) - abs(lot_terms)
                     # The stored entry gives both units; the replay's split factor checks them.
                     lot_units, close_units = abs(lot_terms), taken
                     if used < taken - _SHARE_EPSILON:

@@ -493,7 +493,7 @@ missing row as "no close".
 | `close_date` | Date of the close. |
 | `shares_in_lot_terms` | Shares taken, in the acquisition's units, before any later split. |
 | `shares_in_close_terms` | The same shares in the closing transaction's units, after splits. For each close they add up to its share count. |
-| `match_source` | `specific` for a stored lot match, `fifo` when the replay chose the lot first in, first out. Average-cost securities also consume lots first in, first out. |
+| `match_source` | `specific` for a stored lot match, `fifo` when the replay chose the lot first in, first out, skipping shares that stored matches claim, including matches on later sells. Average-cost securities also consume lots first in, first out. |
 | `basis_method` | `average` for an average-cost security, `lot` otherwise. |
 | `close_kind` | `sold` (`Sold`, `SoldX`), `removed` (a `Removed` that is not a share transfer, such as a fund conversion entered as shares out) or `transfer_out` (a `Removed` that moves the shares to another account). Capital Gains reports leave out `transfer_out`. |
 | `discrepancy` | `NULL` normally. `over_assigned`: the stored match takes more shares than the lot still had open. `split_units`: the stored match's two share units disagree with the splits in the history. Both come from `specific` rows. |

@@ -61,6 +61,26 @@ def test_specific_match_is_marked_specific(book):
     ]
 
 
+def test_fifo_skips_shares_a_later_specific_sale_claims(book):
+    # Quicken sets aside every stored lot assignment, whatever its date, before FIFO.
+    small = book.add(1, 1, "2026-02-06", "Bought", "10", "-100.00")
+    large = book.add(1, 1, "2026-02-06", "Bought", "100", "-2000.00")
+    claim = book.add(1, 1, "2026-02-23", "Sold", "-10", "250.00")
+    fifo = book.add(1, 1, "2026-02-10", "Sold", "-5", "125.00")
+    book.db.execute(
+        "INSERT INTO security_lot_sales VALUES (?, 0, 0, ?, '2026-02-23', '10', '10')",
+        (small, claim),
+    )
+    book.position(1, 1, "95")
+
+    assert _closes(book) == [
+        (large, fifo, "2026-02-10", "5.00000000", "5.00000000", "fifo", "lot", "sold", None),
+        (small, claim, "2026-02-23", "10.00000000", "10.00000000", "specific", "lot", "sold",
+         None),
+    ]  # fmt: skip
+    assert _coverage(book) == [(1, 1, 1, 2, None)]
+
+
 def test_split_reports_both_units(book):
     lot = book.add(1, 1, "2024-01-10", "Bought", "10", "-100.00")
     book.add(1, 1, "2024-06-10", "StkSplit", "3")
