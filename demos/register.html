@@ -50,7 +50,7 @@ summary { cursor: pointer; font-family: var(--display); font-weight: 500; color:
 #empty p { margin-top: 16px; line-height: 1.6; }
 
 header { position: sticky; top: 0; z-index: 2; display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 8px 32px;
-  padding: 24px 24px 12px; background: color-mix(in srgb, var(--paper) 95%, transparent); backdrop-filter: blur(6px); border-bottom: 2px solid var(--navy); }
+  padding: 24px 24px 12px; background: var(--paper); border-bottom: 2px solid var(--navy); }
 #title, #ending { font-size: 30px; }
 #sub { margin: 8px 0 0; font-size: 14px; color: var(--muted); }
 #ending { margin: 0; font-family: var(--display); font-weight: 500; line-height: 1; color: var(--navy); }
@@ -259,7 +259,7 @@ function renderRegister(id) {
       ${amt(s.amount_cents < 0 ? s.amount_cents : 0)}${amt(s.amount_cents > 0 ? s.amount_cents : 0)}<td></td>
     </tr>`).join('')}`;
   }).join('');
-  document.documentElement.style.setProperty('--hdr', document.querySelector('header').offsetHeight + 'px');
+  document.documentElement.style.setProperty('--hdr', (document.querySelector('header').getBoundingClientRect().height - 1) + 'px');
   $('q').value = ''; filter();
   $('scroller').scrollTop = 1e9; // newest at the bottom, like Quicken
 }
