@@ -311,7 +311,9 @@ def test_write_qdb_account_status_to_sqlite(tmp_path):
 def test_write_qdb_account_status_materializes_native_catalog_accounts(tmp_path):
     destination = tmp_path / "export.sqlite"
     write_transactions(destination, [])
-    write_catalog(tmp_path, (9, 6, "Main Home"), (10, 6, "Car One"))
+    write_catalog(
+        tmp_path, (9, 6, "Main Home"), (10, 6, "Car One"), (11, 6, "Stuff"), (12, 7, "Owed Tax")
+    )
     (tmp_path / "qdb-account-status.tsv").write_text(
         "qdb_handle\taccount_type\taccount_subtype\tis_closed\tis_separate\tis_hidden_in_bar\tis_hidden_in_list\n"
         "9\t2\t3\t0\t0\t0\t0\n"
@@ -329,20 +331,29 @@ def test_write_qdb_account_status_materializes_native_catalog_accounts(tmp_path)
 def test_write_qdb_account_status_classifies_asset_subtypes(tmp_path):
     destination = tmp_path / "export.sqlite"
     write_transactions(destination, [])
-    write_catalog(tmp_path, (9, 6, "Main Home"), (10, 6, "Car One"))
+    write_catalog(
+        tmp_path, (9, 6, "Main Home"), (10, 6, "Car One"), (11, 6, "Stuff"), (12, 7, "Owed Tax")
+    )
     (tmp_path / "qdb-account-status.tsv").write_text(
         "qdb_handle\taccount_type\taccount_subtype\tis_closed\tis_separate\t"
         "is_hidden_in_bar\tis_hidden_in_list\n"
         "9\t2\t3\t0\t0\t0\t0\n"
-        "10\t2\t5\t0\t0\t0\t0\n",
+        "10\t2\t5\t0\t0\t0\t0\n"
+        "11\t2\t6\t0\t0\t0\t0\n"
+        "12\t4\t3\t0\t0\t0\t0\n",
         encoding="utf-8",
     )
 
-    assert write_qdb_account_status_to_sqlite(tmp_path, destination) == 2
+    assert write_qdb_account_status_to_sqlite(tmp_path, destination) == 4
     with sqlite3.connect(destination) as db:
         assert db.execute(
-            "SELECT name, account_type FROM accounts ORDER BY qdb_handle"
-        ).fetchall() == [("Main Home", "House"), ("Car One", "Vehicle")]
+            "SELECT name, account_type, account_subtype FROM accounts ORDER BY qdb_handle"
+        ).fetchall() == [
+            ("Main Home", "House", "House"),
+            ("Car One", "Vehicle", "Vehicle"),
+            ("Stuff", "Asset", "Home Inventory"),
+            ("Owed Tax", "Loan", "Sales Tax"),
+        ]
 
 
 ACCOUNT_HEADER = (

@@ -109,7 +109,7 @@ timestamp as a substitute.
 `source_as_of` is the source QDF's modification time: use it to say
 how fresh the data is, and report it as unavailable when absent.
 
-`schema_version` identifies the export; this reference describes 90. Tables
+`schema_version` identifies the export; this reference describes 91. Tables
 are `STRICT`; a `malformed database schema` error means the reader's SQLite is
 older than 3.37. The saved-report tables always exist (empty without
 reports). Native account handles appear only when the QDF
@@ -138,6 +138,9 @@ exports of the same file.
 
 `accounts.account_type` is `Investing` for investment
 accounts. Use `account_subtype` for Brokerage, 401(k), IRA, DRIP or 529.
+Asset accounts keep `account_type = 'Asset'` for the Home Inventory,
+Tax Impact (FSA-style), Customer Invoices and Estimates subtypes; only House
+and Vehicle also set `account_type`.
 To reproduce Quicken's IRA test, also require `is_single_mutual_fund = 0`.
 Keep `ira_type = 'Unspecified'` distinct from Traditional, Roth and NULL.
 `is_tax_deferred` records Quicken's setting independently of the designation.
