@@ -23,7 +23,12 @@ For maintainers: the schema is defined by `SCHEMA` in
   enumerated text columns have `CHECK` constraints. A value that breaks any of these fails the
   export instead of reaching your queries.
 - **Rows have no guaranteed order.** Use `ORDER BY`. IDs are not stable
-  across exports.
+  across exports: join on them within one export, but don't save them. To
+  match a row across exports, use its name or its `qdb_*` identifiers.
+- **Split categories live in `transaction_splits`.** A split transaction's
+  categories are on its split rows, not on the transaction itself.
+- **Check `metadata.schema_version`** before reusing an old query. The schema
+  can change between exporter versions.
 - **Arrows mark links.** "→ `accounts.id`" means the column holds a
   foreign key to `accounts.id`. A few links are not declared as foreign keys,
   and their rows say so.
