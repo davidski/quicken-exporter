@@ -20,7 +20,8 @@ ask an AI agent questions about your finances.
 The exporter captures the following data from your Quicken QDF file:
 
 - **Transactions** - Spending and investment transactions, splits, categories,
-  tags, notes, flags, and attachments.
+  tags, notes, flags, and attachment details (the attachment files
+  themselves with `-ExportAttachments`).
 - **Accounts** - Account subtypes, IRA designations, tax-deferred and single
   mutual fund flags, credit card limits, reconciliations, and balance history.
 - **Investments** - Securities with types, asset classes, CUSIPs, price
@@ -68,7 +69,10 @@ source.
 > Each export replaces any existing database at the `-OutputSqlite` path.
 
 Download the [latest release](https://github.com/davidski/quicken-exporter/releases/latest),
-extract it to a stable location, import the module, and run an export:
+extract it to a stable location, import the module, and run an export. To
+check the download before extracting it, run
+`(Get-FileHash .\qdf-export-bundle.zip).Hash` after downloading and compare the
+result with the hash in `qdf-export-bundle.zip.sha256` on the release page.
 
 ```powershell
 Invoke-WebRequest -OutFile .\qdf-export-bundle.zip `
@@ -84,9 +88,9 @@ You now have a SQLite database containing your Quicken data.
 [run your own queries](#roll-your-own-queries), or
 [connect an AI agent](#using-ai-agents).
 
-To check the download before extracting it, run
-`(Get-FileHash .\qdf-export-bundle.zip).Hash` and compare the result with the
-hash in `qdf-export-bundle.zip.sha256` on the release page.
+For password-protected files, date ranges, attachment files
+(`-ExportAttachments`) and other settings, see
+[export options](docs/export-options.md).
 
 ### Running from a source checkout
 
@@ -103,31 +107,6 @@ This reads `C:\path\to\QData.QDF` and writes `output\quicken.sqlite`.
 The wrapper compiles the C# helpers from `scripts/windows` on demand. This
 uses the .NET Framework compiler included with Windows, so no additional installs
 are needed.
-
-### Export options
-
-These work with both `Export-QdfFinancial` from the bundle and the
-source-checkout wrapper.
-
-For a protected QDF, use `-PromptForPassword` or pass `-DatafilePassword` as a
-`SecureString`. The password goes to the helper through standard input, not the
-command line. `-KeepExtraction` preserves intermediates, and `-StartDate` and
-`-EndDate` limit the transaction window.
-
-Attachment metadata is always exported. The files themselves are written only
-with `-ExportAttachments`, to a directory beside the database:
-
-```powershell
-# Writes output\quicken.sqlite and output\quicken-attachments\<id>_<name>
-Export-QdfFinancial `
-  -QdfPath 'C:\path\to\QData.QDF' `
-  -OutputSqlite .\output\quicken.sqlite -ExportAttachments
-```
-
-Without it, the export logs a warning with the number of attachments left out
-and decrypts nothing. Exported attachment files are never deleted. If you
-delete an attachment in Quicken, remove its file from the export directory
-yourself.
 
 ## Explore your data
 
@@ -164,44 +143,23 @@ adjustment for your file.
 
 ### Roll your own queries
 
-The export is a plain SQLite file, so any SQLite client works: the `sqlite3`
-shell, DB Browser for SQLite, DuckDB, or Python's built-in `sqlite3` module.
+The export is a plain SQLite file, so any client built on SQLite 3.37 or later
+works: the `sqlite3` shell, DB Browser for SQLite, DuckDB, or Python's built-in
+`sqlite3` module.
 Open it read-only (`sqlite3 -readonly quicken.sqlite`) so a stray statement
 can't change it. The next export replaces the file anyway.
 
-[docs/sqlite-schema.md](docs/sqlite-schema.md) describes every table and view
-and ends with example queries. [docs/export-scope.md](docs/export-scope.md)
-lists Quicken data the export leaves out on purpose. A few conventions to know before writing your
-own:
-
-- Money is stored as exact decimal text (`-42.10`). Sum the `*_cents` columns
-  for exact totals, or use the `*_numeric` columns for sorting and comparing.
-- A split transaction's categories are in `transaction_splits`, not on the
-  transaction itself.
-- IDs change between exports, so don't save them. Join on names or the `qdb_*`
-  columns instead.
-- Check `metadata.schema_version` before reusing an old query. The schema can
-  change between exporter versions.
+[docs/sqlite-schema.md](docs/sqlite-schema.md) describes every table and view,
+the conventions to know before writing your own queries (exact money columns,
+splits, joins), and example queries.
+[docs/export-scope.md](docs/export-scope.md) lists Quicken data the export
+leaves out on purpose.
 
 ### Reproduce a saved report
 
-You can rerun a saved report against the exported DB. This should work for
-these report types:
-
-- Net Worth, Account Balances, Transaction, Current Budget, and Spending by
-  Category.
-- Itemized Categories, Itemized Payees, and Itemized Tags.
-- Cash Flow (graph), Income and Expense by Category, and Banking Summary.
-- Capital Gains, Investment Transactions, and Investment Performance.
-
-Limits of the investment reports:
-
-- Investment Transactions: the opening and closing balance rows use the
-  export's cash and market value, which can differ from Quicken's. Employee
-  stock option actions and Reminder rows are left out.
-- Investment Performance can differ from Quicken by a few cents.
-
-For example:
+You can rerun many Quicken saved reports, including Net Worth, Transaction,
+Spending by Category and Capital Gains, against the export. `Get-QdfReport`
+lists your saved reports and `Export-QdfReport` writes one as TSV, CSV or XLSX:
 
 ```powershell
 Import-Module 'C:\Tools\QdfExport\QdfExport.psd1'
@@ -212,15 +170,8 @@ Export-QdfReport `
   -Report 'Grocery expenses'
 ```
 
-You can also run the Python script directly. Add `--as-saved` to match a
-report Quicken opens with "View the report as I saved it": categories created
-after the report was saved are then left out.
-
-```sh
-uv run --script scripts/reproduce_qdb_report.py quicken.sqlite --list
-uv run --script scripts/reproduce_qdb_report.py quicken.sqlite report.xlsx \
-  --report 'Grocery expenses' --format xlsx
-```
+See [saved reports](docs/saved-reports.md) for the supported report types,
+their limitations, and the Python script for other platforms.
 
 ### Using AI agents
 
