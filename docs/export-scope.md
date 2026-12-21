@@ -12,6 +12,8 @@ column for one of these is a design decision, not a gap.
 - **Reconciliation statements.** The current statement and statement history
   are left out. `transactions.cleared` carries each transaction's
   reconciliation status.
+- **Payee addresses.** The mailing address on a check (the QIF `A` lines) and
+  the address book are contact details, not finances.
 - **Tax treatments and Tax Planner.** Quicken's tax treatment settings and Tax
   Planner data are left out. Factual retirement account types and tax-line
   labels are exported.
