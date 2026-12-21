@@ -1,5 +1,8 @@
 {
   "MD013": false,
+  "MD033": {
+    "allowed_elements": ["br"]
+  },
   "MD060": {
     "style": "aligned"
   }
