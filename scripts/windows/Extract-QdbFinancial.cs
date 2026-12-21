@@ -236,7 +236,7 @@ internal static class ExtractQdbFinancial
                 Path.Combine(outputDir, "qdb-account-status.tsv"), false,
                 new System.Text.UTF8Encoding(false)))
             {
-                writer.WriteLine("qdb_handle\taccount_type\taccount_subtype\tis_closed\tis_separate\tis_hidden_in_bar\tis_hidden_in_list\tira_type\tis_tax_deferred\tis_single_mutual_fund\tcredit_limit_cents");
+                writer.WriteLine("qdb_handle\taccount_type\taccount_subtype\tis_closed\tis_separate\tis_hidden_in_bar\tis_hidden_in_list\tira_type\tis_tax_deferred\tis_single_mutual_fund\tcredit_limit_cents\tdescription");
                 for (uint index = 0; index < (uint)count; index++)
                 {
                     var handle = nth(0x3f, unchecked((uint)db.ToInt32()), index);
@@ -280,7 +280,9 @@ internal static class ExtractQdbFinancial
                         (accountType == 5 && accountSubtype == 2 ? iraCode.ToString(CultureInfo.InvariantCulture) : "") + "\t" +
                         (taxDeferred != 0 ? "1" : "0") + "\t" +
                         (singleMutualFund ? "1" : "0") + "\t" +
-                        (accountType == 3 ? creditLimitCents.ToString(CultureInfo.InvariantCulture) : ""));
+                        (accountType == 3 ? creditLimitCents.ToString(CultureInfo.InvariantCulture) : "") + "\t" +
+                        // Account info +0x3B: the description (0x0a3 +0x1E), NUL-terminated ANSI.
+                        string.Join(" ", (Marshal.PtrToStringAnsi(IntPtr.Add(info, 0x3B)) ?? "").Split((char[])null, StringSplitOptions.RemoveEmptyEntries)));
                 }
             }
         }

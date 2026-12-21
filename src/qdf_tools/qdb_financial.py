@@ -363,7 +363,8 @@ def write_qdb_account_status_to_sqlite(
             "is_single_mutual_fund",
             "credit_limit_cents",
         ]
-        if reader.fieldnames not in (expected, extended):
+        described = extended + ["description"]
+        if reader.fieldnames not in (expected, extended, described):
             raise ValueError(f"unexpected {ACCOUNT_STATUS_NAME} header: {reader.fieldnames}")
         catalog_path = Path(source) / "qdb-type-080.bin"
         catalog_names = parse_qdb_account_names(catalog_path) if catalog_path.is_file() else {}
@@ -393,7 +394,8 @@ def write_qdb_account_status_to_sqlite(
             if subtype in ("House", "Vehicle"):
                 account_type = subtype
             ira_type = deferred = single_fund = credit_limit = None
-            if reader.fieldnames == extended:
+            description = row.get("description") or None
+            if reader.fieldnames != expected:
                 deferred = int(row["is_tax_deferred"])
                 single_fund = int(row["is_single_mutual_fund"])
                 if deferred not in (0, 1) or single_fund not in (0, 1):
@@ -429,6 +431,7 @@ def write_qdb_account_status_to_sqlite(
                 "UPDATE accounts SET "
                 "account_type = ?, account_subtype = ?, ira_type = ?, "
                 "is_tax_deferred = ?, is_single_mutual_fund = ?, credit_limit_cents = ?, "
+                "description = ?, "
                 "is_closed = ?, is_separate = ?, is_hidden = ?, "
                 "is_hidden_in_bar = ?, is_hidden_in_list = ? WHERE qdb_handle = ?",
                 (
@@ -438,6 +441,7 @@ def write_qdb_account_status_to_sqlite(
                     deferred,
                     single_fund,
                     credit_limit,
+                    description,
                     closed,
                     separate,
                     int(bool(hidden_bar or hidden_list)),

@@ -636,7 +636,7 @@ def write_extraction(
     status = [
         "qdb_handle\taccount_type\taccount_subtype\tis_closed\tis_separate\t"
         "is_hidden_in_bar\tis_hidden_in_list\tira_type\tis_tax_deferred\t"
-        "is_single_mutual_fund\tcredit_limit_cents\n"
+        "is_single_mutual_fund\tcredit_limit_cents\tdescription\n"
     ]
     for _, (_, body) in sorted(_current(index.get(0x0A3, {})).items()):
         body = body.ljust(278, b"\0")
@@ -647,6 +647,8 @@ def write_extraction(
         subtype = body[0x66]
         ira = struct.unpack_from("<H", body, 0xB8)[0] if (native, subtype) == (5, 2) else ""
         limit = struct.unpack_from("<q", body, 0x36)[0] if native == 3 else ""
+        description_id = struct.unpack_from("<I", body, 0x1E)[0]
+        description = " ".join(strings.get(description_id, "").split()) if description_id else ""
         flags = (
             body[0x45] & 0x40,  # closed
             body[0x40] & 0x80,  # separate
@@ -656,7 +658,7 @@ def write_extraction(
         status.append(
             f"{handle}\t{native}\t{subtype}\t"
             + "\t".join(str(int(bool(flag))) for flag in flags)
-            + f"\t{ira}\t{int(bool(body[0x42] & 0x40))}\t{int(bool(body[0x42] & 0x10))}\t{limit}\n"
+            + f"\t{ira}\t{int(bool(body[0x42] & 0x40))}\t{int(bool(body[0x42] & 0x10))}\t{limit}\t{description}\n"
         )
     (directory / "qdb-account-status.tsv").write_text("".join(status), encoding="utf-8")
 

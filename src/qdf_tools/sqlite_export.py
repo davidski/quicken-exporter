@@ -34,6 +34,7 @@ CREATE TABLE accounts (
     is_tax_deferred INTEGER CHECK (is_tax_deferred IN (0, 1)),
     is_single_mutual_fund INTEGER CHECK (is_single_mutual_fund IN (0, 1)),
     credit_limit_cents INTEGER,
+    description TEXT,
     record_qid INTEGER UNIQUE,
     fi_bid INTEGER,
     is_positions_only INTEGER CHECK (is_positions_only IN (0, 1)),
@@ -912,7 +913,7 @@ def write_transactions(
         connection.executemany(
             "INSERT INTO metadata(key, value) VALUES (?, ?)",
             [
-                ("schema_version", "92"),
+                ("schema_version", "93"),
                 ("export_date", dt.date.today().isoformat()),
             ]
             + ([("source_name", source_name)] if source_name else [])
