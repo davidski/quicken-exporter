@@ -491,6 +491,10 @@ ORDER BY year DESC, income DESC;
   transfer_transaction_id = :leg_id`.
 - A `transfer_account` equal to the row's own account name marks an opening
   balance, not a transfer.
+- A row in `unpaired_transfers` is usually a link lost inside Quicken, not
+  an export error: Quicken itself stores no link for the pair. An investment
+  deposit whose paycheck split line has the same date and minus the amount is
+  most likely its other side. Report such pairs as inferred, never as linked.
 - `unpaired_transfers` checks register transactions only. Check split lines
   separately. A line with a `NULL` link whose target account holds a
   transaction linked back to the parent has a parent link, but which line that
