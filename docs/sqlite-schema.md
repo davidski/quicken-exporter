@@ -4,7 +4,7 @@ This page describes the tables and views in the financial export database
 and how to query them. The home inventory export is a separate database: see
 [qhi-sqlite-schema.md](qhi-sqlite-schema.md).
 
-Current `schema_version`: **95**. Every export has the same tables. The
+Current `schema_version`: **96**. Every export has the same tables. The
 saved-report tables are empty when the source has no saved reports. Schema
 changes in each release are listed in the [changelog](../CHANGELOG.md).
 
@@ -371,14 +371,16 @@ not yet seen in a real file.
 Transactions as downloaded from the bank, matched to the register where
 possible.
 
-| Column                                          | Meaning                                                                                                                                                                            |
-| ----------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `id`                                            | Primary key.                                                                                                                                                                       |
-| `account_id`                                    | → `accounts.id`.                                                                                                                                                                   |
-| `register_transaction_id`                       | → `transactions.id` of the matched register row, or `NULL`.                                                                                                                        |
-| `transaction_date`, `amount`, `payee`, `fit_id` | As downloaded.                                                                                                                                                                     |
-| `link_method`                                   | How the match was made: `quicken` (Quicken recorded the link), `fitid_match` (the only register row in the same account with the same FITID and amount), or `NULL` when unmatched. |
-| `qdb_internal_id`, `qdb_register_ref`           | Quicken's IDs. `qdb_internal_id` is unique.                                                                                                                                        |
+| Column                                          | Meaning                                                                                                                                                                                                                                                                                             |
+| ----------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `id`                                            | Primary key.                                                                                                                                                                                                                                                                                        |
+| `account_id`                                    | → `accounts.id`.                                                                                                                                                                                                                                                                                    |
+| `register_transaction_id`                       | → `transactions.id` of the matched register row, or `NULL`.                                                                                                                                                                                                                                         |
+| `transaction_date`, `amount`, `payee`, `fit_id` | As downloaded.                                                                                                                                                                                                                                                                                      |
+| `link_method`                                   | How the match was made: `quicken` (Quicken recorded the link), `fitid_match` (the only register row in the same account with the same FITID and amount), or `NULL` when unmatched.                                                                                                                  |
+| `review_status`                                 | State in Quicken's Downloaded Transactions tab: `pending` (still waiting), `accepted`, `deleted` (removed without entering it), or `NULL` when the stored code is unknown, as on some downloads in very old files that record no review method. Pending and deleted rows get no `fitid_match` link. |
+| `accept_method`                                 | For `accepted` rows: `new` when accepting created the register row, `matched` when it was matched to an entry already in the register (typed or scheduled). `NULL` otherwise.                                                                                                                       |
+| `qdb_internal_id`, `qdb_register_ref`           | Quicken's IDs. `qdb_internal_id` is unique.                                                                                                                                                                                                                                                         |
 
 ### `securities`
 

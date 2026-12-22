@@ -58,6 +58,29 @@ def test_parse_qdb_type13c(tmp_path):
     assert transactions[0].payee == "Coffee"
     assert transactions[0].number == "DDA1234"
     assert transactions[0].raw["qdb_type"] == "0x13c"
+    assert transactions[0].raw["review_status"] == "pending"
+
+
+@pytest.mark.parametrize(
+    ("reviewed", "how", "status", "method"),
+    [
+        (0, 0, "pending", None),
+        (1, 0x99, "accepted", "new"),
+        (1, 0x19, "accepted", "matched"),
+        (1, 0x20, "deleted", None),
+        (1, 0, None, None),
+    ],
+)
+def test_parse_qdb_type13c_review_status(tmp_path, reviewed, how, status, method):
+    record = bytearray(961)
+    struct.pack_into("<I", record, 0x74, (126 << 24) | (12 << 16) | (16 << 8))
+    record[0x5F] = reviewed
+    record[0x3A8] = how
+    source = tmp_path / "qdb-type-13c.bin"
+    source.write_bytes(struct.pack("<II", 961, 1) + record)
+
+    raw = parse_qdb_type13c(source)[0].raw
+    assert (raw["review_status"], raw["accept_method"]) == (status, method)
 
 
 def test_qdb_register_clear_status_is_decoded(tmp_path):
@@ -1355,14 +1378,32 @@ def test_download_links_to_the_one_fitid_register_row_in_its_account_with_its_am
         )
         for internal_id, amount, fit_id in ((1, "-12.50", "FIT1"), (2, "-20.00", "FIT2"))
     ]
+    # A repeat download of FIT1 still waiting in the tab, and a deleted copy of FIT2.
+    downloads += [
+        QifTransaction(
+            date=dt.date(2024, 3, 1),
+            amount=Decimal(amount),
+            fit_id=fit_id,
+            raw={"qdb_internal_id": internal_id, "qdb_account_handle": 42, "review_status": status},
+        )
+        for internal_id, amount, fit_id, status in (
+            (3, "-12.50", "FIT1", "pending"),
+            (4, "-20.00", "FIT2", "deleted"),
+        )
+    ]
 
-    assert write_qdb_transaction_downloads_to_sqlite(tmp_path, destination, downloads) == (2, 2)
+    assert write_qdb_transaction_downloads_to_sqlite(tmp_path, destination, downloads) == (4, 2)
 
     with sqlite3.connect(destination) as db:
         assert db.execute(
-            "SELECT qdb_internal_id, qdb_register_ref, link_method FROM transaction_downloads "
-            "ORDER BY 1"
-        ).fetchall() == [(1, 9001, "fitid_match"), (2, 9003, "fitid_match")]
+            "SELECT qdb_internal_id, qdb_register_ref, link_method, review_status "
+            "FROM transaction_downloads ORDER BY 1"
+        ).fetchall() == [
+            (1, 9001, "fitid_match", None),
+            (2, 9003, "fitid_match", None),
+            (3, None, None, "pending"),
+            (4, None, None, "deleted"),
+        ]
 
 
 def test_parse_qdb_financial_extract_uses_fitid_register_category_and_transfer(tmp_path):
