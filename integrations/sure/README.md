@@ -9,16 +9,16 @@ Quicken file, and Sure's format changes often. Expect to adjust it.
 
 ## What it imports
 
-| Export | Sure |
-|---|---|
-| Accounts | Accounts. Banking and cash become depository accounts, and credit card, investment, loan, house, vehicle and other asset accounts map to Sure's matching types. Hidden and closed accounts are disabled. |
-| Categories | Categories. Sure nests one level, so third-level categories go under their top-level parent as `Parent: Name`. |
-| Tags, payees | Tags, merchants |
-| Transactions and splits | Transactions with split lines |
-| Linked transfers | Transfers. See [Transfers](#transfers) for how the two sides are found. |
-| Investment actions | Trades for buys, sells, reinvestments, share moves and stock splits. Cash transactions for income, cash moves and the cash side of `X` actions. Income with no category goes to an `Investment Income` category. |
-| House, vehicle and other asset accounts | Valuations: the running balance on each day it changes. Sure values these accounts from valuations. |
-| One budget | Monthly budgets with category amounts. A parent's Other and Everything Else lines are added together into the parent. |
+| Export                                  | Sure                                                                                                                                                                                                             |
+| --------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Accounts                                | Accounts. Banking and cash become depository accounts, and credit card, investment, loan, house, vehicle and other asset accounts map to Sure's matching types. Hidden and closed accounts are disabled.         |
+| Categories                              | Categories. Sure nests one level, so third-level categories go under their top-level parent as `Parent: Name`.                                                                                                   |
+| Tags, payees                            | Tags, merchants                                                                                                                                                                                                  |
+| Transactions and splits                 | Transactions with split lines                                                                                                                                                                                    |
+| Linked transfers                        | Transfers. See [Transfers](#transfers) for how the two sides are found.                                                                                                                                          |
+| Investment actions                      | Trades for buys, sells, reinvestments, share moves and stock splits. Cash transactions for income, cash moves and the cash side of `X` actions. Income with no category goes to an `Investment Income` category. |
+| House, vehicle and other asset accounts | Valuations: the running balance on each day it changes. Sure values these accounts from valuations.                                                                                                              |
+| One budget                              | Monthly budgets with category amounts. A parent's Other and Everything Else lines are added together into the parent.                                                                                            |
 
 ## Transfers
 

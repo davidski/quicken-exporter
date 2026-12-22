@@ -193,16 +193,16 @@ start and end dates. Also check for:
 
 ## Common mistakes
 
-| Mistake | Instead |
-| --- | --- |
-| Summing the `--Split--` parent and its split rows | Sum split rows; use the transaction row only when unsplit |
-| Adding parent rollup budget rows to their children | Exclude `is_parent_rollup = 1` unless `is_whole_parent = 1` |
-| Matching categories by name prefix | Walk `categories.parent_id` |
+| Mistake                                                                | Instead                                                                  |
+| ---------------------------------------------------------------------- | ------------------------------------------------------------------------ |
+| Summing the `--Split--` parent and its split rows                      | Sum split rows; use the transaction row only when unsplit                |
+| Adding parent rollup budget rows to their children                     | Exclude `is_parent_rollup = 1` unless `is_whole_parent = 1`              |
+| Matching categories by name prefix                                     | Walk `categories.parent_id`                                              |
 | Using `transactions.amount` or `transaction_amount` as investment cash | Sum the three `cash_*_leg_cents`; register amount only for unlinked rows |
-| Joining across exports on `qdb_handle` | Join on `accounts.id`; handles change between exports |
-| Reading `export_date` as the end of the data | Check `MAX(transaction_date)` for coverage |
-| Treating `NULL` flags, dates or prices as false or zero | Report them as unknown |
-| Querying the NAS file directly | Cache it first (Network snapshot) |
+| Joining across exports on `qdb_handle`                                 | Join on `accounts.id`; handles change between exports                    |
+| Reading `export_date` as the end of the data                           | Check `MAX(transaction_date)` for coverage                               |
+| Treating `NULL` flags, dates or prices as false or zero                | Report them as unknown                                                   |
+| Querying the NAS file directly                                         | Cache it first (Network snapshot)                                        |
 
 ## Query workflow
 

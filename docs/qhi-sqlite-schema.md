@@ -45,19 +45,19 @@ counts: `record_count`, `room_count`, `category_count`, `item_count`,
 
 One row per inventory item.
 
-| Column | Meaning |
-|---|---|
-| `id` | QHI record ID. |
-| `room_id` | → `rooms.id`. Always set. |
-| `policy_id` | → `insurance_policies.id`. Always set. Items not on a policy point at `Unassigned`. |
-| `description` | Item description. |
-| `purchase_location` | Where it was bought. |
-| `make_model`, `serial_number` | Make/model and serial number. |
-| `notes` | Free-text notes. |
-| `replacement_cost` | Replacement cost. |
-| `original_price` | Purchase price. |
-| `resale_value` | Latest resale value: the newest row in `item_valuations` (by date, then `record_id`), or `NULL` if there is none. |
-| `purchase_date` | Purchase date, often `NULL`. |
+| Column                        | Meaning                                                                                                           |
+| ----------------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| `id`                          | QHI record ID.                                                                                                    |
+| `room_id`                     | → `rooms.id`. Always set.                                                                                         |
+| `policy_id`                   | → `insurance_policies.id`. Always set. Items not on a policy point at `Unassigned`.                               |
+| `description`                 | Item description.                                                                                                 |
+| `purchase_location`           | Where it was bought.                                                                                              |
+| `make_model`, `serial_number` | Make/model and serial number.                                                                                     |
+| `notes`                       | Free-text notes.                                                                                                  |
+| `replacement_cost`            | Replacement cost.                                                                                                 |
+| `original_price`              | Purchase price.                                                                                                   |
+| `resale_value`                | Latest resale value: the newest row in `item_valuations` (by date, then `record_id`), or `NULL` if there is none. |
+| `purchase_date`               | Purchase date, often `NULL`.                                                                                      |
 
 ### `item_valuations`
 
