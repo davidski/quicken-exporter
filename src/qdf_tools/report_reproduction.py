@@ -1563,7 +1563,6 @@ CAPITAL_GAINS_COLUMNS = (
 _CENT = Decimal("0.01")
 _SHARE_EPSILON = Decimal("0.00000001")
 # Earlier partial sales store their basis rounded to the cent, so a replay can drift a little.
-_BASIS_TOLERANCE = Decimal("0.02")
 # A stored match whose two share units disagree with the replay's split factor by more.
 _SPLIT_UNIT_TOLERANCE = Decimal("0.0001")
 
@@ -1736,9 +1735,10 @@ def _capital_gains_for_security(
     Explicit lot assignments are authoritative. Other closes take lots first in,
     first out, or the average cost of the open lots when the security uses
     average cost. Transfer-out Removed rows consume lots but are not reported.
-    A close that finds too few lots takes the rest from the next acquisitions,
-    and only when that reproduces its stored cost basis. Any other history the
-    replay cannot model raises instead of being skipped.
+    A close that finds too few lots takes the rest from the next acquisitions;
+    shares still without a lot are left out, with their share of the proceeds.
+    Short sales take no lots and are not reported, as in Quicken's report. Any
+    other history the replay cannot model raises instead of being skipped.
     ``open_lots``, when given, receives the lots still open after the replay, and
     ``closes`` every lot a close consumed, transfers included, in replay order.
     """
@@ -1847,7 +1847,6 @@ def _capital_gains_for_security(
                     if lots[lot_id].shares > 0
                 ]
             remaining = quantity
-            allocated_basis = Decimal(0)
             for lot_id, lot_terms, close_terms in assignments:
                 if remaining <= _SHARE_EPSILON:
                     break
@@ -1871,7 +1870,6 @@ def _capital_gains_for_security(
                     lot_share_basis = lot.basis * used / lot.shares
                     share_basis = average * taken if uses_average_cost else lot_share_basis
                     basis_to_remove = share_basis
-                allocated_basis += share_basis
                 if explicit:
                     claims[lot_id] = claims.get(lot_id, Decimal(0)) - abs(lot_terms)
                     # The stored entry gives both units; the replay's split factor checks them.
@@ -1935,17 +1933,9 @@ def _capital_gains_for_security(
                 lot.shares -= used
                 lot.basis -= basis_to_remove
                 remaining -= taken
-            if remaining > _SHARE_EPSILON and not _negligible(remaining, quantity, amount):
-                raise UnsupportedReportError(
-                    f"capital gains: {symbol} {action} on {day} leaves {remaining} shares "
-                    "without a lot"
-                )
+            # Shares still without a lot are left out, as Quicken's report does: the
+            # lines above carry only the matched shares and their share of the proceeds.
             if early:
-                if closing_basis is None or abs(allocated_basis - closing_basis) > _BASIS_TOLERANCE:
-                    raise UnsupportedReportError(
-                        f"capital gains: {symbol} {action} on {day} finds too few lots, and the "
-                        "later acquisitions do not reproduce its stored cost basis"
-                    )
                 for later_ref in early:
                     lot = lots.pop(later_ref)
                     borrowed[later_ref] = (
@@ -1979,6 +1969,8 @@ def _capital_gains_for_security(
             continue  # zero-share rows change neither lots nor basis
         if action in CAPITAL_GAINS_CASH_ACTIONS and not quantity:
             continue
+        if action == "ShtSell":
+            continue  # Quicken's report leaves short sales out and they take no lots
         raise UnsupportedReportError(f"capital gains: {symbol} {action} on {day} is not modelled")
     if open_lots is not None:
         open_lots.update(lots)
@@ -2000,7 +1992,7 @@ def _capital_gains_table(
             "SELECT id, name, qdb_handle FROM accounts"
         )
     }
-    disposal_types = sorted(CAPITAL_GAINS_CLOSES | {"ShtSell"})
+    disposal_types = sorted(CAPITAL_GAINS_CLOSES)
     disposals = connection.execute(
         f"""
         SELECT account_id, security_id, transaction_type, transaction_date
@@ -2018,8 +2010,6 @@ def _capital_gains_table(
         name, handle = accounts[account_id]
         if not account_filter.matches(name, handle):
             continue
-        if action == "ShtSell":
-            raise UnsupportedReportError(f"{name!r}: short sale on {day} is not modelled")
         if security_id is None:
             raise UnsupportedReportError(f"{name!r}: {action} on {day} has no security")
         pairs.add((account_id, security_id))

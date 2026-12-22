@@ -210,7 +210,7 @@ def test_return_of_capital_lowers_the_open_lot_basis(book):
 def test_modelling_failure_beats_positions_only(book):
     book.account(3, positions_only=1)
     book.add(3, 1, "2024-01-10", "Bought", "10", "-100.00")
-    book.add(3, 1, "2024-02-10", "ShtSell", "1")
+    book.add(3, 1, "2024-02-10", "CvrShrt", "1")
     book.position(3, 1, "10")
 
     assert book.lots() == [(3, 1, None, None, "10", None, None, "short_sale")]

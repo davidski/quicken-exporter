@@ -668,7 +668,7 @@ def test_capital_gains_sale_beyond_its_lots_takes_the_rest_from_a_later_added_lo
     ]
 
 
-def test_capital_gains_sale_beyond_its_lots_raises_unless_the_stored_basis_agrees(tmp_path):
+def test_capital_gains_leaves_out_shares_no_lot_covers(tmp_path):
     database = _capital_gains_database(tmp_path)
     with sqlite3.connect(database) as connection:
         connection.execute(
@@ -677,16 +677,21 @@ def test_capital_gains_sale_beyond_its_lots_raises_unless_the_stored_basis_agree
     _add_investments(
         database,
         (1, 701, 20, "2024-01-10", "Bought", 5, "10", "-100.00", 0, None, None),
+        # Sells 12: 10 held, 1 from the next Added lot, 1 that no lot covers. The stored
+        # basis does not match the lots, as in Quicken's own data.
         (1, 702, 21, "2025-01-10", "Sold", 5, "-12", "180.00", 0, None, "-130.00"),
-        (1, 703, 22, "2025-01-15", "Added", 5, "5", "0.00", 0, "2025-01-15", "60.00"),
+        (1, 703, 22, "2025-01-15", "Added", 5, "1", "0.00", 0, "2025-01-15", "12.00"),
     )
-    with pytest.raises(UnsupportedReportError, match="do not reproduce its stored cost basis"):
-        reproduce_saved_report(database, "Capital gains test", tmp_path / "out.tsv")
+    assert _lines(_render_gains(database, tmp_path), "LTE") == [
+        ("Short term", "10", "2024-01-10", "2025-01-10", "150.00", "100.00"),
+        ("Short term", "1", "2025-01-15", "2025-01-10", "15.00", "12.00"),
+    ]
 
     with sqlite3.connect(database) as connection:
         connection.execute("DELETE FROM investment_transactions WHERE transaction_id = 703")
-    with pytest.raises(UnsupportedReportError, match="leaves 2 shares without a lot"):
-        reproduce_saved_report(database, "Capital gains test", tmp_path / "out.tsv")
+    assert _lines(_render_gains(database, tmp_path), "LTE") == [
+        ("Short term", "10", "2024-01-10", "2025-01-10", "150.00", "100.00"),
+    ]
 
 
 def test_capital_gains_ignores_shares_missing_from_a_sale_worth_under_half_a_cent(tmp_path):
@@ -706,7 +711,7 @@ def test_capital_gains_ignores_shares_missing_from_a_sale_worth_under_half_a_cen
     ]
 
 
-def test_capital_gains_zero_share_sale_has_no_line_and_a_short_sale_raises(tmp_path):
+def test_capital_gains_zero_share_sale_and_short_sale_have_no_line(tmp_path):
     database = _capital_gains_database(tmp_path)
     _add_investments(database, (1, 701, 20, "2025-01-05", "SoldX", 1, "0", "0.00", 0, None, "0.00"))
     assert len(_render_gains(database, tmp_path)) == 5
@@ -714,8 +719,7 @@ def test_capital_gains_zero_share_sale_has_no_line_and_a_short_sale_raises(tmp_p
     _add_investments(
         database, (1, 702, 21, "2025-01-06", "ShtSell", 1, "-1", "10.00", 0, None, "-10.00")
     )
-    with pytest.raises(UnsupportedReportError, match="short sale on 2025-01-06 is not modelled"):
-        reproduce_saved_report(database, "Capital gains test", tmp_path / "out.tsv")
+    assert len(_render_gains(database, tmp_path)) == 5
 
 
 def _investment_transactions_database(tmp_path):

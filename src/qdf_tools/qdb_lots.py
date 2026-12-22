@@ -162,6 +162,12 @@ _BASIS_ACTIONS = (
 )  # fmt: skip
 
 
+def _mismatch_reason(connection: sqlite3.Connection, account_id: int, security_id: int) -> str:
+    """Name why replayed shares miss the position: a short sale, which takes no lots, first."""
+    reason = _unmodelled_reason(connection, account_id, security_id, None)
+    return SHORT_SALE if reason == SHORT_SALE else SHARES_MISMATCH
+
+
 def _unmodelled_reason(
     connection: sqlite3.Connection, account_id: int, security_id: int, security_type: str | None
 ) -> str:
@@ -227,7 +233,7 @@ def write_security_open_lots(connection: sqlite3.Connection) -> None:
             )
             replayed = sum((lot.shares for _, lot in open_lots), Decimal(0))
             if abs(replayed - Decimal(position)) > _SHARE_TOLERANCE:
-                reason = SHARES_MISMATCH
+                reason = _mismatch_reason(connection, account_id, security_id)
         except UnsupportedReportError:
             reason = _unmodelled_reason(connection, account_id, security_id, security_type)
         if reason:
@@ -324,7 +330,7 @@ def write_security_lot_closes(connection: sqlite3.Connection) -> None:
         if account_id in positions_only:
             reason = POSITIONS_ONLY
         elif abs(replayed - Decimal(position or 0)) > _SHARE_TOLERANCE:
-            reason = SHARES_MISMATCH
+            reason = _mismatch_reason(connection, account_id, security_id)
             detail = f"replay leaves {_quantity(replayed)} shares, position is {position or 0}"
         coverage.append((account_id, security_id, 1, len(found), reason, detail))
         closes.extend(

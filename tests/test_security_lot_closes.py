@@ -158,11 +158,21 @@ def test_average_cost_matches_fifo_and_says_average(book):
 def test_unsupported_history_publishes_no_closes_and_says_why(book):
     book.add(1, 1, "2024-01-10", "Bought", "10", "-100.00")
     book.add(1, 1, "2024-02-10", "Sold", "-4", "80.00")
-    book.add(1, 1, "2024-03-10", "ShtSell", "1")
-    book.position(1, 1, "5")
+    book.add(1, 1, "2024-03-10", "CvrShrt", "1")
+    book.position(1, 1, "7")
 
     assert _closes(book) == []
     assert _coverage(book) == [(1, 1, 0, 0, "short_sale")]
+
+
+def test_short_sale_takes_no_lots_and_flags_the_holding(book):
+    book.add(1, 1, "2024-01-10", "Bought", "10", "-100.00")
+    book.add(1, 1, "2024-02-10", "Sold", "-4", "80.00")
+    book.add(1, 1, "2024-03-10", "ShtSell", "-1")
+    book.position(1, 1, "5")
+
+    assert len(_closes(book)) == 1
+    assert _coverage(book) == [(1, 1, 1, 1, "short_sale")]
 
 
 def test_replay_that_misses_the_position_is_flagged(book):
