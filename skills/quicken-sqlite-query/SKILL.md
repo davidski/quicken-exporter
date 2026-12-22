@@ -142,6 +142,12 @@ and apply both effective-date boundaries. Never substitute a future balance;
 if no effective row exists, report that the extract has no balance for that
 account/date. See the reference for the SQL pattern and position lookup.
 
+## Loans
+
+For amortization, remaining interest, payoff dates, extra-principal scenarios
+or loan-to-value, run `scripts/loan_schedule.py` (see Loans in the reference)
+instead of hand-writing the schedule. Label its output as a projection.
+
 ## Investment flows and performance
 
 For an investment account's cash effect, sum `cash_basis_leg_cents +

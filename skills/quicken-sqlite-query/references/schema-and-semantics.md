@@ -892,6 +892,16 @@ in its register, dated the setup day: the principal of the payments Quicken
 assumed since opening, not a payment. Label any amortization you compute as
 your own.
 
+For amortization, payoff and extra-principal questions, run
+`scripts/loan_schedule.py <db> "<loan account>" [--as-of DATE] [--extra AMOUNT]
+[--value-account "<asset account>"] [--schedule]`. It starts from the register
+balance on the as-of date and the rate row in effect then, compounds per
+`compounding_period`, and prints remaining interest, payoff date, loan-to-value
+and optionally each period. It treats `payment_cents` as principal and interest
+only (escrow excluded), assumes the rate stays fixed, and dates periods from
+the schedule's `next_date` (else the as-of date). Present its figures as
+projections, not Quicken's.
+
 ## Saved reports
 
 Inspect report definitions and budget periods before trusting a saved report total. Check whether a report stores filters, an expression, cached results, or only metadata. Reproduce the report from ledger rows when possible and compare the reproduced scope with the saved definition. State when a report cannot be reconstructed because the extract lacks category, account, split, or period detail.
