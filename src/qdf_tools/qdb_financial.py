@@ -113,7 +113,8 @@ NATIVE_INVESTMENT_SIDECAR_FIELDS = [
     "is_cash",
     "transaction_date",
 ]
-ACCOUNT_TYPE_NAMES = {
+# 0x080 catalog family (+0x04). Not the same numbering as HANDLE_ACCOUNT_TYPE_NAMES.
+CATALOG_FAMILY_NAMES = {
     3: "Banking",
     4: "Credit Card",
     5: "Cash",
@@ -149,7 +150,9 @@ IRA_TYPES = {
     5: "SEP",
     6: "SIMPLE",
 }
-NATIVE_ACCOUNT_TYPE_NAMES = {
+# Account type: high byte of the account handle, as qdb-account-status.tsv stores it.
+# ACCOUNT_SUBTYPES is keyed on this numbering.
+HANDLE_ACCOUNT_TYPE_NAMES = {
     0: "Banking",
     1: "Cash",
     2: "Asset",
@@ -288,8 +291,8 @@ def parse_qdb_accounts(source: str | Path) -> dict[int, tuple[str, str | None]]:
     for record in _read_fixed_records(Path(source), 850):
         handle = struct.unpack_from("<I", record, 0)[0]
         name = _cstring(record, 5, len(record))
-        if name and record[4] in ACCOUNT_TYPE_NAMES:
-            accounts[handle] = (name, ACCOUNT_TYPE_NAMES.get(record[4]))
+        if name and record[4] in CATALOG_FAMILY_NAMES:
+            accounts[handle] = (name, CATALOG_FAMILY_NAMES.get(record[4]))
     return accounts
 
 
@@ -384,7 +387,7 @@ def write_qdb_account_status_to_sqlite(
             if catalog_names.get(handle) in exclude_names:
                 continue
             native_code = int(row["account_type"])
-            account_type = NATIVE_ACCOUNT_TYPE_NAMES.get(native_code)
+            account_type = HANDLE_ACCOUNT_TYPE_NAMES.get(native_code)
             if account_type is None:
                 # Only fail for a row that would reach accounts: a catalog account
                 # (inserted below) or one already written from the registers.

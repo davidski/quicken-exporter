@@ -64,8 +64,9 @@ REPORT_TYPE, REPORT_BASE = 0x120, 466  # saved reports, written as the QRPT qdb-
 STRING_TYPE = 0
 STRING_TEXT = 10
 SECURITY_SYMBOL = 0x91
-# 0x080 catalog family -> Quicken's native account type code.
-NATIVE_ACCOUNT_TYPES = {3: 0, 4: 3, 5: 1, 6: 2, 7: 4, 8: 5}
+# 0x080 catalog family (+0x04) -> account type (high byte of the account handle),
+# the numbering Quicken's account-type API returns and qdb-account-status.tsv uses.
+FAMILY_TO_HANDLE_ACCOUNT_TYPE = {3: 0, 4: 3, 5: 1, 6: 2, 7: 4, 8: 5}
 
 REGISTER_MEMO = 0x67  # 0x0f7 u32 string ID, 0 = no memo
 INVESTMENT_FAMILY = 8  # 0x080 +4
@@ -641,7 +642,7 @@ def write_extraction(
     for _, (_, body) in sorted(_current(index.get(0x0A3, {})).items()):
         body = body.ljust(278, b"\0")
         handle = struct.unpack_from("<H", body, 4)[0]
-        native = NATIVE_ACCOUNT_TYPES.get(families.get(handle))
+        native = FAMILY_TO_HANDLE_ACCOUNT_TYPE.get(families.get(handle))
         if native is None:
             continue
         subtype = body[0x66]
