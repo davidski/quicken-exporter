@@ -192,6 +192,17 @@ def _date_word(word: int) -> dt.date | None:
         return None
 
 
+# 0x13c +0x3A8 once reviewed (+0x5F = 1). Other codes are unknown and export as NULL.
+REVIEW_STATUS_CODES = {0x19: "accepted", 0x99: "accepted", 0x20: "deleted"}
+
+
+def _review_status(record: bytes) -> str | None:
+    """Return the Downloaded Transactions tab state: +0x5F reviewed, +0x3A8 how."""
+    if not record[0x5F]:
+        return "pending"
+    return REVIEW_STATUS_CODES.get(record[0x3A8])
+
+
 def parse_qdb_type13c(source: str | Path) -> list[QifTransaction]:
     """Parse the extracted qdb type 0x13c transaction records.
 
@@ -227,6 +238,7 @@ def parse_qdb_type13c(source: str | Path) -> list[QifTransaction]:
             "amount_cents": cents,
             "fit_id": fit_id,
             "flags_5c": record[0x5C:0x61].hex(),
+            "review_status": _review_status(record),
             "raw_hex": record.hex(),
         }
         transactions.append(
@@ -3277,9 +3289,14 @@ def write_qdb_transaction_downloads_to_sqlite(
                 if isinstance(handle, int):
                     account_ids[handle] = account_id
 
+            review_status = transaction.raw.get("review_status")
             register_ref = canonical_to_register.get(internal_id)
             link_method = "quicken" if register_ref in register_rows else None
-            if register_ref not in register_rows:
+            # Pending and deleted downloads never reached the register. A pending
+            # repeat download shares its FITID with the accepted copy.
+            if register_ref not in register_rows and review_status in ("pending", "deleted"):
+                register_ref = None
+            elif register_ref not in register_rows:
                 fit_id = transaction.fit_id or transaction.number
                 candidates = [
                     ref
@@ -3311,6 +3328,7 @@ def write_qdb_transaction_downloads_to_sqlite(
                     internal_id,
                     register_ref,
                     link_method,
+                    review_status,
                 )
             )
         connection.execute("DELETE FROM transaction_downloads")
@@ -3318,8 +3336,8 @@ def write_qdb_transaction_downloads_to_sqlite(
             """INSERT INTO transaction_downloads(
                 register_transaction_id, account_id, transaction_date, amount, payee,
                 fit_id, qdb_internal_id, qdb_register_ref,
-                link_method
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                link_method, review_status
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
             rows,
         )
         _upsert_metadata(

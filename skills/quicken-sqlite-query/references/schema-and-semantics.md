@@ -109,7 +109,7 @@ timestamp as a substitute.
 `source_as_of` is the source QDF's modification time: use it to say
 how fresh the data is, and report it as unavailable when absent.
 
-`schema_version` identifies the export; this reference describes 95. Tables
+`schema_version` identifies the export; this reference describes 96. Tables
 are `STRICT`; a `malformed database schema` error means the reader's SQLite is
 older than 3.37. The saved-report tables always exist (empty without
 reports). Native account handles appear only when the QDF
@@ -564,7 +564,11 @@ There are three deliberately different transaction representations:
   downloaded payee, posted date and amount, FITID, FI record type, register
   reference, and the nullable `register_transaction_id` plus `link_method`
   (`quicken` when Quicken recorded the link, `fitid_match` when inferred from a
-  unique FITID, account and amount match, `NULL` when unmatched).
+  unique FITID, account and amount match, `NULL` when unmatched), and
+  `review_status`: the Downloaded Transactions tab state (`pending` still
+  waiting, `accepted`, `deleted` without entering it, `NULL` when unknown).
+  Pending and deleted rows are never FITID-matched. A pending row can repeat
+  the FITID of an accepted one: the bank sent the transaction again.
   It is used for download-specific reporting and explicit reconciliation, not
   as an additional spending ledger.
 - `investment_transactions` preserves native register rows, including rows
@@ -667,7 +671,9 @@ ORDER BY f.transaction_date, f.id;
 ```
 
 Do not infer a missing register transaction from a NULL
-`register_transaction_id`; unmatched FI-only rows are valid export cases.
+`register_transaction_id`. Check `review_status` instead: `deleted` rows were
+dropped by the user, `pending` rows still wait in Quicken, and `accepted` rows
+whose register entry was later removed also stay unlinked.
 
 Never deduplicate investment rows by date, amount, or payee. Native rows may
 be register-only, and a date/amount match is not an identity match.

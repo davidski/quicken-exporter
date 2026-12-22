@@ -414,6 +414,7 @@ CREATE TABLE transaction_downloads (
     qdb_internal_id INTEGER NOT NULL UNIQUE,
     qdb_register_ref INTEGER,
     link_method TEXT CHECK (link_method IS NULL OR link_method IN ('quicken', 'fitid_match')),
+    review_status TEXT CHECK (review_status IS NULL OR review_status IN ('pending', 'accepted', 'deleted')),
     amount_numeric REAL GENERATED ALWAYS AS (CAST(amount AS REAL)) VIRTUAL,
     amount_cents INTEGER GENERATED ALWAYS AS (CAST(ROUND(CAST(amount AS REAL) * 100) AS INTEGER)) VIRTUAL
 ) STRICT;
@@ -918,7 +919,7 @@ def write_transactions(
         connection.executemany(
             "INSERT INTO metadata(key, value) VALUES (?, ?)",
             [
-                ("schema_version", "95"),
+                ("schema_version", "96"),
                 ("export_date", dt.date.today().isoformat()),
             ]
             + ([("source_name", source_name)] if source_name else [])
