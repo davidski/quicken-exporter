@@ -124,7 +124,7 @@ database is never uploaded or saved by the dashboard. Select the file again
 after making a new export to refresh the dashboard. From a source checkout,
 open [`demos/dashboard.html`](demos/dashboard.html) instead.
 
-The same folder has `wrapped.html`, a year-in-review deck, and
+The same folder has `wrapped.html`, a year-in-review deck, `lots.html`, open tax lots and realized gains, and
 `register.html`, a register view for checking what your export contains. The
 register view isn't a definitive register or a replacement for Quicken. To use
 the pages on another computer, copy the whole `demos` folder, including
