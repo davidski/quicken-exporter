@@ -265,6 +265,8 @@ def test_lot_reasons_documented():
     row = next(
         line
         for line in doc.splitlines()
-        if line.startswith("| `reason` |") and "positions_only" in line
+        if line.startswith("|")
+        and line.split("|")[1].strip() == "`reason`"
+        and "positions_only" in line
     )
     assert [r for r in LOT_REASONS if f"`{r}`" not in row] == []

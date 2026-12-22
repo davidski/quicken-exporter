@@ -4,6 +4,7 @@
     "allowed_elements": ["br"]
   },
   "MD060": {
+    "enabled": true,
     "style": "aligned"
   }
 }
