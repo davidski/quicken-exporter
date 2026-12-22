@@ -27,11 +27,11 @@ from decimal import Decimal
 from pathlib import Path
 
 from .qdb_annotations import _qdb_date
+from .qdb_budgets import _read_fixed_records, _read_register_records
 from .qdb_financial import (
     ACCOUNT_INDEX_SIZE,
     SECURITY_NAME_RECORD_NAME,
     SECURITY_NAME_RECORD_SIZE,
-    _read_fixed_records,
     _security_underlying_refs,
 )
 from .sqlite_export import _quantity
@@ -92,9 +92,14 @@ def write_qdb_security_lot_sales_to_sqlite(
         ),
     )
 
+    register_path = directory / "qdb-type-0f7.bin"
     flagged = {
         struct.unpack_from("<I", record)[0]
-        for record in _fixed(directory, "qdb-type-0f7.bin", ACCOUNT_INDEX_SIZE)
+        for record in (
+            _read_register_records(register_path, ACCOUNT_INDEX_SIZE)
+            if register_path.is_file()
+            else ()
+        )
         if struct.unpack_from("<I", record, 95)[0] & HAS_LOTS
     }
     transaction_ids = dict(

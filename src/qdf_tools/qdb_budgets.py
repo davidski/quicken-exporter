@@ -9,6 +9,7 @@ import struct
 from collections import defaultdict
 from dataclasses import dataclass
 from decimal import Decimal
+from functools import lru_cache
 from pathlib import Path
 
 from .text import decode_cp1252
@@ -159,11 +160,27 @@ def _cstring(value: bytes) -> str:
 def _read_fixed_records(path: Path, expected_size: int) -> list[bytes]:
     data = path.read_bytes()
     if len(data) < 8:
-        raise ValueError(f"truncated fixed-record extract: {path}")
+        raise ValueError(f"qdb extract is truncated: {path.name}")
     size, count = struct.unpack_from("<II", data)
-    if size != expected_size or len(data) != 8 + size * count:
-        raise ValueError(f"invalid fixed-record extract: {path}")
-    return [data[8 + index * size : 8 + (index + 1) * size] for index in range(count)]
+    if size != expected_size:
+        raise ValueError(f"unexpected {path.name} record size: {size}")
+    expected = 8 + size * count
+    if len(data) != expected:
+        raise ValueError(f"{path.name} length {len(data)} != expected {expected}")
+    return [data[8 + i * size : 8 + (i + 1) * size] for i in range(count)]
+
+
+@lru_cache(maxsize=2)
+def _read_register_file(
+    path: Path, expected_size: int, mtime_ns: int, length: int
+) -> tuple[bytes, ...]:
+    return tuple(_read_fixed_records(path, expected_size))
+
+
+def _read_register_records(path: Path, expected_size: int) -> tuple[bytes, ...]:
+    """Read a register file (0x0f7 or 0x0f8) once; the stat keys the cache to the file's contents."""
+    stat = path.stat()
+    return _read_register_file(path, expected_size, stat.st_mtime_ns, stat.st_size)
 
 
 def _read_variable_records(path: Path, expected_base_size: int = 512) -> list[tuple[int, bytes]]:

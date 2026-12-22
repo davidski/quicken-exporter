@@ -12,10 +12,24 @@ from collections import defaultdict
 from decimal import Decimal
 from pathlib import Path
 
-from .qdb_annotations import _qdb_date
-from .qdb_paychecks import REGISTER_COMPANION_SIZE
+from .qdb_annotations import _qdb_date, write_qdb_transaction_annotations_to_sqlite
+from .qdb_budgets import _read_fixed_records, _read_register_records, write_qdb_budgets_to_sqlite
+from .qdb_loans import write_qdb_loans_to_sqlite
+from .qdb_paychecks import REGISTER_COMPANION_SIZE, write_qdb_paychecks_to_sqlite
+from .qdb_reports import write_qdb_reports_to_sqlite
 from .qif import QifSplit, QifTransaction
-from .sqlite_export import _finite, _money, _quantity
+from .qph import parse_qph_bytes, read_qph_stream
+from .sqlite_export import (
+    _account_id_with_metadata,
+    _date,
+    _finite,
+    _materialize_categories,
+    _money,
+    _quantity,
+    finish_export,
+    link_transfers,
+    write_transactions,
+)
 from .tax_schedule import TaxSchedule, write_tax_line_labels
 from .text import decode_cp1252
 
@@ -239,6 +253,14 @@ def parse_qdb_tag_catalog(source: str | Path) -> dict[int, tuple[str, int, str |
     return result
 
 
+def _upsert_metadata(connection: sqlite3.Connection, rows: list[tuple[str, str]]) -> None:
+    connection.executemany(
+        "INSERT INTO metadata(key, value) VALUES (?, ?) "
+        "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+        rows,
+    )
+
+
 def _qdb_tag_names(directory: Path) -> dict[int, str]:
     path = directory / "qdb-type-07f.bin"
     return (
@@ -246,19 +268,6 @@ def _qdb_tag_names(directory: Path) -> dict[int, str]:
         if path.is_file()
         else {}
     )
-
-
-def _read_fixed_records(source: Path, expected_size: int) -> list[bytes]:
-    data = source.read_bytes()
-    if len(data) < 8:
-        raise ValueError(f"qdb extract is truncated: {source.name}")
-    size, count = struct.unpack_from("<II", data)
-    if size != expected_size:
-        raise ValueError(f"unexpected {source.name} record size: {size}")
-    expected = 8 + size * count
-    if len(data) != expected:
-        raise ValueError(f"{source.name} length {len(data)} != expected {expected}")
-    return [data[8 + i * size : 8 + (i + 1) * size] for i in range(count)]
 
 
 def parse_qdb_account_names(source: str | Path) -> dict[int, str]:
@@ -698,7 +707,7 @@ def _qdb_native_split_overrides(
     register_path = directory / "qdb-type-0f7.bin"
     fit_ids_by_register = _read_qdb_register_fit_ids(directory)
     if register_path.is_file():
-        for record in _read_fixed_records(register_path, ACCOUNT_INDEX_SIZE):
+        for record in _read_register_records(register_path, ACCOUNT_INDEX_SIZE):
             register_ref = struct.unpack_from("<I", record, 0)[0]
             if (
                 not include_unsplit and register_ref not in by_register
@@ -1104,7 +1113,6 @@ def write_qdb_category_catalog_to_sqlite(source: str | Path, destination: str | 
             "group_name = ?, tax_line_item_ref = ?, is_hidden = ?, is_income = ? WHERE qdb_handle = ?",
             category_metadata,
         )
-        from .sqlite_export import _materialize_categories
 
         _materialize_categories(connection)
     return len(category_rows)
@@ -1128,7 +1136,7 @@ def _qdb_register_memo_candidates(
     source = directory / "qdb-type-0f7.bin"
     if not source.is_file():
         return {}
-    register_rows = _read_fixed_records(source, ACCOUNT_INDEX_SIZE)
+    register_rows = _read_register_records(source, ACCOUNT_INDEX_SIZE)
     transaction_internal_ids = {
         int(transaction.raw["qdb_internal_id"]) for transaction in transactions
     }
@@ -1296,7 +1304,7 @@ def _display_payee_overrides(
 
     register_by_internal = {
         struct.unpack_from("<I", record, 0)[0]: record
-        for record in _read_fixed_records(register_path, ACCOUNT_INDEX_SIZE)
+        for record in _read_register_records(register_path, ACCOUNT_INDEX_SIZE)
     }
     result: dict[int, str] = {}
     for linked in groups.values():
@@ -1365,7 +1373,7 @@ def _register_category_overrides(
         return {}
     register_by_internal = {
         struct.unpack_from("<I", record, 0)[0]: record
-        for record in _read_fixed_records(register_path, ACCOUNT_INDEX_SIZE)
+        for record in _read_register_records(register_path, ACCOUNT_INDEX_SIZE)
     }
 
     def register_category(record: bytes) -> str | None:
@@ -1665,9 +1673,8 @@ def write_qdb_security_prices_to_sqlite(
                     ),
                 )
                 price_count += 1
-        connection.executemany(
-            "INSERT INTO metadata(key, value) VALUES (?, ?) "
-            "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+        _upsert_metadata(
+            connection,
             [
                 ("security_count", str(security_count)),
                 ("security_price_count", str(price_count)),
@@ -1678,8 +1685,6 @@ def write_qdb_security_prices_to_sqlite(
 
 def write_qph_security_prices_to_sqlite(qdf_path: str | Path, destination: str | Path) -> int:
     """Overlay quote rows decoded from the QDF's embedded ``.QPH`` stream."""
-    from .qph import parse_qph_bytes, read_qph_stream
-
     with sqlite3.connect(destination) as connection:
         rows = connection.execute(
             "SELECT id, symbol FROM securities WHERE symbol IS NOT NULL AND symbol <> ''"
@@ -1714,9 +1719,8 @@ def write_qph_security_prices_to_sqlite(qdf_path: str | Path, destination: str |
             values,
         )
         total = connection.execute("SELECT COUNT(*) FROM security_prices").fetchone()[0]
-        connection.executemany(
-            "INSERT INTO metadata(key, value) VALUES (?, ?) "
-            "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+        _upsert_metadata(
+            connection,
             [
                 ("security_price_count", str(total)),
                 ("security_price_qph_count", str(len(values))),
@@ -1927,34 +1931,34 @@ def write_qdb_investment_transactions_to_sqlite(
                 transaction_ids_by_fit[str(transaction_fit_id)].add(int(transaction_id))
         register_fit_ids = _read_qdb_register_fit_ids(directory)
         register_canonical_links = _read_qdb_register_canonical_links(directory)
+        register_path = directory / "qdb-type-0f7.bin"
+        register_rows = (
+            _read_register_records(register_path, ACCOUNT_INDEX_SIZE)
+            if register_path.is_file()
+            else ()
+        )
+        companion_path = directory / "qdb-type-0f8.bin"
+        companion_rows = (
+            _read_register_records(companion_path, REGISTER_COMPANION_SIZE)
+            if companion_path.is_file()
+            else ()
+        )
         # Register ref -> (shares-transfer-out flag, carried cost basis cents at +0x24).
         register_fields = {
             struct.unpack_from("<I", record)[0]: (
                 int(bool(struct.unpack_from("<I", record, 0x5F)[0] & SHARES_TRANSFER_OUT_FLAG)),
                 struct.unpack_from("<q", record, 0x24)[0],
             )
-            for record in (
-                _read_fixed_records(directory / "qdb-type-0f7.bin", ACCOUNT_INDEX_SIZE)
-                if (directory / "qdb-type-0f7.bin").is_file()
-                else []
-            )
+            for record in register_rows
         }
         # 0x0f8 cash legs, i64 cents at +310 (basis), +318 (remainder) and +326 (transfer).
         cash_legs = {
             struct.unpack_from("<I", record)[0]: struct.unpack_from("<3q", record, 310)
-            for record in (
-                _read_fixed_records(directory / "qdb-type-0f8.bin", REGISTER_COMPANION_SIZE)
-                if (directory / "qdb-type-0f8.bin").is_file()
-                else []
-            )
+            for record in companion_rows
         }
         acquired_dates = {
             struct.unpack_from("<I", record)[0]: _qdb_date(record, COMPANION_ACQUIRED_DATE_OFFSET)
-            for record in (
-                _read_fixed_records(directory / "qdb-type-0f8.bin", REGISTER_COMPANION_SIZE)
-                if (directory / "qdb-type-0f8.bin").is_file()
-                else []
-            )
+            for record in companion_rows
             if struct.unpack_from("<I", record, COMPANION_ACQUIRED_DATE_OFFSET)[0]
         }
 
@@ -1964,11 +1968,7 @@ def write_qdb_investment_transactions_to_sqlite(
         tax_years = {
             struct.unpack_from("<I", record)[0]: 1900
             + struct.unpack_from("<H", record, COMPANION_ACQUIRED_DATE_OFFSET + 2)[0]
-            for record in (
-                _read_fixed_records(directory / "qdb-type-0f8.bin", REGISTER_COMPANION_SIZE)
-                if (directory / "qdb-type-0f8.bin").is_file()
-                else []
-            )
+            for record in companion_rows
             if struct.unpack_from("<I", record, COMPANION_ACQUIRED_DATE_OFFSET)[0]
         }
 
@@ -2171,7 +2171,7 @@ def _read_qdb_investment_register_balances(
     if not register_path.is_file():
         return {}
     daily_changes: dict[int, dict[str, Decimal]] = defaultdict(dict)
-    for record in _read_fixed_records(register_path, ACCOUNT_INDEX_SIZE):
+    for record in _read_register_records(register_path, ACCOUNT_INDEX_SIZE):
         account_handle = struct.unpack_from("<H", record, 4)[0]
         account_id = account_ids_by_handle.get(account_handle)
         if account_id is None:
@@ -2662,8 +2662,6 @@ def write_qdb_register_balance_periods_to_sqlite(
     if not register_path.is_file():
         return 0
 
-    from .sqlite_export import _date
-
     register_dates: dict[int, dict[dt.date, int]] = {}
     with sqlite3.connect(destination) as connection:
         account_rows = connection.execute(
@@ -2675,7 +2673,7 @@ def write_qdb_register_balance_periods_to_sqlite(
             int(handle): int(account_id) for account_id, handle in account_rows
         }
 
-        for record in _read_fixed_records(register_path, ACCOUNT_INDEX_SIZE):
+        for record in _read_register_records(register_path, ACCOUNT_INDEX_SIZE):
             account_handle = struct.unpack_from("<H", record, 4)[0]
             account_id = account_ids_by_handle.get(account_handle)
             if account_id is None:
@@ -2715,13 +2713,8 @@ def write_qdb_register_balance_periods_to_sqlite(
             "VALUES (?, ?, ?, ?)",
             period_rows,
         )
-        connection.execute(
-            "INSERT INTO metadata(key, value) VALUES (?, ?) "
-            "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-            (
-                "balance_source",
-                "qdb-register-0xf7-with-transaction-fallback",
-            ),
+        _upsert_metadata(
+            connection, [("balance_source", "qdb-register-0xf7-with-transaction-fallback")]
         )
     return len(period_rows)
 
@@ -2736,7 +2729,7 @@ def _link_statements(directory: Path, connection: sqlite3.Connection) -> None:
         "UPDATE transactions SET statement_id = ? WHERE qdb_register_ref = ?",
         (
             (key, ref)
-            for record in _read_fixed_records(path, REGISTER_COMPANION_SIZE)
+            for record in _read_register_records(path, REGISTER_COMPANION_SIZE)
             for ref, key in [
                 (
                     struct.unpack_from("<I", record)[0],
@@ -2767,8 +2760,6 @@ def export_qdb_financial_to_sqlite(
     it only their metadata is exported.  ``tax_schedule`` fills the category
     tax-line labels; without it they stay NULL.
     """
-    from .sqlite_export import finish_export, link_transfers, write_transactions
-
     directory = Path(source)
     if source_as_of is None and qdf_path is not None:
         modified = dt.datetime.fromtimestamp(Path(qdf_path).stat().st_mtime)
@@ -2808,16 +2799,12 @@ def export_qdb_financial_to_sqlite(
     write_qdb_transaction_downloads_to_sqlite(directory, destination, transaction_downloads)
     write_qdb_category_catalog_to_sqlite(directory, destination)
     write_qdb_tag_catalog_to_sqlite(directory, destination)
-    from .qdb_budgets import write_qdb_budgets_to_sqlite
-
     write_qdb_budgets_to_sqlite(directory, destination)
     write_qdb_account_status_to_sqlite(
         directory,
         destination,
         exclude_names=internal_accounts,
     )
-    from .qdb_paychecks import write_qdb_paychecks_to_sqlite
-
     write_qdb_paychecks_to_sqlite(directory, destination)
     write_qdb_register_balance_periods_to_sqlite(directory, destination)
     write_qdb_security_prices_to_sqlite(directory, destination)
@@ -2837,14 +2824,10 @@ def export_qdb_financial_to_sqlite(
                WHERE transfer_account IS NULL AND transfer_transaction_id IS NOT NULL"""
         )
     write_qdb_investment_balance_periods_to_sqlite(directory, destination)
-    from .qdb_loans import write_qdb_loans_to_sqlite
-
     write_qdb_loans_to_sqlite(directory, destination)
     write_qdb_scheduled_transactions_to_sqlite(directory, destination)
     report_source = directory / "qdb-reports.bin"
     if report_source.is_file():
-        from .qdb_reports import write_qdb_reports_to_sqlite
-
         write_qdb_reports_to_sqlite(
             report_source,
             destination,
@@ -2859,9 +2842,8 @@ def export_qdb_financial_to_sqlite(
             [(name,) for name in internal_accounts],
         )
         # Count after the delete: its cascade removes balance rows.
-        connection.executemany(
-            "INSERT INTO metadata(key, value) VALUES (?, ?) "
-            "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+        _upsert_metadata(
+            connection,
             [
                 (key, str(connection.execute(f"SELECT count(*) FROM {table}").fetchone()[0]))
                 for key, table in (
@@ -2992,8 +2974,6 @@ def export_qdb_financial_to_sqlite(
             ),
         )
         # After the internal-account delete, so no file is written for its rows.
-        from .qdb_annotations import write_qdb_transaction_annotations_to_sqlite
-
         write_qdb_transaction_annotations_to_sqlite(
             directory, connection, destination, attachments_directory
         )
@@ -3022,9 +3002,8 @@ def export_qdb_financial_to_sqlite(
         if tax_schedule is not None:
             write_tax_line_labels(connection, tax_schedule)
             metadata_rows.append(("tax_schedule_sha256", tax_schedule.sha256))
-        connection.executemany(
-            "INSERT INTO metadata(key, value) VALUES (?, ?) "
-            "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+        _upsert_metadata(
+            connection,
             metadata_rows,
         )
         finish_export(connection)
@@ -3253,8 +3232,6 @@ def write_qdb_transaction_downloads_to_sqlite(
     transactions: list[QifTransaction],
 ) -> tuple[int, int]:
     """Materialize canonical FI rows and link them to register rows when reliable."""
-    from .sqlite_export import _account_id_with_metadata, _date
-
     directory = Path(source)
     canonical_to_register = {
         canonical_id: register_ref
@@ -3342,9 +3319,8 @@ def write_qdb_transaction_downloads_to_sqlite(
             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
             rows,
         )
-        connection.executemany(
-            "INSERT INTO metadata(key, value) VALUES (?, ?) "
-            "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+        _upsert_metadata(
+            connection,
             [
                 ("fi_transaction_count", str(len(rows))),
                 ("fi_linked_count", str(linked)),
