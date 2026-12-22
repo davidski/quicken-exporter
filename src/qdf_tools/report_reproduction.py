@@ -2178,6 +2178,9 @@ def _investment_transaction_rows(account: str, row: sqlite3.Row) -> list[tuple[o
             return lines
         # ponytail: short-sale rows follow Sold/SoldX by analogy; no Quicken sample has one.
         moved = action.endswith("X")
+        if moved and transfer is None and transferred:
+            # Quicken prints a transfer that names no account as one to the account itself.
+            transfer = f"[{account}]"
         line(transfer if moved else None, basis_cash, -basis_cash, main=True)
         if action in _INVESTMENT_REINVEST_INCOME:
             line(
@@ -2204,10 +2207,12 @@ def _investment_transaction_rows(account: str, row: sqlite3.Row) -> list[tuple[o
             line(transfer, -amount, None)
         return lines
     if base == "RtrnCap":
-        # Return of capital is cash out of the invested basis.
-        line(transfer if action != base else None, amount, -amount, main=True)
+        # Return of capital is cash out of the invested basis: the basis leg carries
+        # the cash, whose sign the stored transaction amount does not.
+        cash = _decimal(row["basis_leg"]) if row["basis_leg"] is not None else -amount
+        line(transfer if action != base else None, cash, -cash, main=True)
         if action != base:
-            line(transfer, -amount, Decimal(0))
+            line(transfer, -cash, Decimal(0))
         return lines
     if action == "StkSplit":
         # A split changes shares only: the main line, with no cash.

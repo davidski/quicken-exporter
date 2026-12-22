@@ -1125,6 +1125,10 @@ _ONE_ACTION_CASES = [
     ("BoughtX", 1, "2", "10", "-20.00", ("-20.00", "0.00", "20.00"), None, True,
      [f"{_DAY}|BoughtX|Fund|FND|[Checking]||10.000|2.000||-20.00|20.00",
       "||||FND|[Checking]|||||20.00|0.00|20.00"]),
+    # A BoughtX that names no account prints a transfer to the account itself.
+    ("BoughtX", 1, "2", "10", "-20.00", ("-20.00", "0.00", "20.00"), None, False,
+     [f"{_DAY}|BoughtX|Fund|FND|[Brokerage]||10.000|2.000||-20.00|20.00",
+      "||||FND|[Brokerage]|||||20.00|0.00|20.00"]),
     ("ReinvLg", 1, "0.5", "10", "5.00", ("-5.00", "5.00", "0.00"), None, False,
      [f"{_DAY}|ReinvLg|Fund|FND|||10.000|0.500||-5.00|5.00",
       "||||FND|_LT CapGnDst|||||5.00||5.00"]),
@@ -1137,9 +1141,10 @@ _ONE_ACTION_CASES = [
     ("CvrShrt", 1, "1", "8", "-8.00", ("-10.00", "2.00", "0.00"), None, False,
      [f"{_DAY}|CvrShrt|Fund|FND|||8.000|1.000||-10.00|10.00",
       "||||FND|_RlzdGain|||||2.00|0.00|2.00"]),
-    ("RtrnCap", 1, "0", "0", "4.00", ("4.00", "0.00", "0.00"), None, False,
+    # Quicken stores a return of capital's amount negative; the basis leg is the cash.
+    ("RtrnCap", 1, "0", "0", "-4.00", ("4.00", "0.00", "0.00"), None, False,
      [f"{_DAY}|RtrnCap|Fund|FND||||||4.00|-4.00"]),
-    ("RtrnCapX", 1, "0", "0", "4.00", ("4.00", "0.00", "-4.00"), None, True,
+    ("RtrnCapX", 1, "0", "0", "-4.00", ("4.00", "0.00", "-4.00"), None, True,
      [f"{_DAY}|RtrnCapX|Fund|FND|[Checking]|||||4.00|-4.00",
       "||||FND|[Checking]|||||-4.00|0.00|-4.00"]),
     ("StkSplit", 1, "2", "0", "0.00", ("0.00", "0.00", "0.00"), None, False,
