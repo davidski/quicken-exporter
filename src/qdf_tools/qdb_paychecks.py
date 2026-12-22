@@ -98,7 +98,7 @@ def parse_qdb_paychecks(path: str | Path) -> list[dict[str, object]]:
 
 def _paycheck_register_links(source: Path) -> dict[int, int]:
     """Register ref -> companion schedule ID, for rows flagged as paychecks."""
-    from .qdb_financial import _read_fixed_records
+    from .qdb_financial import _read_register_records
 
     rows_path = source / "qdb-type-0f7.bin"
     companions_path = source / "qdb-type-0f8.bin"
@@ -106,11 +106,11 @@ def _paycheck_register_links(source: Path) -> dict[int, int]:
         return {}
     flagged = {
         struct.unpack_from("<I", row)[0]
-        for row in _read_fixed_records(rows_path, REGISTER_ROW_SIZE)
+        for row in _read_register_records(rows_path, REGISTER_ROW_SIZE)
         if struct.unpack_from("<I", row, 0x5F)[0] & REGISTER_PAYCHECK_FLAG
     }
     links = {}
-    for companion in _read_fixed_records(companions_path, REGISTER_COMPANION_SIZE):
+    for companion in _read_register_records(companions_path, REGISTER_COMPANION_SIZE):
         register_ref = struct.unpack_from("<I", companion)[0]
         if register_ref in flagged:
             links[register_ref] = struct.unpack_from("<I", companion, COMPANION_SCHEDULE_ID_OFFSET)[

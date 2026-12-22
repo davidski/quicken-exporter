@@ -10,6 +10,7 @@ import struct
 from bisect import bisect_right
 from collections import defaultdict
 from decimal import Decimal
+from functools import lru_cache
 from pathlib import Path
 
 from .qdb_annotations import _qdb_date
@@ -259,6 +260,19 @@ def _read_fixed_records(source: Path, expected_size: int) -> list[bytes]:
     if len(data) != expected:
         raise ValueError(f"{source.name} length {len(data)} != expected {expected}")
     return [data[8 + i * size : 8 + (i + 1) * size] for i in range(count)]
+
+
+@lru_cache(maxsize=2)
+def _read_register_file(
+    path: Path, expected_size: int, mtime_ns: int, length: int
+) -> tuple[bytes, ...]:
+    return tuple(_read_fixed_records(path, expected_size))
+
+
+def _read_register_records(path: Path, expected_size: int) -> tuple[bytes, ...]:
+    """Read a register file (0x0f7 or 0x0f8) once; the stat keys the cache to the file's contents."""
+    stat = path.stat()
+    return _read_register_file(path, expected_size, stat.st_mtime_ns, stat.st_size)
 
 
 def parse_qdb_account_names(source: str | Path) -> dict[int, str]:
@@ -698,7 +712,7 @@ def _qdb_native_split_overrides(
     register_path = directory / "qdb-type-0f7.bin"
     fit_ids_by_register = _read_qdb_register_fit_ids(directory)
     if register_path.is_file():
-        for record in _read_fixed_records(register_path, ACCOUNT_INDEX_SIZE):
+        for record in _read_register_records(register_path, ACCOUNT_INDEX_SIZE):
             register_ref = struct.unpack_from("<I", record, 0)[0]
             if (
                 not include_unsplit and register_ref not in by_register
@@ -1128,7 +1142,7 @@ def _qdb_register_memo_candidates(
     source = directory / "qdb-type-0f7.bin"
     if not source.is_file():
         return {}
-    register_rows = _read_fixed_records(source, ACCOUNT_INDEX_SIZE)
+    register_rows = _read_register_records(source, ACCOUNT_INDEX_SIZE)
     transaction_internal_ids = {
         int(transaction.raw["qdb_internal_id"]) for transaction in transactions
     }
@@ -1296,7 +1310,7 @@ def _display_payee_overrides(
 
     register_by_internal = {
         struct.unpack_from("<I", record, 0)[0]: record
-        for record in _read_fixed_records(register_path, ACCOUNT_INDEX_SIZE)
+        for record in _read_register_records(register_path, ACCOUNT_INDEX_SIZE)
     }
     result: dict[int, str] = {}
     for linked in groups.values():
@@ -1365,7 +1379,7 @@ def _register_category_overrides(
         return {}
     register_by_internal = {
         struct.unpack_from("<I", record, 0)[0]: record
-        for record in _read_fixed_records(register_path, ACCOUNT_INDEX_SIZE)
+        for record in _read_register_records(register_path, ACCOUNT_INDEX_SIZE)
     }
 
     def register_category(record: bytes) -> str | None:
@@ -1927,34 +1941,34 @@ def write_qdb_investment_transactions_to_sqlite(
                 transaction_ids_by_fit[str(transaction_fit_id)].add(int(transaction_id))
         register_fit_ids = _read_qdb_register_fit_ids(directory)
         register_canonical_links = _read_qdb_register_canonical_links(directory)
+        register_path = directory / "qdb-type-0f7.bin"
+        register_rows = (
+            _read_register_records(register_path, ACCOUNT_INDEX_SIZE)
+            if register_path.is_file()
+            else ()
+        )
+        companion_path = directory / "qdb-type-0f8.bin"
+        companion_rows = (
+            _read_register_records(companion_path, REGISTER_COMPANION_SIZE)
+            if companion_path.is_file()
+            else ()
+        )
         # Register ref -> (shares-transfer-out flag, carried cost basis cents at +0x24).
         register_fields = {
             struct.unpack_from("<I", record)[0]: (
                 int(bool(struct.unpack_from("<I", record, 0x5F)[0] & SHARES_TRANSFER_OUT_FLAG)),
                 struct.unpack_from("<q", record, 0x24)[0],
             )
-            for record in (
-                _read_fixed_records(directory / "qdb-type-0f7.bin", ACCOUNT_INDEX_SIZE)
-                if (directory / "qdb-type-0f7.bin").is_file()
-                else []
-            )
+            for record in register_rows
         }
         # 0x0f8 cash legs, i64 cents at +310 (basis), +318 (remainder) and +326 (transfer).
         cash_legs = {
             struct.unpack_from("<I", record)[0]: struct.unpack_from("<3q", record, 310)
-            for record in (
-                _read_fixed_records(directory / "qdb-type-0f8.bin", REGISTER_COMPANION_SIZE)
-                if (directory / "qdb-type-0f8.bin").is_file()
-                else []
-            )
+            for record in companion_rows
         }
         acquired_dates = {
             struct.unpack_from("<I", record)[0]: _qdb_date(record, COMPANION_ACQUIRED_DATE_OFFSET)
-            for record in (
-                _read_fixed_records(directory / "qdb-type-0f8.bin", REGISTER_COMPANION_SIZE)
-                if (directory / "qdb-type-0f8.bin").is_file()
-                else []
-            )
+            for record in companion_rows
             if struct.unpack_from("<I", record, COMPANION_ACQUIRED_DATE_OFFSET)[0]
         }
 
@@ -1964,11 +1978,7 @@ def write_qdb_investment_transactions_to_sqlite(
         tax_years = {
             struct.unpack_from("<I", record)[0]: 1900
             + struct.unpack_from("<H", record, COMPANION_ACQUIRED_DATE_OFFSET + 2)[0]
-            for record in (
-                _read_fixed_records(directory / "qdb-type-0f8.bin", REGISTER_COMPANION_SIZE)
-                if (directory / "qdb-type-0f8.bin").is_file()
-                else []
-            )
+            for record in companion_rows
             if struct.unpack_from("<I", record, COMPANION_ACQUIRED_DATE_OFFSET)[0]
         }
 
@@ -2171,7 +2181,7 @@ def _read_qdb_investment_register_balances(
     if not register_path.is_file():
         return {}
     daily_changes: dict[int, dict[str, Decimal]] = defaultdict(dict)
-    for record in _read_fixed_records(register_path, ACCOUNT_INDEX_SIZE):
+    for record in _read_register_records(register_path, ACCOUNT_INDEX_SIZE):
         account_handle = struct.unpack_from("<H", record, 4)[0]
         account_id = account_ids_by_handle.get(account_handle)
         if account_id is None:
@@ -2675,7 +2685,7 @@ def write_qdb_register_balance_periods_to_sqlite(
             int(handle): int(account_id) for account_id, handle in account_rows
         }
 
-        for record in _read_fixed_records(register_path, ACCOUNT_INDEX_SIZE):
+        for record in _read_register_records(register_path, ACCOUNT_INDEX_SIZE):
             account_handle = struct.unpack_from("<H", record, 4)[0]
             account_id = account_ids_by_handle.get(account_handle)
             if account_id is None:
@@ -2736,7 +2746,7 @@ def _link_statements(directory: Path, connection: sqlite3.Connection) -> None:
         "UPDATE transactions SET statement_id = ? WHERE qdb_register_ref = ?",
         (
             (key, ref)
-            for record in _read_fixed_records(path, REGISTER_COMPANION_SIZE)
+            for record in _read_register_records(path, REGISTER_COMPANION_SIZE)
             for ref, key in [
                 (
                     struct.unpack_from("<I", record)[0],
