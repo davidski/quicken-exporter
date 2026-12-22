@@ -4,7 +4,7 @@ This page describes the tables and views in the financial export database
 and how to query them. The home inventory export is a separate database: see
 [qhi-sqlite-schema.md](qhi-sqlite-schema.md).
 
-Current `schema_version`: **94**. Every export has the same tables. The
+Current `schema_version`: **95**. Every export has the same tables. The
 saved-report tables are empty when the source has no saved reports. Schema
 changes in each release are listed in the [changelog](../CHANGELOG.md).
 
@@ -110,7 +110,7 @@ erDiagram
     accounts |o--o{ transactions : transfer_account_id
     securities |o--o{ transactions : security_id
     transactions |o--o{ transaction_downloads : register_transaction_id
-    transactions |o--o{ investment_transactions : transaction_id
+    transactions |o--o| investment_transactions : transaction_id
     securities ||--o{ security_prices : security_id
     securities |o--o{ investment_transactions : security_id
     securities ||--o{ investment_position_balance_periods : security_id
@@ -424,7 +424,7 @@ Investment register actions.
 | ----------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `id`                                                        | Primary key.                                                                                                                                                                                                                                                                                      |
 | `account_id`                                                | → `accounts.id`.                                                                                                                                                                                                                                                                                  |
-| `transaction_id`                                            | → `transactions.id` of the matching register row, if any.                                                                                                                                                                                                                                         |
+| `transaction_id`                                            | → `transactions.id` of the matching register row, if any. Unique: a register row has at most one.                                                                                                                                                                                                 |
 | `register_key`                                              | Position in the account's register. Unique per account.                                                                                                                                                                                                                                           |
 | `transaction_date`                                          | Date.                                                                                                                                                                                                                                                                                             |
 | `transaction_type`                                          | Quicken's action name, such as `Bought`, `Sold`, `ReinvDiv`, `Div`, `XIn`, `XOut`, `BoughtX`, `Added` or `Removed`. Not constrained.                                                                                                                                                              |
@@ -496,7 +496,9 @@ missing. Holdings whose latest position is rounding dust (under 0.000001
 shares) have no row.
 
 For each account and security, the sum of `shares` equals the latest
-`investment_position_balance_periods.shares`.
+`investment_position_balance_periods.shares`. Account, security and
+`acquisition_transaction_id` are unique together; holding-level rows have a
+`NULL` acquisition.
 
 | Column                                         | Meaning                                                                                                                                                                                                                                                                                                 |
 | ---------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
