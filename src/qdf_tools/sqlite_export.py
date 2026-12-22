@@ -566,7 +566,9 @@ CREATE INDEX ix_transactions_transfer ON transactions(transfer_transaction_id);
 CREATE INDEX ix_transaction_attachments_transaction
     ON transaction_attachments(transaction_id);
 CREATE INDEX ix_security_lot_sales_closing ON security_lot_sales(closing_transaction_id);
-CREATE INDEX ix_security_open_lots_holding ON security_open_lots(account_id, security_id);
+-- One row per open lot; holding-level rows have a NULL acquisition and stay unconstrained.
+CREATE UNIQUE INDEX ix_security_open_lots_holding
+    ON security_open_lots(account_id, security_id, acquisition_transaction_id);
 CREATE INDEX ix_security_lot_closes_acquisition ON security_lot_closes(acquisition_transaction_id);
 CREATE INDEX ix_security_lot_closes_closing ON security_lot_closes(closing_transaction_id);
 CREATE INDEX ix_transaction_downloads_fit_id ON transaction_downloads(fit_id);
@@ -588,6 +590,9 @@ CREATE INDEX ix_investment_transactions_security_date
     ON investment_transactions(security_id, transaction_date);
 CREATE INDEX ix_investment_transactions_backfill_pair
     ON investment_transactions(backfill_pair_ref);
+-- One investment row per register row; also keeps the register backfill's lookups indexed.
+CREATE UNIQUE INDEX ix_investment_transactions_transaction
+    ON investment_transactions(transaction_id);
 CREATE VIEW unpaired_transfers AS
 SELECT transactions.*, accounts.name AS account_name
 FROM transactions
@@ -913,7 +918,7 @@ def write_transactions(
         connection.executemany(
             "INSERT INTO metadata(key, value) VALUES (?, ?)",
             [
-                ("schema_version", "94"),
+                ("schema_version", "95"),
                 ("export_date", dt.date.today().isoformat()),
             ]
             + ([("source_name", source_name)] if source_name else [])
