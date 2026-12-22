@@ -1,20 +1,20 @@
 # Validation
 
 This page records one end-to-end check of the exporter against a test data
-file with known contents. The run took place on 2026-12-20.
+file with known contents. The run took place on 2026-12-22.
 
 ## Summary
 
 - The exporter read the test data file and wrote 1,468 transactions with
-  `schema_version` 86. The file has banking, credit card, investment, loan and
+  `schema_version` 94. The file has banking, credit card, investment, loan and
   asset accounts, a budget and eleven saved reports.
-- All 329 checks of the export against independently computed values pass.
+- All 384 checks of the export against independently computed values pass.
   They cover account balances and row counts, splits, transfer pairing,
   category totals overall and per year, yearly income, spending and net
   change, investment actions per account, share holdings, open lots and the
   mortgage: each payment's principal and interest and the loan balance after
   it, from an amortization of the loan's exported terms. They also cover the
-  budget: the typed amounts and each budgeted category's monthly actual.
+  budget: the budgeted amounts and each budgeted category's monthly actual.
 - The test data file was opened in Quicken, and Quicken's Validate file ran on
   a copy. Quicken's ending balances match the export's to the cent in all
   eight accounts. The file Quicken saved exports with the same accounts,
@@ -24,12 +24,18 @@ file with known contents. The run took place on 2026-12-20.
   Every output row matches, not only the totals. In the Investment
   Transactions report, only the cash is checked (see Limitations).
 
-Exporter version: commit `a9cfa3e` on `main` (`v0.5.0-149-ga9cfa3e`).
+Exporter version: commit `2eee7d6` on `main` (`v0.6.0-63-g2eee7d6`).
 
 ## Test data
 
 The input is a test data file. It holds the records of an invented household:
 two working adults and one child. Every name in it is invented.
+
+The file was generated from a seed file that Quicken created, with two
+banking accounts and five rows. Every other account, category, security,
+row, budget and report was written by the test data generator. None was
+entered in Quicken. Quicken then opened and validated the result (see
+[Quicken](#quicken)).
 
 | Item                        | Value                                                                                                                                                        |
 | --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -41,10 +47,10 @@ two working adults and one child. Every name in it is invented.
 | Transfers                   | 58 linked pairs, including card payments and investment cash moves, plus the opening balances                                                                |
 | Splits with a transfer line | 101: 26 to a banking account, 52 paychecks with a line into the IRA and 23 mortgage payments with a line into the loan                                       |
 | Investment rows             | 132 actions, 52 of them paycheck contributions, and one share move between accounts                                                                          |
-| Budget                      | One budget, five categories, every month of 2025 and December 2026                                                                                           |
+| Budget                      | One budget, five categories, every month of 2025 and 2026                                                                                                    |
 | Saved reports               | 11                                                                                                                                                           |
-| Size                        | 2,867,200 bytes                                                                                                                                              |
-| SHA-256                     | `500de4887cdc1faa417aadbb6491165fcefe3cc901cf3e781f4e1e461095b0b5`                                                                                           |
+| Size                        | 2,838,528 bytes                                                                                                                                              |
+| SHA-256                     | `83eb2d36c6032f9765b485520717122b9d46f3a9243f1390c4f4707a3265491a`                                                                                           |
 
 The banking rows include pay deposits, weekly groceries, utilities, child
 care, travel and monthly savings transfers. Splits have 2, 3, 4, 5, 6 or 7
@@ -57,10 +63,10 @@ paycheck appears in Quicken. Each has the gross salary (plus a bonus line in
 some months), federal and state withholding, a health plan deduction and 6% of
 gross into the IRA. The other adult's pay is a plain net deposit.
 
-A mortgage was set up in Quicken: a loan account of 300,000.00 at 6.5% over
-30 years, opened 2025-01-01 and paid monthly from Checking (payment
-1,896.20), and a house asset account of 310,000.00, updated to 320,000.00 on
-2026-12-19. Quicken also kept a payment reminder due 2027-01-01. The 23
+The mortgage is stored as Quicken's loan setup stores one: a loan account of
+300,000.00 at 6.5% over 30 years, opened 2025-01-01 and paid monthly from
+Checking (payment 1,896.20), with a payment reminder due 2027-01-01, and a
+house asset account of 310,000.00, updated to 320,000.00 on 2026-12-19. The 23
 payments from 2025-02-01 to 2026-12-01 are Checking splits, as Quicken stores
 a loan payment: a transfer line into the loan for the principal and an
 interest line to Home:Mortgage:Interest, plus two escrow lines: property tax
@@ -84,11 +90,10 @@ The investment accounts hold these actions:
 - Brokerage 2: a purchase paid from Checking, a 2-for-1 split, a sale paid
   into Checking and quarterly dividends on the moved shares.
 
-A budget was typed in Quicken. It budgets five categories in every month of
-2025 and in December 2026: Salary 5,000.00, Home:Home Supplies 150.00
-(300.00 in February 2025), Home:Home Insurance 100.00, Auto & Transport:Gas &
-Fuel 200.00 and Home:Mortgage:Interest 1,600.00. All other 2026 months are
-zero.
+One budget covers five categories in every month of 2025 and 2026: Salary
+5,000.00, Home:Home Supplies 150.00 (300.00 in February 2025), Home:Home
+Insurance 100.00, Auto & Transport:Gas & Fuel 200.00 and
+Home:Mortgage:Interest 1,600.00.
 
 The eleven saved reports listed under Saved reports were added to the file
 from report templates that Quicken saved.
@@ -97,7 +102,7 @@ Share counts are whole numbers. The file is not distributed.
 
 ## Method
 
-1. Export the test data file with the exporter at commit `a9cfa3e`.
+1. Export the test data file with the exporter at commit `2eee7d6`.
 2. Compute the expected values independently from the known contents of the
    test file. None of this uses the exporter's code.
 3. Query the export with plain SQL and compare each result with its expected
@@ -118,14 +123,14 @@ The comparisons cover:
 - the mortgage, amortized from the export's `loans` and `loan_rate_changes`
   rows: each payment's principal and interest lines, the loan balance after
   it, yearly interest and the ending balance,
-- the budget: the typed amounts and each budgeted category's actual per
+- the budget: the budgeted amounts and each budgeted category's actual per
   month, from the transactions in that category.
 
 The first rows run from 2025-01-01 to 2025-01-05. They are the opening
 balances (5,000.00 in Checking, 10,000.00 in Savings, -300,000.00 in the
 loan, 310,000.00 in the house and zero in the other accounts) and five other
-rows. The house's 10,000.00 update on 2026-12-19 also came with the file, and
-counts in the 2026 net change. They count toward the account balances, row
+rows. The house's 10,000.00 update on 2026-12-19 is part of the account
+setup, and counts in the 2026 net change. They count toward the account balances, row
 counts and overall category totals. The yearly figures and the per-year
 category totals cover the rows from 2025-01-06 on.
 
@@ -276,93 +281,150 @@ account's register balance after the payment.
 | 2026-11-01 |    303.78 |           303.78 | 1,592.42 |        1,592.42 |   -293,681.70 |    -293,681.70 | pass   |
 | 2026-12-01 |    305.42 |           305.42 | 1,590.78 |        1,590.78 |   -293,376.28 |    -293,376.28 | pass   |
 
-| Check                                          |    Expected |      Export | Result |
-| ---------------------------------------------- | ----------: | ----------: | ------ |
-| Payments                                       |          23 |          23 | pass   |
-| Principal paid                                 |    6,623.72 |    6,623.72 | pass   |
-| Interest 2025 (Home:Mortgage:Interest)         |   17,792.88 |   17,792.88 | pass   |
-| Interest 2026 (Home:Mortgage:Interest)         |   19,196.00 |   19,196.00 | pass   |
-| Ending balance = Quicken's own figure at setup | -293,376.28 | -293,376.28 | pass   |
-| Ending balance Hearthstone Lending             | -293,376.28 | -293,376.28 | pass   |
-| Ending balance House                           |  320,000.00 |  320,000.00 | pass   |
+| Check                                  |    Expected |      Export | Result |
+| -------------------------------------- | ----------: | ----------: | ------ |
+| Payments                               |          23 |          23 | pass   |
+| Principal paid                         |    6,623.72 |    6,623.72 | pass   |
+| Interest 2025 (Home:Mortgage:Interest) |   17,792.88 |   17,792.88 | pass   |
+| Interest 2026 (Home:Mortgage:Interest) |   19,196.00 |   19,196.00 | pass   |
+| Ending balance = the balance at setup  | -293,376.28 | -293,376.28 | pass   |
+| Ending balance Hearthstone Lending     | -293,376.28 | -293,376.28 | pass   |
+| Ending balance House                   |  320,000.00 |  320,000.00 | pass   |
 
-The ending balance equals the balance Quicken computed itself when the loan
-was set up, before the payments were added.
+The ending balance equals the balance the loan setup recorded for 2026-12-19,
+before the payments were added. The generator computes that balance as
+Quicken's loan setup does, which matched Quicken to the cent when Quicken set
+up the same loan.
 
 ### Budget
 
-Each typed amount is the one entered in Quicken. Each actual is the month's
+Each budgeted amount is the one the file stores. Each actual is the month's
 total of that category's transactions and split lines, computed from the test
-file's contents. One check compares the full set of nonzero typed amounts
+file's contents. One check compares the full set of nonzero budgeted amounts
 with the export, and each row below is a check of one month's actual.
 
-| Month   | Category                    | Budget typed | Budget export | Actual expected | Actual export | Result |
-| ------- | --------------------------- | -----------: | ------------: | --------------: | ------------: | ------ |
-| 2025-01 | Salary                      |     5,000.00 |      5,000.00 |        9,340.00 |      9,340.00 | pass   |
-| 2025-01 | Home:Home Supplies          |      -150.00 |       -150.00 |          -44.63 |        -44.63 | pass   |
-| 2025-01 | Home:Home Insurance         |      -100.00 |       -100.00 |            0.00 |          0.00 | pass   |
-| 2025-01 | Auto & Transport:Gas & Fuel |      -200.00 |       -200.00 |         -206.35 |       -206.35 | pass   |
-| 2025-01 | Home:Mortgage:Interest      |    -1,600.00 |     -1,600.00 |            0.00 |          0.00 | pass   |
-| 2025-02 | Salary                      |     5,000.00 |      5,000.00 |        6,840.00 |      6,840.00 | pass   |
-| 2025-02 | Home:Home Supplies          |      -300.00 |       -300.00 |         -201.45 |       -201.45 | pass   |
-| 2025-02 | Home:Home Insurance         |      -100.00 |       -100.00 |         -138.00 |       -138.00 | pass   |
-| 2025-02 | Auto & Transport:Gas & Fuel |      -200.00 |       -200.00 |         -170.86 |       -170.86 | pass   |
-| 2025-02 | Home:Mortgage:Interest      |    -1,600.00 |     -1,600.00 |       -1,625.00 |     -1,625.00 | pass   |
-| 2025-03 | Salary                      |     5,000.00 |      5,000.00 |        8,213.04 |      8,213.04 | pass   |
-| 2025-03 | Home:Home Supplies          |      -150.00 |       -150.00 |          -88.11 |        -88.11 | pass   |
-| 2025-03 | Home:Home Insurance         |      -100.00 |       -100.00 |         -138.00 |       -138.00 | pass   |
-| 2025-03 | Auto & Transport:Gas & Fuel |      -200.00 |       -200.00 |         -265.44 |       -265.44 | pass   |
-| 2025-03 | Home:Mortgage:Interest      |    -1,600.00 |     -1,600.00 |       -1,623.53 |     -1,623.53 | pass   |
-| 2025-04 | Salary                      |     5,000.00 |      5,000.00 |        6,840.00 |      6,840.00 | pass   |
-| 2025-04 | Home:Home Supplies          |      -150.00 |       -150.00 |         -145.87 |       -145.87 | pass   |
-| 2025-04 | Home:Home Insurance         |      -100.00 |       -100.00 |         -138.00 |       -138.00 | pass   |
-| 2025-04 | Auto & Transport:Gas & Fuel |      -200.00 |       -200.00 |         -221.69 |       -221.69 | pass   |
-| 2025-04 | Home:Mortgage:Interest      |    -1,600.00 |     -1,600.00 |       -1,622.05 |     -1,622.05 | pass   |
-| 2025-05 | Salary                      |     5,000.00 |      5,000.00 |       10,260.00 |     10,260.00 | pass   |
-| 2025-05 | Home:Home Supplies          |      -150.00 |       -150.00 |          -85.55 |        -85.55 | pass   |
-| 2025-05 | Home:Home Insurance         |      -100.00 |       -100.00 |         -138.00 |       -138.00 | pass   |
-| 2025-05 | Auto & Transport:Gas & Fuel |      -200.00 |       -200.00 |         -246.20 |       -246.20 | pass   |
-| 2025-05 | Home:Mortgage:Interest      |    -1,600.00 |     -1,600.00 |       -1,620.57 |     -1,620.57 | pass   |
-| 2025-06 | Salary                      |     5,000.00 |      5,000.00 |        7,892.21 |      7,892.21 | pass   |
-| 2025-06 | Home:Home Supplies          |      -150.00 |       -150.00 |          -84.51 |        -84.51 | pass   |
-| 2025-06 | Home:Home Insurance         |      -100.00 |       -100.00 |         -138.00 |       -138.00 | pass   |
-| 2025-06 | Auto & Transport:Gas & Fuel |      -200.00 |       -200.00 |         -260.27 |       -260.27 | pass   |
-| 2025-06 | Home:Mortgage:Interest      |    -1,600.00 |     -1,600.00 |       -1,619.08 |     -1,619.08 | pass   |
-| 2025-07 | Salary                      |     5,000.00 |      5,000.00 |        6,840.00 |      6,840.00 | pass   |
-| 2025-07 | Home:Home Supplies          |      -150.00 |       -150.00 |         -122.01 |       -122.01 | pass   |
-| 2025-07 | Home:Home Insurance         |      -100.00 |       -100.00 |         -138.00 |       -138.00 | pass   |
-| 2025-07 | Auto & Transport:Gas & Fuel |      -200.00 |       -200.00 |         -206.41 |       -206.41 | pass   |
-| 2025-07 | Home:Mortgage:Interest      |    -1,600.00 |     -1,600.00 |       -1,617.57 |     -1,617.57 | pass   |
-| 2025-08 | Salary                      |     5,000.00 |      5,000.00 |        6,840.00 |      6,840.00 | pass   |
-| 2025-08 | Home:Home Supplies          |      -150.00 |       -150.00 |          -60.25 |        -60.25 | pass   |
-| 2025-08 | Home:Home Insurance         |      -100.00 |       -100.00 |         -138.00 |       -138.00 | pass   |
-| 2025-08 | Auto & Transport:Gas & Fuel |      -200.00 |       -200.00 |         -218.32 |       -218.32 | pass   |
-| 2025-08 | Home:Mortgage:Interest      |    -1,600.00 |     -1,600.00 |       -1,616.07 |     -1,616.07 | pass   |
-| 2025-09 | Salary                      |     5,000.00 |      5,000.00 |        8,218.34 |      8,218.34 | pass   |
-| 2025-09 | Home:Home Supplies          |      -150.00 |       -150.00 |         -125.20 |       -125.20 | pass   |
-| 2025-09 | Home:Home Insurance         |      -100.00 |       -100.00 |         -138.00 |       -138.00 | pass   |
-| 2025-09 | Auto & Transport:Gas & Fuel |      -200.00 |       -200.00 |         -176.22 |       -176.22 | pass   |
-| 2025-09 | Home:Mortgage:Interest      |    -1,600.00 |     -1,600.00 |       -1,614.55 |     -1,614.55 | pass   |
-| 2025-10 | Salary                      |     5,000.00 |      5,000.00 |       10,260.00 |     10,260.00 | pass   |
-| 2025-10 | Home:Home Supplies          |      -150.00 |       -150.00 |          -50.97 |        -50.97 | pass   |
-| 2025-10 | Home:Home Insurance         |      -100.00 |       -100.00 |         -138.00 |       -138.00 | pass   |
-| 2025-10 | Auto & Transport:Gas & Fuel |      -200.00 |       -200.00 |         -271.29 |       -271.29 | pass   |
-| 2025-10 | Home:Mortgage:Interest      |    -1,600.00 |     -1,600.00 |       -1,613.02 |     -1,613.02 | pass   |
-| 2025-11 | Salary                      |     5,000.00 |      5,000.00 |        6,840.00 |      6,840.00 | pass   |
-| 2025-11 | Home:Home Supplies          |      -150.00 |       -150.00 |         -208.02 |       -208.02 | pass   |
-| 2025-11 | Home:Home Insurance         |      -100.00 |       -100.00 |         -138.00 |       -138.00 | pass   |
-| 2025-11 | Auto & Transport:Gas & Fuel |      -200.00 |       -200.00 |         -165.23 |       -165.23 | pass   |
-| 2025-11 | Home:Mortgage:Interest      |    -1,600.00 |     -1,600.00 |       -1,611.49 |     -1,611.49 | pass   |
-| 2025-12 | Salary                      |     5,000.00 |      5,000.00 |        8,131.18 |      8,131.18 | pass   |
-| 2025-12 | Home:Home Supplies          |      -150.00 |       -150.00 |         -115.67 |       -115.67 | pass   |
-| 2025-12 | Home:Home Insurance         |      -100.00 |       -100.00 |         -138.00 |       -138.00 | pass   |
-| 2025-12 | Auto & Transport:Gas & Fuel |      -200.00 |       -200.00 |         -207.51 |       -207.51 | pass   |
-| 2025-12 | Home:Mortgage:Interest      |    -1,600.00 |     -1,600.00 |       -1,609.95 |     -1,609.95 | pass   |
-| 2026-12 | Salary                      |     5,000.00 |      5,000.00 |        7,885.11 |      7,885.11 | pass   |
-| 2026-12 | Home:Home Supplies          |      -150.00 |       -150.00 |         -105.07 |       -105.07 | pass   |
-| 2026-12 | Home:Home Insurance         |      -100.00 |       -100.00 |         -149.00 |       -149.00 | pass   |
-| 2026-12 | Auto & Transport:Gas & Fuel |      -200.00 |       -200.00 |         -261.83 |       -261.83 | pass   |
-| 2026-12 | Home:Mortgage:Interest      |    -1,600.00 |     -1,600.00 |       -1,590.78 |     -1,590.78 | pass   |
+| Month   |                    Category | Budget written | Budget export | Actual expected | Actual export | Result |
+| ------- | --------------------------: | -------------: | ------------: | --------------: | ------------: | ------ |
+| 2025-01 |                      Salary |       5,000.00 |      5,000.00 |        9,340.00 |      9,340.00 | pass   |
+| 2025-01 |          Home:Home Supplies |        -150.00 |       -150.00 |          -44.63 |        -44.63 | pass   |
+| 2025-01 |         Home:Home Insurance |        -100.00 |       -100.00 |            0.00 |          0.00 | pass   |
+| 2025-01 | Auto & Transport:Gas & Fuel |        -200.00 |       -200.00 |         -206.35 |       -206.35 | pass   |
+| 2025-01 |      Home:Mortgage:Interest |      -1,600.00 |     -1,600.00 |            0.00 |          0.00 | pass   |
+| 2025-02 |                      Salary |       5,000.00 |      5,000.00 |        6,840.00 |      6,840.00 | pass   |
+| 2025-02 |          Home:Home Supplies |        -300.00 |       -300.00 |         -201.45 |       -201.45 | pass   |
+| 2025-02 |         Home:Home Insurance |        -100.00 |       -100.00 |         -138.00 |       -138.00 | pass   |
+| 2025-02 | Auto & Transport:Gas & Fuel |        -200.00 |       -200.00 |         -170.86 |       -170.86 | pass   |
+| 2025-02 |      Home:Mortgage:Interest |      -1,600.00 |     -1,600.00 |       -1,625.00 |     -1,625.00 | pass   |
+| 2025-03 |                      Salary |       5,000.00 |      5,000.00 |        8,213.04 |      8,213.04 | pass   |
+| 2025-03 |          Home:Home Supplies |        -150.00 |       -150.00 |          -88.11 |        -88.11 | pass   |
+| 2025-03 |         Home:Home Insurance |        -100.00 |       -100.00 |         -138.00 |       -138.00 | pass   |
+| 2025-03 | Auto & Transport:Gas & Fuel |        -200.00 |       -200.00 |         -265.44 |       -265.44 | pass   |
+| 2025-03 |      Home:Mortgage:Interest |      -1,600.00 |     -1,600.00 |       -1,623.53 |     -1,623.53 | pass   |
+| 2025-04 |                      Salary |       5,000.00 |      5,000.00 |        6,840.00 |      6,840.00 | pass   |
+| 2025-04 |          Home:Home Supplies |        -150.00 |       -150.00 |         -145.87 |       -145.87 | pass   |
+| 2025-04 |         Home:Home Insurance |        -100.00 |       -100.00 |         -138.00 |       -138.00 | pass   |
+| 2025-04 | Auto & Transport:Gas & Fuel |        -200.00 |       -200.00 |         -221.69 |       -221.69 | pass   |
+| 2025-04 |      Home:Mortgage:Interest |      -1,600.00 |     -1,600.00 |       -1,622.05 |     -1,622.05 | pass   |
+| 2025-05 |                      Salary |       5,000.00 |      5,000.00 |       10,260.00 |     10,260.00 | pass   |
+| 2025-05 |          Home:Home Supplies |        -150.00 |       -150.00 |          -85.55 |        -85.55 | pass   |
+| 2025-05 |         Home:Home Insurance |        -100.00 |       -100.00 |         -138.00 |       -138.00 | pass   |
+| 2025-05 | Auto & Transport:Gas & Fuel |        -200.00 |       -200.00 |         -246.20 |       -246.20 | pass   |
+| 2025-05 |      Home:Mortgage:Interest |      -1,600.00 |     -1,600.00 |       -1,620.57 |     -1,620.57 | pass   |
+| 2025-06 |                      Salary |       5,000.00 |      5,000.00 |        7,892.21 |      7,892.21 | pass   |
+| 2025-06 |          Home:Home Supplies |        -150.00 |       -150.00 |          -84.51 |        -84.51 | pass   |
+| 2025-06 |         Home:Home Insurance |        -100.00 |       -100.00 |         -138.00 |       -138.00 | pass   |
+| 2025-06 | Auto & Transport:Gas & Fuel |        -200.00 |       -200.00 |         -260.27 |       -260.27 | pass   |
+| 2025-06 |      Home:Mortgage:Interest |      -1,600.00 |     -1,600.00 |       -1,619.08 |     -1,619.08 | pass   |
+| 2025-07 |                      Salary |       5,000.00 |      5,000.00 |        6,840.00 |      6,840.00 | pass   |
+| 2025-07 |          Home:Home Supplies |        -150.00 |       -150.00 |         -122.01 |       -122.01 | pass   |
+| 2025-07 |         Home:Home Insurance |        -100.00 |       -100.00 |         -138.00 |       -138.00 | pass   |
+| 2025-07 | Auto & Transport:Gas & Fuel |        -200.00 |       -200.00 |         -206.41 |       -206.41 | pass   |
+| 2025-07 |      Home:Mortgage:Interest |      -1,600.00 |     -1,600.00 |       -1,617.57 |     -1,617.57 | pass   |
+| 2025-08 |                      Salary |       5,000.00 |      5,000.00 |        6,840.00 |      6,840.00 | pass   |
+| 2025-08 |          Home:Home Supplies |        -150.00 |       -150.00 |          -60.25 |        -60.25 | pass   |
+| 2025-08 |         Home:Home Insurance |        -100.00 |       -100.00 |         -138.00 |       -138.00 | pass   |
+| 2025-08 | Auto & Transport:Gas & Fuel |        -200.00 |       -200.00 |         -218.32 |       -218.32 | pass   |
+| 2025-08 |      Home:Mortgage:Interest |      -1,600.00 |     -1,600.00 |       -1,616.07 |     -1,616.07 | pass   |
+| 2025-09 |                      Salary |       5,000.00 |      5,000.00 |        8,218.34 |      8,218.34 | pass   |
+| 2025-09 |          Home:Home Supplies |        -150.00 |       -150.00 |         -125.20 |       -125.20 | pass   |
+| 2025-09 |         Home:Home Insurance |        -100.00 |       -100.00 |         -138.00 |       -138.00 | pass   |
+| 2025-09 | Auto & Transport:Gas & Fuel |        -200.00 |       -200.00 |         -176.22 |       -176.22 | pass   |
+| 2025-09 |      Home:Mortgage:Interest |      -1,600.00 |     -1,600.00 |       -1,614.55 |     -1,614.55 | pass   |
+| 2025-10 |                      Salary |       5,000.00 |      5,000.00 |       10,260.00 |     10,260.00 | pass   |
+| 2025-10 |          Home:Home Supplies |        -150.00 |       -150.00 |          -50.97 |        -50.97 | pass   |
+| 2025-10 |         Home:Home Insurance |        -100.00 |       -100.00 |         -138.00 |       -138.00 | pass   |
+| 2025-10 | Auto & Transport:Gas & Fuel |        -200.00 |       -200.00 |         -271.29 |       -271.29 | pass   |
+| 2025-10 |      Home:Mortgage:Interest |      -1,600.00 |     -1,600.00 |       -1,613.02 |     -1,613.02 | pass   |
+| 2025-11 |                      Salary |       5,000.00 |      5,000.00 |        6,840.00 |      6,840.00 | pass   |
+| 2025-11 |          Home:Home Supplies |        -150.00 |       -150.00 |         -208.02 |       -208.02 | pass   |
+| 2025-11 |         Home:Home Insurance |        -100.00 |       -100.00 |         -138.00 |       -138.00 | pass   |
+| 2025-11 | Auto & Transport:Gas & Fuel |        -200.00 |       -200.00 |         -165.23 |       -165.23 | pass   |
+| 2025-11 |      Home:Mortgage:Interest |      -1,600.00 |     -1,600.00 |       -1,611.49 |     -1,611.49 | pass   |
+| 2025-12 |                      Salary |       5,000.00 |      5,000.00 |        8,131.18 |      8,131.18 | pass   |
+| 2025-12 |          Home:Home Supplies |        -150.00 |       -150.00 |         -115.67 |       -115.67 | pass   |
+| 2025-12 |         Home:Home Insurance |        -100.00 |       -100.00 |         -138.00 |       -138.00 | pass   |
+| 2025-12 | Auto & Transport:Gas & Fuel |        -200.00 |       -200.00 |         -207.51 |       -207.51 | pass   |
+| 2025-12 |      Home:Mortgage:Interest |      -1,600.00 |     -1,600.00 |       -1,609.95 |     -1,609.95 | pass   |
+| 2026-01 |                      Salary |       5,000.00 |      5,000.00 |        7,080.00 |      7,080.00 | pass   |
+| 2026-01 |          Home:Home Supplies |        -150.00 |       -150.00 |         -146.02 |       -146.02 | pass   |
+| 2026-01 |         Home:Home Insurance |        -100.00 |       -100.00 |         -149.00 |       -149.00 | pass   |
+| 2026-01 | Auto & Transport:Gas & Fuel |        -200.00 |       -200.00 |         -214.60 |       -214.60 | pass   |
+| 2026-01 |      Home:Mortgage:Interest |      -1,600.00 |     -1,600.00 |       -1,608.40 |     -1,608.40 | pass   |
+| 2026-02 |                      Salary |       5,000.00 |      5,000.00 |        7,080.00 |      7,080.00 | pass   |
+| 2026-02 |          Home:Home Supplies |        -150.00 |       -150.00 |         -109.07 |       -109.07 | pass   |
+| 2026-02 |         Home:Home Insurance |        -100.00 |       -100.00 |         -149.00 |       -149.00 | pass   |
+| 2026-02 | Auto & Transport:Gas & Fuel |        -200.00 |       -200.00 |         -184.01 |       -184.01 | pass   |
+| 2026-02 |      Home:Mortgage:Interest |      -1,600.00 |     -1,600.00 |       -1,606.84 |     -1,606.84 | pass   |
+| 2026-03 |                      Salary |       5,000.00 |      5,000.00 |        8,349.97 |      8,349.97 | pass   |
+| 2026-03 |          Home:Home Supplies |        -150.00 |       -150.00 |          -96.18 |        -96.18 | pass   |
+| 2026-03 |         Home:Home Insurance |        -100.00 |       -100.00 |         -149.00 |       -149.00 | pass   |
+| 2026-03 | Auto & Transport:Gas & Fuel |        -200.00 |       -200.00 |         -171.08 |       -171.08 | pass   |
+| 2026-03 |      Home:Mortgage:Interest |      -1,600.00 |     -1,600.00 |       -1,605.27 |     -1,605.27 | pass   |
+| 2026-04 |                      Salary |       5,000.00 |      5,000.00 |        7,080.00 |      7,080.00 | pass   |
+| 2026-04 |          Home:Home Supplies |        -150.00 |       -150.00 |         -123.89 |       -123.89 | pass   |
+| 2026-04 |         Home:Home Insurance |        -100.00 |       -100.00 |         -149.00 |       -149.00 | pass   |
+| 2026-04 | Auto & Transport:Gas & Fuel |        -200.00 |       -200.00 |         -149.24 |       -149.24 | pass   |
+| 2026-04 |      Home:Mortgage:Interest |      -1,600.00 |     -1,600.00 |       -1,603.69 |     -1,603.69 | pass   |
+| 2026-05 |                      Salary |       5,000.00 |      5,000.00 |       10,620.00 |     10,620.00 | pass   |
+| 2026-05 |          Home:Home Supplies |        -150.00 |       -150.00 |         -114.00 |       -114.00 | pass   |
+| 2026-05 |         Home:Home Insurance |        -100.00 |       -100.00 |         -149.00 |       -149.00 | pass   |
+| 2026-05 | Auto & Transport:Gas & Fuel |        -200.00 |       -200.00 |         -286.92 |       -286.92 | pass   |
+| 2026-05 |      Home:Mortgage:Interest |      -1,600.00 |     -1,600.00 |       -1,602.11 |     -1,602.11 | pass   |
+| 2026-06 |                      Salary |       5,000.00 |      5,000.00 |        8,096.24 |      8,096.24 | pass   |
+| 2026-06 |          Home:Home Supplies |        -150.00 |       -150.00 |          -91.22 |        -91.22 | pass   |
+| 2026-06 |         Home:Home Insurance |        -100.00 |       -100.00 |         -149.00 |       -149.00 | pass   |
+| 2026-06 | Auto & Transport:Gas & Fuel |        -200.00 |       -200.00 |         -175.64 |       -175.64 | pass   |
+| 2026-06 |      Home:Mortgage:Interest |      -1,600.00 |     -1,600.00 |       -1,600.52 |     -1,600.52 | pass   |
+| 2026-07 |                      Salary |       5,000.00 |      5,000.00 |        7,080.00 |      7,080.00 | pass   |
+| 2026-07 |          Home:Home Supplies |        -150.00 |       -150.00 |          -68.49 |        -68.49 | pass   |
+| 2026-07 |         Home:Home Insurance |        -100.00 |       -100.00 |         -149.00 |       -149.00 | pass   |
+| 2026-07 | Auto & Transport:Gas & Fuel |        -200.00 |       -200.00 |         -237.21 |       -237.21 | pass   |
+| 2026-07 |      Home:Mortgage:Interest |      -1,600.00 |     -1,600.00 |       -1,598.92 |     -1,598.92 | pass   |
+| 2026-08 |                      Salary |       5,000.00 |      5,000.00 |        7,080.00 |      7,080.00 | pass   |
+| 2026-08 |          Home:Home Supplies |        -150.00 |       -150.00 |          -84.99 |        -84.99 | pass   |
+| 2026-08 |         Home:Home Insurance |        -100.00 |       -100.00 |         -149.00 |       -149.00 | pass   |
+| 2026-08 | Auto & Transport:Gas & Fuel |        -200.00 |       -200.00 |         -207.48 |       -207.48 | pass   |
+| 2026-08 |      Home:Mortgage:Interest |      -1,600.00 |     -1,600.00 |       -1,597.30 |     -1,597.30 | pass   |
+| 2026-09 |                      Salary |       5,000.00 |      5,000.00 |        8,389.23 |      8,389.23 | pass   |
+| 2026-09 |          Home:Home Supplies |        -150.00 |       -150.00 |         -172.54 |       -172.54 | pass   |
+| 2026-09 |         Home:Home Insurance |        -100.00 |       -100.00 |         -149.00 |       -149.00 | pass   |
+| 2026-09 | Auto & Transport:Gas & Fuel |        -200.00 |       -200.00 |         -263.19 |       -263.19 | pass   |
+| 2026-09 |      Home:Mortgage:Interest |      -1,600.00 |     -1,600.00 |       -1,595.69 |     -1,595.69 | pass   |
+| 2026-10 |                      Salary |       5,000.00 |      5,000.00 |       10,620.00 |     10,620.00 | pass   |
+| 2026-10 |          Home:Home Supplies |        -150.00 |       -150.00 |          -80.58 |        -80.58 | pass   |
+| 2026-10 |         Home:Home Insurance |        -100.00 |       -100.00 |         -149.00 |       -149.00 | pass   |
+| 2026-10 | Auto & Transport:Gas & Fuel |        -200.00 |       -200.00 |         -235.04 |       -235.04 | pass   |
+| 2026-10 |      Home:Mortgage:Interest |      -1,600.00 |     -1,600.00 |       -1,594.06 |     -1,594.06 | pass   |
+| 2026-11 |                      Salary |       5,000.00 |      5,000.00 |        7,080.00 |      7,080.00 | pass   |
+| 2026-11 |          Home:Home Supplies |        -150.00 |       -150.00 |          -58.90 |        -58.90 | pass   |
+| 2026-11 |         Home:Home Insurance |        -100.00 |       -100.00 |         -149.00 |       -149.00 | pass   |
+| 2026-11 | Auto & Transport:Gas & Fuel |        -200.00 |       -200.00 |         -149.00 |       -149.00 | pass   |
+| 2026-11 |      Home:Mortgage:Interest |      -1,600.00 |     -1,600.00 |       -1,592.42 |     -1,592.42 | pass   |
+| 2026-12 |                      Salary |       5,000.00 |      5,000.00 |        7,885.11 |      7,885.11 | pass   |
+| 2026-12 |          Home:Home Supplies |        -150.00 |       -150.00 |         -105.07 |       -105.07 | pass   |
+| 2026-12 |         Home:Home Insurance |        -100.00 |       -100.00 |         -149.00 |       -149.00 | pass   |
+| 2026-12 | Auto & Transport:Gas & Fuel |        -200.00 |       -200.00 |         -261.83 |       -261.83 | pass   |
+| 2026-12 |      Home:Mortgage:Interest |      -1,600.00 |     -1,600.00 |       -1,590.78 |     -1,590.78 | pass   |
 
 ### Investments
 
@@ -383,11 +445,11 @@ and its tax year is the paycheck's year.
 
 | Account     | Security | Expected shares | Export shares | Result |
 | ----------- | -------- | --------------: | ------------: | ------ |
-| Brokerage   | ZZSYN2   |              70 |            70 | pass   |
-| Brokerage   | ZZSYN4   |             150 |           150 | pass   |
-| Brokerage 2 | ZZSYN3   |              30 |            30 | pass   |
-| Brokerage 2 | ZZSYN4   |              50 |            50 | pass   |
-| IRA         | ZZSYN1   |             260 |           260 | pass   |
+| Brokerage   | CLWROB   |              70 |            70 | pass   |
+| Brokerage   | PCIBND   |             150 |           150 | pass   |
+| Brokerage 2 | NBMSEM   |              30 |            30 | pass   |
+| Brokerage 2 | PCIBND   |              50 |            50 | pass   |
+| IRA         | JRTMKT   |             260 |           260 | pass   |
 
 ### Open lots
 
@@ -397,11 +459,11 @@ their basis of record. Open shares and basis per account and security:
 
 | Account     | Security | Expected shares | Export shares | Expected open basis | Export open basis | Result |
 | ----------- | -------- | --------------: | ------------: | ------------------: | ----------------: | ------ |
-| Brokerage   | ZZSYN2   |              70 |            70 |            1,810.72 |          1,810.72 | pass   |
-| Brokerage   | ZZSYN4   |             150 |           150 |            1,493.21 |          1,493.21 | pass   |
-| Brokerage 2 | ZZSYN3   |              30 |            30 |              934.80 |            934.80 | pass   |
-| Brokerage 2 | ZZSYN4   |              50 |            50 |              497.74 |            497.74 | pass   |
-| IRA         | ZZSYN1   |             260 |           260 |           11,053.29 |         11,053.29 | pass   |
+| Brokerage   | CLWROB   |              70 |            70 |            1,810.72 |          1,810.72 | pass   |
+| Brokerage   | PCIBND   |             150 |           150 |            1,493.21 |          1,493.21 | pass   |
+| Brokerage 2 | NBMSEM   |              30 |            30 |              934.80 |            934.80 | pass   |
+| Brokerage 2 | PCIBND   |              50 |            50 |              497.74 |            497.74 | pass   |
+| IRA         | JRTMKT   |             260 |           260 |           11,053.29 |         11,053.29 | pass   |
 
 ### Quicken
 
@@ -425,15 +487,14 @@ accounts show cash plus holdings at the latest price.
 | House               |  320,000.00 |
 | Hearthstone Lending | -293,376.28 |
 
-Quicken's budget view showed February 2025 Home:Home Supplies at 300.00
-budgeted against 201.45 actual, as in the budget table above. All eleven
-saved reports were listed, and the three that were opened rendered. Both
-copies keep every report record unchanged.
+Quicken also showed the Visa's 5,000.00 credit limit and the IRA as a
+traditional IRA. Both copies keep every report record unchanged, and the
+validated copy's export passes all 384 checks.
 
-First open showed no message, and Validate file reported no errors. On first
-open, Quicken created six reminders of its own. Validate reported correcting
-the paycheck reminder, and its only warning was a security price dated more
-than 10 days in the future.
+First open showed no message, and neither did opening the file a second time.
+Validate file reported no errors. On first open, Quicken created six
+reminders of its own. Validate reported correcting the paycheck reminder, and
+its only warning was a security price dated more than 10 days in the future.
 
 ## Saved reports
 
@@ -460,7 +521,7 @@ account selected has no transfer rows.
 | Itemized payees 2025              | Itemized Payees (47)        | Checking, Savings and Visa selected, 2025                                                                                                 |   54 | Net 35,615.28 over 760 entries                                                                                                                                   | matches      |
 | Checking cash flow 2026           | Cash Flow, table (29)       | Checking only, 2026, by month, all subcategories hidden, self-transfers excluded                                                          |  200 | Inflows 165,370.01, outflows 155,051.67, card payments 7,510.64, transfers to Savings 43,700.00, paycheck lines to the IRA 5,522.40, mortgage principal 3,558.40 | matches      |
 | Spending by category 2025         | Spending by Category (32)   | All categories except Home:Mortgage, 2025                                                                                                 |   44 | Spending 97,219.25 over 650 entries                                                                                                                              | matches      |
-| Checking expenses, last 12 months | Expense Summary, graph (14) | Checking only, all categories except Tax:Property Tax, the 12 months to the export date (2026-12-20), all transfers excluded, no subtotal |   37 | Spending 89,451.43 over 457 entries                                                                                                                              | matches      |
+| Checking expenses, last 12 months | Expense Summary, graph (14) | Checking only, all categories except Tax:Property Tax, the 12 months to the export date (2026-12-22), all transfers excluded, no subtotal |   37 | Spending 89,448.42 over 457 entries                                                                                                                              | matches      |
 | Capital gains                     | Capital Gains (11)          | Brokerage, Brokerage 2 and IRA, 2025-01-01 to 2026-12-31                                                                                  |    3 | Realized gain 59.52: two short-term lots (one sold by specific lot) and one long-term lot after a 2-for-1 split                                                  | matches      |
 | Brokerage transactions 2025       | Investment Transactions (9) | Brokerage only, 2025                                                                                                                      |   26 | Cash 7,801.77 over 21 entries, equal to the 2025-12-31 cash balance                                                                                              | cash matches |
 
