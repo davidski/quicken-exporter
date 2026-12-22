@@ -566,7 +566,8 @@ There are three deliberately different transaction representations:
   (`quicken` when Quicken recorded the link, `fitid_match` when inferred from a
   unique FITID, account and amount match, `NULL` when unmatched), and
   `review_status`: the Downloaded Transactions tab state (`pending` still
-  waiting, `accepted`, `deleted` without entering it, `NULL` when unknown).
+  waiting, `accepted`, `deleted` without entering it, `NULL` when unknown, as on some downloads
+  in very old files).
   `accept_method` splits accepted rows into `new` (the download created the
   register row) and `matched` (matched to an entry already typed or
   scheduled). Pending and deleted rows are never FITID-matched. A pending row can repeat
