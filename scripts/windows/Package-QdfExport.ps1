@@ -77,6 +77,7 @@ $bundleFiles = @(
     @{ Source = 'demos\dashboard.html'; Target = 'demos\dashboard.html' },
     @{ Source = 'demos\wrapped.html'; Target = 'demos\wrapped.html' },
     @{ Source = 'demos\register.html'; Target = 'demos\register.html' },
+    @{ Source = 'demos\lots.html'; Target = 'demos\lots.html' },
     @{ Source = 'demos\vendor\sql-wasm-inline.js'; Target = 'demos\vendor\sql-wasm-inline.js' },
     @{ Source = 'demos\vendor\sql.js-LICENSE.txt'; Target = 'demos\vendor\sql.js-LICENSE.txt' },
     @{ Source = 'demos\vendor\fonts\bricolage-grotesque-latin-500-normal.woff2'; Target = 'demos\vendor\fonts\bricolage-grotesque-latin-500-normal.woff2' },

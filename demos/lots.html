@@ -1,0 +1,333 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Quicken tax lots</title>
+<script src="vendor/sql-wasm-inline.js"></script>
+<style>
+@font-face { font-family: "Bricolage Grotesque"; font-weight: 500; font-display: swap; src: url(vendor/fonts/bricolage-grotesque-latin-500-normal.woff2) format("woff2"); }
+@font-face { font-family: "Bricolage Grotesque"; font-weight: 700; font-display: swap; src: url(vendor/fonts/bricolage-grotesque-latin-700-normal.woff2) format("woff2"); }
+@font-face { font-family: "Instrument Sans"; font-weight: 400; font-display: swap; src: url(vendor/fonts/instrument-sans-latin-400-normal.woff2) format("woff2"); }
+@font-face { font-family: "Instrument Sans"; font-weight: 500; font-display: swap; src: url(vendor/fonts/instrument-sans-latin-500-normal.woff2) format("woff2"); }
+@font-face { font-family: "Instrument Sans"; font-weight: 600; font-display: swap; src: url(vendor/fonts/instrument-sans-latin-600-normal.woff2) format("woff2"); }
+
+:root {
+  --paper: #F2F5FA; --band: #E4EAF4; --hover: #D5DFEE; --rule: #C3CEE0;
+  --navy: #16264A; --navy-hi: #22386A; --navy-rule: #3B5486;
+  --ink: #1D2433; --muted: #56606F; --side-text: #DCE4F2; --side-muted: #A9B8D6; --closed: #7B8CB0;
+  --red: #A8322D; --side-red: #F2A7A0; --brass: #B8902F;
+  --display: "Bricolage Grotesque", system-ui, sans-serif;
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; min-height: 100vh; display: flex; flex-direction: column; background: var(--paper); color: var(--ink);
+  font: 15px/1.4 "Instrument Sans", system-ui, sans-serif; font-feature-settings: "tnum"; }
+:focus-visible { outline: 2px solid var(--brass); outline-offset: 2px; }
+h1 { margin: 0; font-family: var(--display); font-weight: 700; color: var(--navy); line-height: 1; }
+
+aside { background: var(--navy); color: var(--side-text); padding: 24px 20px; }
+.open { display: block; cursor: pointer; text-align: center; padding: 10px 16px; border: 1px solid var(--navy-rule); border-radius: 6px; }
+.open:hover { background: var(--navy-hi); }
+.open:focus-within { outline: 2px solid var(--brass); }
+.open input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+#meta { margin: 8px 0 0; font-size: 12px; color: var(--side-muted); }
+#meta.error { color: var(--side-red); }
+nav { margin-top: 24px; }
+details + details { margin-top: 20px; }
+summary { cursor: pointer; font-family: var(--display); font-weight: 500; color: #fff; margin-bottom: 4px; }
+.acct { display: flex; justify-content: space-between; gap: 12px; width: calc(100% + 16px); margin: 0 -8px; padding: 6px 8px;
+  font: inherit; color: inherit; text-align: left; background: none; border: 0; border-left: 4px solid transparent; border-radius: 4px; cursor: pointer; }
+.acct:hover, .acct[aria-current] { background: var(--navy-hi); }
+.acct[aria-current] { border-left-color: var(--brass); }
+.acct.closed { color: var(--closed); }
+.acct span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.acct .neg { color: var(--side-red); }
+
+#empty { flex: 1; display: grid; place-items: center; padding: 40px; text-align: center; }
+#empty div { max-width: 28rem; }
+#empty h1 { font-size: 36px; }
+#empty p { margin-top: 16px; line-height: 1.6; }
+
+header { position: sticky; top: 0; z-index: 2; display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 8px 32px;
+  padding: 24px 24px 12px; background: var(--paper); border-bottom: 2px solid var(--navy); }
+#title, #ending { font-size: 30px; }
+#sub { margin: 8px 0 0; font-size: 14px; color: var(--muted); }
+#ending { margin: 0; font-family: var(--display); font-weight: 500; line-height: 1; color: var(--navy); }
+#ending.neg { color: var(--red); }
+#q { order: 9; flex-basis: 100%; padding: 6px 12px; font: inherit; font-size: 14px; border: 1px solid var(--rule); border-radius: 6px; background: #fff; }
+#q::placeholder { color: var(--closed); }
+
+table { width: 100%; border-collapse: collapse; }
+thead th { position: sticky; top: var(--hdr, 92px); z-index: 1; background: var(--paper); padding: 8px; text-align: left;
+  font-size: 12px; font-weight: 600; color: var(--muted); border-bottom: 1px solid var(--rule); }
+td { padding: 8px; vertical-align: top; }
+th:first-child, td:first-child { padding-left: 24px; }
+th:last-child, td:last-child { padding-right: 24px; }
+.num { text-align: right; }
+.clr { text-align: center; font-weight: 600; }
+.date { white-space: nowrap; }
+.payee { font-weight: 500; }
+.memo { font-size: 14px; color: var(--muted); }
+.bal { font-weight: 500; }
+.neg { color: var(--red); }
+tr.band { background: var(--band); }
+tr[data-split] { cursor: pointer; }
+tr[data-split]:hover { background: var(--hover); }
+tr.split { font-size: 14px; background: rgb(255 255 255 / .7); }
+tr.split td { padding-top: 4px; padding-bottom: 4px; }
+tr.split td:first-child { padding-left: 64px; color: var(--muted); }
+.cat { display: none; }
+@media (prefers-reduced-motion: no-preference) { tr.split { animation: drop .15s ease-out; } }
+@keyframes drop { from { opacity: 0; transform: translateY(-4px); } }
+
+@media (min-width: 768px) {
+  body { height: 100vh; flex-direction: row; }
+  aside { width: 320px; flex-shrink: 0; overflow-y: auto; }
+  main { flex: 1; overflow-y: auto; display: flex; flex-direction: column; }
+  #title, #ending { font-size: 36px; }
+  #q { order: 0; flex-basis: 24rem; }
+  .cat { display: table-cell; }
+}
+
+section.block { padding-bottom: 32px; }
+h2 { margin: 24px 24px 8px; font-family: var(--display); font-weight: 500; font-size: 20px; color: var(--navy); }
+.note { font-size: 13px; color: var(--muted); }
+.term { white-space: nowrap; }
+.pos { color: #2D6A3E; }
+#ending::before { content: "Unrealized gain "; font-family: "Instrument Sans", system-ui, sans-serif; font-size: 14px; color: var(--muted); }
+#asof { margin: 8px 0 0; font-size: 12px; color: var(--side-muted); }
+</style>
+</head>
+<body>
+
+<aside>
+  <label class="open">
+    <span id="openLabel">Open an export</span>
+    <input id="file" type="file" accept=".sqlite,.db">
+  </label>
+  <p id="meta"></p>
+  <nav id="accounts" aria-label="Accounts"></nav>
+</aside>
+
+<main id="scroller">
+  <section id="empty">
+    <div>
+      <h1>Your tax lots, read-only</h1>
+      <p>Open a SQLite export from the Quicken exporter, or drop it anywhere on this page. The file stays in your browser and is never changed.</p>
+    </div>
+  </section>
+
+  <div id="view" hidden>
+    <header>
+      <div>
+        <h1 id="title"></h1>
+        <p id="sub"></p>
+      </div>
+      <input id="q" type="search" placeholder="Filter by security or symbol" aria-label="Filter holdings">
+      <p id="ending" title="Unrealized gain on lots with a known basis and price"></p>
+    </header>
+
+    <section class="block">
+      <table>
+        <thead>
+          <tr><th>Security and lot</th><th class="cat">Acquired</th><th class="num">Shares</th><th class="num">Basis</th>
+              <th class="num cat">Price</th><th class="num">Value</th><th class="num">Gain</th><th class="num cat">Gain %</th><th class="term">Term</th></tr>
+        </thead>
+        <tbody id="lots"></tbody>
+      </table>
+    </section>
+
+    <section class="block">
+      <h2>Realized gains by year</h2>
+      <table>
+        <thead><tr><th>Year</th><th class="num">Sales</th><th class="num">Proceeds</th><th class="num">Basis</th><th class="num">Gain</th></tr></thead>
+        <tbody id="realized"></tbody>
+      </table>
+    </section>
+  </div>
+</main>
+
+<script>
+const MIN_SCHEMA = 88;
+let db, asof;
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"]/g, c => `&#${c.charCodeAt(0)};`);
+const money = c => c == null ? '' : (c / 100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const shares = n => n == null ? '' : n.toLocaleString('en-US', { maximumFractionDigits: 4 });
+const pct = (g, b) => g == null || !b ? '' : (100 * g / b).toFixed(1) + '%';
+const date = d => d ? new Date(d + 'T00:00').toLocaleDateString('en-US', { month: '2-digit', day: '2-digit', year: 'numeric' }) : '';
+const sign = c => c < 0 ? 'neg' : c > 0 ? 'pos' : '';
+const rows = (sql, params) => {
+  const st = db.prepare(sql); st.bind(params); const out = [];
+  while (st.step()) out.push(st.getAsObject());
+  st.free(); return out;
+};
+// No ceiling on the schema version: a later schema that drops a column this page reads fails here instead.
+const NEEDS = {
+  metadata: ['key', 'value'],
+  accounts: ['id', 'name', 'is_hidden', 'is_closed'],
+  securities: ['id', 'name', 'symbol'],
+  security_prices: ['security_id', 'price_date', 'price_numeric'],
+  security_open_lots: ['account_id', 'security_id', 'acquired_date', 'shares_numeric', 'cost_basis_amount_cents', 'basis_method', 'reason'],
+  investment_transactions: ['account_id', 'transaction_date', 'transaction_type', 'investment_amount_cents', 'cost_basis_amount_cents'],
+};
+function checkExport() {
+  const names = new Set(rows("SELECT name FROM sqlite_master WHERE type IN ('table', 'view')").map(r => r.name));
+  if (!names.has('metadata')) throw Error(names.has('items')
+    ? 'This is a Home Inventory export. Choose the financial SQLite export instead.'
+    : 'This is not a Quicken exporter database: the metadata table is missing.');
+  const m = Object.fromEntries(rows('SELECT key, value FROM metadata').map(r => [r.key, r.value]));
+  if (!(Number(m.schema_version) >= MIN_SCHEMA))
+    throw Error(`Export schema version ${m.schema_version || '(missing)'} is too old. This page needs version ${MIN_SCHEMA} or later: export again with a newer release.`);
+  for (const [t, cols] of Object.entries(NEEDS)) {
+    const have = new Set(rows(`SELECT name FROM pragma_table_xinfo('${t}')`).map(r => r.name));
+    const missing = cols.filter(c => !have.has(c));
+    if (missing.length) throw Error(`This export's ${t} lacks ${missing.join(', ')}. This page may need updating for schema ${m.schema_version}.`);
+  }
+  return m;
+}
+
+async function load(f) {
+  try {
+    if (!window.initSqlJs) throw Error('Local sql.js did not load. Keep demos/vendor beside this page.');
+    db = new (await window.initSqlJs()).Database(new Uint8Array(await f.arrayBuffer()));
+    db.exec('PRAGMA query_only = ON');
+    const m = checkExport();
+    asof = (m.source_as_of || m.export_date || new Date().toISOString()).slice(0, 10);
+    $('meta').className = '';
+    $('meta').textContent = `${f.name}, exported ${m.export_date || 'on an unrecorded date'}, schema ${m.schema_version}. Terms as of ${date(asof)}.`;
+    $('openLabel').textContent = 'Open another export';
+    renderSidebar();
+    show('');
+  } catch (err) {
+    $('meta').className = 'error';
+    $('meta').textContent = `${f.name} can't be opened. ${err.message}`;
+  }
+}
+$('file').onchange = e => { e.target.files[0] && load(e.target.files[0]); e.target.value = ''; };
+addEventListener('dragover', e => e.preventDefault());
+addEventListener('drop', e => { e.preventDefault(); e.dataTransfer.files[0] && load(e.dataTransfer.files[0]); });
+
+// One row per open lot, valued at the security's latest price. Basis is NULL on whole-holding rows.
+const LOTS = `
+  WITH px AS (SELECT security_id, price_numeric AS price, MAX(price_date) AS price_date FROM security_prices GROUP BY security_id)
+  SELECT l.account_id, a.name AS account, s.id AS sid, s.name, s.symbol, l.acquired_date, l.shares_numeric AS shares,
+         l.cost_basis_amount_cents AS basis, l.basis_method, l.reason, px.price, px.price_date,
+         CAST(ROUND(l.shares_numeric * px.price * 100) AS INTEGER) AS value
+  FROM security_open_lots l JOIN securities s ON s.id = l.security_id JOIN accounts a ON a.id = l.account_id
+  LEFT JOIN px ON px.security_id = l.security_id`;
+
+function renderSidebar() {
+  const accts = rows(`SELECT account_id AS id, account, MAX(a.is_hidden) AS is_hidden, MAX(a.is_closed) AS is_closed,
+      SUM(value) AS value, SUM(value - basis) AS gain
+    FROM (${LOTS}) JOIN accounts a ON a.id = account_id GROUP BY account_id ORDER BY is_hidden, account`);
+  const groups = { 'All accounts': [{ id: '', account: 'All accounts', value: accts.reduce((s, a) => s + (a.value ?? 0), 0) }] };
+  for (const a of accts) (groups[a.is_hidden ? 'Hidden accounts' : 'Investment accounts'] ??= []).push(a);
+  $('accounts').innerHTML = Object.entries(groups).map(([g, list]) => `
+    <details ${g === 'Hidden accounts' ? '' : 'open'}>
+      <summary>${esc(g)}</summary>
+      ${list.map(a => `<button data-id="${a.id}" class="acct ${a.is_closed ? 'closed' : ''}" ${a.id === '' ? 'aria-current' : ''}>
+        <span>${esc(a.account)}</span><span>${money(a.value)}</span></button>`).join('')}
+    </details>`).join('');
+}
+
+$('accounts').onclick = e => {
+  const b = e.target.closest('.acct'); if (!b) return;
+  document.querySelectorAll('.acct').forEach(x => x.toggleAttribute('aria-current', x === b));
+  show(b.dataset.id);
+};
+
+const REASONS = {
+  positions_only: 'Positions-only account: lots may not match Quicken.',
+  short_sale: 'Short sale: shown as one holding without lots.',
+  espp: 'ESPP: shown as one holding without lots.',
+  unmodelled_history: 'History the replay cannot model: shown as one holding without lots.',
+  shares_mismatch: 'Replayed shares differ from the position: shown as one holding without lots.',
+};
+
+function show(id) {
+  const where = id === '' ? '' : 'WHERE account_id = ?';
+  const p = id === '' ? [] : [+id];
+  const lots = rows(`SELECT * FROM (${LOTS}) ${where} ORDER BY name, account, acquired_date`, p);
+  // A holding is one security in one account. Its basis and gain are blank if any lot lacks a basis.
+  const holds = new Map();
+  for (const l of lots) {
+    const k = `${l.sid}:${l.account_id}`;
+    const h = holds.get(k) ?? holds.set(k, { ...l, lots: [], shares: 0, basis: 0, value: 0, notes: new Set() }).get(k);
+    h.lots.push(l); h.shares += l.shares;
+    h.basis = h.basis == null || l.basis == null ? null : h.basis + l.basis;
+    h.value = h.value == null || l.value == null ? null : h.value + l.value;
+    if (l.reason) h.notes.add(REASONS[l.reason] ?? l.reason);
+  }
+  const yearAgo = new Date(asof + 'T00:00'); yearAgo.setFullYear(yearAgo.getFullYear() - 1);
+  const term = d => !d ? '' : new Date(d + 'T00:00') < yearAgo ? 'Long' : 'Short';
+  const gain = x => x.basis == null || x.value == null ? null : x.value - x.basis;
+  const cells = x => `
+      <td class="num">${shares(x.shares)}</td><td class="num">${money(x.basis)}</td>
+      <td class="num cat">${x.price == null ? '' : x.price.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 4 })}</td>
+      <td class="num bal">${money(x.value)}</td>
+      <td class="num bal ${sign(gain(x))}">${money(gain(x))}</td><td class="num cat ${sign(gain(x))}">${pct(gain(x), x.basis)}</td>`;
+
+  let total = 0;
+  $('lots').innerHTML = [...holds.values()].sort((a, b) => (b.value ?? 0) - (a.value ?? 0)).map((h, n) => {
+    total += gain(h) ?? 0;
+    const terms = new Set(h.lots.map(l => term(l.acquired_date)).filter(Boolean));
+    const q = [h.name, h.symbol, h.account].join(' ').toLowerCase();
+    return `
+    <tr class="txn" data-q="${esc(q)}" data-split="${n}" tabindex="0" aria-expanded="false">
+      <td><div class="payee">${esc(h.name)}${h.symbol ? ` <span class="memo">${esc(h.symbol)}</span>` : ''}</div>
+        <div class="memo">${id === '' ? esc(h.account) + ', ' : ''}${h.lots.length} ${h.lots.length === 1 ? 'lot' : 'lots'}${h.price_date ? `, priced ${date(h.price_date)}` : ', no price'}</div>
+        ${[...h.notes].map(t => `<div class="note">${esc(t)}</div>`).join('')}</td>
+      <td class="cat"></td>${cells(h)}<td class="term">${[...terms].join(', ')}</td>
+    </tr>
+    ${h.lots.map(l => `
+    <tr class="split split-${n}" hidden>
+      <td>${esc(l.basis_method ?? 'whole holding')}</td><td class="cat date">${date(l.acquired_date)}</td>${cells(l)}<td class="term">${term(l.acquired_date)}</td>
+    </tr>`).join('')}`;
+  }).join('') || '<tr><td colspan="9">No open lots.</td></tr>';
+
+  // Quicken reports a gain of 0 on a sale with no proceeds, where the cash legs would show minus the basis.
+  const yrs = rows(`SELECT substr(transaction_date, 1, 4) AS yr, COUNT(*) AS n,
+      SUM(investment_amount_cents) AS proceeds, -SUM(cost_basis_amount_cents) AS basis,
+      SUM(CASE WHEN investment_amount_cents = 0 THEN 0 ELSE investment_amount_cents + cost_basis_amount_cents END) AS gain
+    FROM investment_transactions WHERE transaction_type IN ('Sold', 'SoldX') ${where.replace('WHERE', 'AND')}
+    GROUP BY yr ORDER BY yr DESC`, p);
+  $('realized').innerHTML = yrs.map((y, i) => `
+    <tr class="${i % 2 ? '' : 'band'}"><td>${y.yr}</td><td class="num">${y.n}</td><td class="num">${money(y.proceeds)}</td>
+      <td class="num">${money(y.basis)}</td><td class="num bal ${sign(y.gain)}">${money(y.gain)}</td></tr>`).join('')
+    || '<tr><td colspan="5">No sales.</td></tr>';
+
+  $('empty').hidden = true; $('view').hidden = false;
+  $('title').textContent = id === '' ? 'All accounts' : lots[0]?.account ?? 'No open lots';
+  $('sub').textContent = `${holds.size} holdings, ${lots.length} open lots, estimated by the exporter's replay`;
+  $('ending').textContent = money(total);
+  $('ending').className = sign(total);
+  document.documentElement.style.setProperty('--hdr', (document.querySelector('header').getBoundingClientRect().height - 1) + 'px');
+  $('q').value = ''; filter();
+  $('scroller').scrollTop = 0;
+}
+
+function filter() {
+  const words = $('q').value.toLowerCase().split(/\s+/).filter(Boolean);
+  let n = 0;
+  for (const tr of document.querySelectorAll('#lots tr.txn')) {
+    const ok = words.every(w => tr.dataset.q.includes(w));
+    tr.hidden = !ok;
+    tr.classList.toggle('band', ok && n++ % 2 === 0);
+    if (!ok && tr.getAttribute('aria-expanded') === 'true') toggle(tr);
+  }
+}
+$('q').oninput = filter;
+
+function toggle(tr) {
+  const id = tr?.dataset.split; if (id == null) return;
+  const open = tr.getAttribute('aria-expanded') !== 'true';
+  tr.setAttribute('aria-expanded', open);
+  document.querySelectorAll(`.split-${id}`).forEach(r => r.hidden = !open);
+}
+$('lots').onclick = e => toggle(e.target.closest('tr'));
+$('lots').onkeydown = e => (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), toggle(e.target.closest('tr')));
+</script>
+</body>
+</html>
