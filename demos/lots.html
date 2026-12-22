@@ -95,6 +95,7 @@ h2 { margin: 24px 24px 8px; font-family: var(--display); font-weight: 500; font-
 .note { font-size: 13px; color: var(--muted); }
 .term { white-space: nowrap; }
 .pos { color: #2D6A3E; }
+#ending::before { content: "Unrealized gain "; font-family: "Instrument Sans", system-ui, sans-serif; font-size: 14px; color: var(--muted); }
 #asof { margin: 8px 0 0; font-size: 12px; color: var(--side-muted); }
 </style>
 </head>
@@ -299,7 +300,7 @@ function show(id) {
 
   $('empty').hidden = true; $('view').hidden = false;
   $('title').textContent = id === '' ? 'All accounts' : lots[0]?.account ?? 'No open lots';
-  $('sub').textContent = `${holds.size} holdings, ${lots.length} open lots. Lots come from the exporter's replay, an estimate of Quicken's.`;
+  $('sub').textContent = `${holds.size} holdings, ${lots.length} open lots, estimated by the exporter's replay`;
   $('ending').textContent = money(total);
   $('ending').className = sign(total);
   document.documentElement.style.setProperty('--hdr', (document.querySelector('header').getBoundingClientRect().height - 1) + 'px');
