@@ -338,7 +338,8 @@ basis: use the sale's stored `cost_basis_amount`. A holding's closes are present
 only when its whole replay succeeded. `security_lot_close_coverage` has one row
 per account and security with `is_replayed`, `close_count`, `reason`
 (`short_sale`, `espp`, `unmodelled_history` when not replayed;
-`positions_only` or `shares_mismatch` when replayed with a caveat) and
+`positions_only`, `short_sale` or `shares_mismatch` when replayed with a
+caveat) and
 `detail`. Join to it on both `account_id` and `security_id` before treating a
 missing close as "never closed": when `is_replayed = 0` report closed shares
 as `NULL` (unknown), not 0, and show `reason`:
