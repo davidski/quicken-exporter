@@ -62,16 +62,16 @@ def test_parse_qdb_type13c(tmp_path):
 
 
 @pytest.mark.parametrize(
-    ("reviewed", "how", "status"),
+    ("reviewed", "how", "status", "method"),
     [
-        (0, 0, "pending"),
-        (1, 0x99, "accepted"),
-        (1, 0x19, "accepted"),
-        (1, 0x20, "deleted"),
-        (1, 0, None),
+        (0, 0, "pending", None),
+        (1, 0x99, "accepted", "new"),
+        (1, 0x19, "accepted", "matched"),
+        (1, 0x20, "deleted", None),
+        (1, 0, None, None),
     ],
 )
-def test_parse_qdb_type13c_review_status(tmp_path, reviewed, how, status):
+def test_parse_qdb_type13c_review_status(tmp_path, reviewed, how, status, method):
     record = bytearray(961)
     struct.pack_into("<I", record, 0x74, (126 << 24) | (12 << 16) | (16 << 8))
     record[0x5F] = reviewed
@@ -79,7 +79,8 @@ def test_parse_qdb_type13c_review_status(tmp_path, reviewed, how, status):
     source = tmp_path / "qdb-type-13c.bin"
     source.write_bytes(struct.pack("<II", 961, 1) + record)
 
-    assert parse_qdb_type13c(source)[0].raw["review_status"] == status
+    raw = parse_qdb_type13c(source)[0].raw
+    assert (raw["review_status"], raw["accept_method"]) == (status, method)
 
 
 def test_qdb_register_clear_status_is_decoded(tmp_path):

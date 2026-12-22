@@ -379,6 +379,7 @@ possible.
 | `transaction_date`, `amount`, `payee`, `fit_id` | As downloaded.                                                                                                                                                                                                                 |
 | `link_method`                                   | How the match was made: `quicken` (Quicken recorded the link), `fitid_match` (the only register row in the same account with the same FITID and amount), or `NULL` when unmatched.                                             |
 | `review_status`                                 | State in Quicken's Downloaded Transactions tab: `pending` (still waiting), `accepted`, `deleted` (removed without entering it), or `NULL` when the stored code is unknown. Pending and deleted rows get no `fitid_match` link. |
+| `accept_method`                                 | For `accepted` rows: `new` when accepting created the register row, `matched` when it was matched to an entry already in the register (typed or scheduled). `NULL` otherwise.                                                  |
 | `qdb_internal_id`, `qdb_register_ref`           | Quicken's IDs. `qdb_internal_id` is unique.                                                                                                                                                                                    |
 
 ### `securities`

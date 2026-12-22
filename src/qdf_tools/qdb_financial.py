@@ -203,6 +203,13 @@ def _review_status(record: bytes) -> str | None:
     return REVIEW_STATUS_CODES.get(record[0x3A8])
 
 
+def _accept_method(record: bytes) -> str | None:
+    """Return how an accepted download reached the register: bit 0x80 of +0x3A8 = new row."""
+    if _review_status(record) != "accepted":
+        return None
+    return "new" if record[0x3A8] & 0x80 else "matched"
+
+
 def parse_qdb_type13c(source: str | Path) -> list[QifTransaction]:
     """Parse the extracted qdb type 0x13c transaction records.
 
@@ -239,6 +246,7 @@ def parse_qdb_type13c(source: str | Path) -> list[QifTransaction]:
             "fit_id": fit_id,
             "flags_5c": record[0x5C:0x61].hex(),
             "review_status": _review_status(record),
+            "accept_method": _accept_method(record),
             "raw_hex": record.hex(),
         }
         transactions.append(
@@ -3329,6 +3337,7 @@ def write_qdb_transaction_downloads_to_sqlite(
                     register_ref,
                     link_method,
                     review_status,
+                    transaction.raw.get("accept_method"),
                 )
             )
         connection.execute("DELETE FROM transaction_downloads")
@@ -3336,8 +3345,8 @@ def write_qdb_transaction_downloads_to_sqlite(
             """INSERT INTO transaction_downloads(
                 register_transaction_id, account_id, transaction_date, amount, payee,
                 fit_id, qdb_internal_id, qdb_register_ref,
-                link_method, review_status
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                link_method, review_status, accept_method
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
             rows,
         )
         _upsert_metadata(

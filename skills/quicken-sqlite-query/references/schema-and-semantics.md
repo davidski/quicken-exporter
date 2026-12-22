@@ -567,7 +567,9 @@ There are three deliberately different transaction representations:
   unique FITID, account and amount match, `NULL` when unmatched), and
   `review_status`: the Downloaded Transactions tab state (`pending` still
   waiting, `accepted`, `deleted` without entering it, `NULL` when unknown).
-  Pending and deleted rows are never FITID-matched. A pending row can repeat
+  `accept_method` splits accepted rows into `new` (the download created the
+  register row) and `matched` (matched to an entry already typed or
+  scheduled). Pending and deleted rows are never FITID-matched. A pending row can repeat
   the FITID of an accepted one: the bank sent the transaction again.
   It is used for download-specific reporting and explicit reconciliation, not
   as an additional spending ledger.
