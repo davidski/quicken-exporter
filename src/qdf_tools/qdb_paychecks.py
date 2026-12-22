@@ -7,6 +7,7 @@ import struct
 from decimal import Decimal
 from pathlib import Path
 
+from .qdb_budgets import _read_register_records
 from .text import decode_cp1252
 
 PAYCHECK_RECORD = "qdb-type-0c6.bin"
@@ -98,8 +99,6 @@ def parse_qdb_paychecks(path: str | Path) -> list[dict[str, object]]:
 
 def _paycheck_register_links(source: Path) -> dict[int, int]:
     """Register ref -> companion schedule ID, for rows flagged as paychecks."""
-    from .qdb_financial import _read_register_records
-
     rows_path = source / "qdb-type-0f7.bin"
     companions_path = source / "qdb-type-0f8.bin"
     if not rows_path.is_file() or not companions_path.is_file():

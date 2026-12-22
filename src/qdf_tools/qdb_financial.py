@@ -10,13 +10,26 @@ import struct
 from bisect import bisect_right
 from collections import defaultdict
 from decimal import Decimal
-from functools import lru_cache
 from pathlib import Path
 
-from .qdb_annotations import _qdb_date
-from .qdb_paychecks import REGISTER_COMPANION_SIZE
+from .qdb_annotations import _qdb_date, write_qdb_transaction_annotations_to_sqlite
+from .qdb_budgets import _read_fixed_records, _read_register_records, write_qdb_budgets_to_sqlite
+from .qdb_loans import write_qdb_loans_to_sqlite
+from .qdb_paychecks import REGISTER_COMPANION_SIZE, write_qdb_paychecks_to_sqlite
+from .qdb_reports import write_qdb_reports_to_sqlite
 from .qif import QifSplit, QifTransaction
-from .sqlite_export import _finite, _money, _quantity
+from .qph import parse_qph_bytes, read_qph_stream
+from .sqlite_export import (
+    _account_id_with_metadata,
+    _date,
+    _finite,
+    _materialize_categories,
+    _money,
+    _quantity,
+    finish_export,
+    link_transfers,
+    write_transactions,
+)
 from .tax_schedule import TaxSchedule, write_tax_line_labels
 from .text import decode_cp1252
 
@@ -247,32 +260,6 @@ def _qdb_tag_names(directory: Path) -> dict[int, str]:
         if path.is_file()
         else {}
     )
-
-
-def _read_fixed_records(source: Path, expected_size: int) -> list[bytes]:
-    data = source.read_bytes()
-    if len(data) < 8:
-        raise ValueError(f"qdb extract is truncated: {source.name}")
-    size, count = struct.unpack_from("<II", data)
-    if size != expected_size:
-        raise ValueError(f"unexpected {source.name} record size: {size}")
-    expected = 8 + size * count
-    if len(data) != expected:
-        raise ValueError(f"{source.name} length {len(data)} != expected {expected}")
-    return [data[8 + i * size : 8 + (i + 1) * size] for i in range(count)]
-
-
-@lru_cache(maxsize=2)
-def _read_register_file(
-    path: Path, expected_size: int, mtime_ns: int, length: int
-) -> tuple[bytes, ...]:
-    return tuple(_read_fixed_records(path, expected_size))
-
-
-def _read_register_records(path: Path, expected_size: int) -> tuple[bytes, ...]:
-    """Read a register file (0x0f7 or 0x0f8) once; the stat keys the cache to the file's contents."""
-    stat = path.stat()
-    return _read_register_file(path, expected_size, stat.st_mtime_ns, stat.st_size)
 
 
 def parse_qdb_account_names(source: str | Path) -> dict[int, str]:
@@ -1118,7 +1105,6 @@ def write_qdb_category_catalog_to_sqlite(source: str | Path, destination: str | 
             "group_name = ?, tax_line_item_ref = ?, is_hidden = ?, is_income = ? WHERE qdb_handle = ?",
             category_metadata,
         )
-        from .sqlite_export import _materialize_categories
 
         _materialize_categories(connection)
     return len(category_rows)
@@ -1692,8 +1678,6 @@ def write_qdb_security_prices_to_sqlite(
 
 def write_qph_security_prices_to_sqlite(qdf_path: str | Path, destination: str | Path) -> int:
     """Overlay quote rows decoded from the QDF's embedded ``.QPH`` stream."""
-    from .qph import parse_qph_bytes, read_qph_stream
-
     with sqlite3.connect(destination) as connection:
         rows = connection.execute(
             "SELECT id, symbol FROM securities WHERE symbol IS NOT NULL AND symbol <> ''"
@@ -2672,8 +2656,6 @@ def write_qdb_register_balance_periods_to_sqlite(
     if not register_path.is_file():
         return 0
 
-    from .sqlite_export import _date
-
     register_dates: dict[int, dict[dt.date, int]] = {}
     with sqlite3.connect(destination) as connection:
         account_rows = connection.execute(
@@ -2777,8 +2759,6 @@ def export_qdb_financial_to_sqlite(
     it only their metadata is exported.  ``tax_schedule`` fills the category
     tax-line labels; without it they stay NULL.
     """
-    from .sqlite_export import finish_export, link_transfers, write_transactions
-
     directory = Path(source)
     if source_as_of is None and qdf_path is not None:
         modified = dt.datetime.fromtimestamp(Path(qdf_path).stat().st_mtime)
@@ -2818,16 +2798,12 @@ def export_qdb_financial_to_sqlite(
     write_qdb_transaction_downloads_to_sqlite(directory, destination, transaction_downloads)
     write_qdb_category_catalog_to_sqlite(directory, destination)
     write_qdb_tag_catalog_to_sqlite(directory, destination)
-    from .qdb_budgets import write_qdb_budgets_to_sqlite
-
     write_qdb_budgets_to_sqlite(directory, destination)
     write_qdb_account_status_to_sqlite(
         directory,
         destination,
         exclude_names=internal_accounts,
     )
-    from .qdb_paychecks import write_qdb_paychecks_to_sqlite
-
     write_qdb_paychecks_to_sqlite(directory, destination)
     write_qdb_register_balance_periods_to_sqlite(directory, destination)
     write_qdb_security_prices_to_sqlite(directory, destination)
@@ -2847,14 +2823,10 @@ def export_qdb_financial_to_sqlite(
                WHERE transfer_account IS NULL AND transfer_transaction_id IS NOT NULL"""
         )
     write_qdb_investment_balance_periods_to_sqlite(directory, destination)
-    from .qdb_loans import write_qdb_loans_to_sqlite
-
     write_qdb_loans_to_sqlite(directory, destination)
     write_qdb_scheduled_transactions_to_sqlite(directory, destination)
     report_source = directory / "qdb-reports.bin"
     if report_source.is_file():
-        from .qdb_reports import write_qdb_reports_to_sqlite
-
         write_qdb_reports_to_sqlite(
             report_source,
             destination,
@@ -3002,8 +2974,6 @@ def export_qdb_financial_to_sqlite(
             ),
         )
         # After the internal-account delete, so no file is written for its rows.
-        from .qdb_annotations import write_qdb_transaction_annotations_to_sqlite
-
         write_qdb_transaction_annotations_to_sqlite(
             directory, connection, destination, attachments_directory
         )
@@ -3263,8 +3233,6 @@ def write_qdb_transaction_downloads_to_sqlite(
     transactions: list[QifTransaction],
 ) -> tuple[int, int]:
     """Materialize canonical FI rows and link them to register rows when reliable."""
-    from .sqlite_export import _account_id_with_metadata, _date
-
     directory = Path(source)
     canonical_to_register = {
         canonical_id: register_ref

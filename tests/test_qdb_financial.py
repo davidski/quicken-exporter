@@ -1609,7 +1609,8 @@ def test_export_records_source_as_of(tmp_path, monkeypatch, explicit):
     # The empty file stands in for the QDF's compound-file container; its quote stream
     # is a prefix-only .QPH, the shape Quicken writes when no prices are stored.
     monkeypatch.setattr(
-        "qdf_tools.qph.read_qph_stream", lambda path: bytes.fromhex("04000000" + "00" * 28)
+        "qdf_tools.qdb_financial.read_qph_stream",
+        lambda path: bytes.fromhex("04000000" + "00" * 28),
     )
 
     destination = tmp_path / "financial.sqlite"
