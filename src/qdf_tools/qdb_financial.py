@@ -253,6 +253,14 @@ def parse_qdb_tag_catalog(source: str | Path) -> dict[int, tuple[str, int, str |
     return result
 
 
+def _upsert_metadata(connection: sqlite3.Connection, rows: list[tuple[str, str]]) -> None:
+    connection.executemany(
+        "INSERT INTO metadata(key, value) VALUES (?, ?) "
+        "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+        rows,
+    )
+
+
 def _qdb_tag_names(directory: Path) -> dict[int, str]:
     path = directory / "qdb-type-07f.bin"
     return (
@@ -1665,9 +1673,8 @@ def write_qdb_security_prices_to_sqlite(
                     ),
                 )
                 price_count += 1
-        connection.executemany(
-            "INSERT INTO metadata(key, value) VALUES (?, ?) "
-            "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+        _upsert_metadata(
+            connection,
             [
                 ("security_count", str(security_count)),
                 ("security_price_count", str(price_count)),
@@ -1712,9 +1719,8 @@ def write_qph_security_prices_to_sqlite(qdf_path: str | Path, destination: str |
             values,
         )
         total = connection.execute("SELECT COUNT(*) FROM security_prices").fetchone()[0]
-        connection.executemany(
-            "INSERT INTO metadata(key, value) VALUES (?, ?) "
-            "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+        _upsert_metadata(
+            connection,
             [
                 ("security_price_count", str(total)),
                 ("security_price_qph_count", str(len(values))),
@@ -2707,13 +2713,8 @@ def write_qdb_register_balance_periods_to_sqlite(
             "VALUES (?, ?, ?, ?)",
             period_rows,
         )
-        connection.execute(
-            "INSERT INTO metadata(key, value) VALUES (?, ?) "
-            "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-            (
-                "balance_source",
-                "qdb-register-0xf7-with-transaction-fallback",
-            ),
+        _upsert_metadata(
+            connection, [("balance_source", "qdb-register-0xf7-with-transaction-fallback")]
         )
     return len(period_rows)
 
@@ -2841,9 +2842,8 @@ def export_qdb_financial_to_sqlite(
             [(name,) for name in internal_accounts],
         )
         # Count after the delete: its cascade removes balance rows.
-        connection.executemany(
-            "INSERT INTO metadata(key, value) VALUES (?, ?) "
-            "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+        _upsert_metadata(
+            connection,
             [
                 (key, str(connection.execute(f"SELECT count(*) FROM {table}").fetchone()[0]))
                 for key, table in (
@@ -3002,9 +3002,8 @@ def export_qdb_financial_to_sqlite(
         if tax_schedule is not None:
             write_tax_line_labels(connection, tax_schedule)
             metadata_rows.append(("tax_schedule_sha256", tax_schedule.sha256))
-        connection.executemany(
-            "INSERT INTO metadata(key, value) VALUES (?, ?) "
-            "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+        _upsert_metadata(
+            connection,
             metadata_rows,
         )
         finish_export(connection)
@@ -3320,9 +3319,8 @@ def write_qdb_transaction_downloads_to_sqlite(
             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
             rows,
         )
-        connection.executemany(
-            "INSERT INTO metadata(key, value) VALUES (?, ?) "
-            "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+        _upsert_metadata(
+            connection,
             [
                 ("fi_transaction_count", str(len(rows))),
                 ("fi_linked_count", str(linked)),
