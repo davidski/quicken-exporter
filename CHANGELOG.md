@@ -1,5 +1,91 @@
 # Changelog
 
+## [0.7.0](https://github.com/davidski/quicken-exporter/compare/v0.6.0...v0.7.0) (2026-12-22)
+
+
+### ⚠ BREAKING CHANGES
+
+* link_method values 0x096 and FITID/0x086 are now quicken and fitid_match. schema_version is 94.
+* securities.security_type_index is removed. It held a raw Quicken byte; use security_type_code and security_type instead. Schema version 92.
+* paycheck_splits.target_kind is generated and can no longer be written; inserts must omit it. Index ix_budgets_category is renamed.
+* reports.component_count is removed. Use COUNT(*) of report_components per report_id instead. schema_version is now 87.
+
+### Features
+
+* add investment transfer_account_id and generate paycheck split labels ([18abe7e](https://github.com/davidski/quicken-exporter/commit/18abe7e7cdb7cc7296b04a2d964cb627ca187316))
+* add replay-derived security_lot_closes and coverage tables ([83ecfd9](https://github.com/davidski/quicken-exporter/commit/83ecfd928ac8793f31a4315a0fc8264def1398f1))
+* add replay-derived security_lot_closes and coverage tables ([751c938](https://github.com/davidski/quicken-exporter/commit/751c938e790da0d9f8c4adf6d61080ed3de363da))
+* add tax-lot demo page ([929201d](https://github.com/davidski/quicken-exporter/commit/929201d014f47bb3ce5ee5c898082c106dced728))
+* add tax-lot demo page ([749ee79](https://github.com/davidski/quicken-exporter/commit/749ee7931c74e4301d8335f80357e291a18bd4a6))
+* **demos:** add register viewer for checking an export ([d917280](https://github.com/davidski/quicken-exporter/commit/d917280c8986c1ca3e32a761cf14345b41a12171))
+* **demos:** add register viewer for checking an export ([4d6b090](https://github.com/davidski/quicken-exporter/commit/4d6b0900193a7db026911283b2c45e7b4ea9c5a7))
+* **demos:** use the register's typography in the dashboard ([4fd5792](https://github.com/davidski/quicken-exporter/commit/4fd57923f289efdc81562cb87c60aa3b79ab9ceb))
+* **demos:** use the register's typography in the dashboard ([a795f63](https://github.com/davidski/quicken-exporter/commit/a795f63bec17c0fa1761224961a00af4dbc5e9e7))
+* drop reports.component_count from the export ([6329dda](https://github.com/davidski/quicken-exporter/commit/6329ddae8791059cbcec70087ca8c75360ee871f))
+* drop securities.security_type_index ([40ae844](https://github.com/davidski/quicken-exporter/commit/40ae84427bff9c4c8935b601eab0a47c3fcc69de))
+* enforce one investment row per register row and one open-lot row per lot ([6e83cbf](https://github.com/davidski/quicken-exporter/commit/6e83cbfe9d71a4d817675d9ebcdc88f4dbecc57f))
+* export account descriptions ([79f8231](https://github.com/davidski/quicken-exporter/commit/79f8231b55e0a435630b0f472a6b087fb259e36e))
+* export account descriptions ([4df9815](https://github.com/davidski/quicken-exporter/commit/4df9815a0c51686f2e737950b24fceece83d46c2))
+* export asset and liability account subtypes ([961a816](https://github.com/davidski/quicken-exporter/commit/961a81615d73a6aa11293fc4eba5ec08b1e64b49))
+* export asset and liability account subtypes ([f223640](https://github.com/davidski/quicken-exporter/commit/f223640f07003dee135240b6f6f11326cdd0ce9a))
+* mark Quicken's opening statement in account_reconciliations ([1879187](https://github.com/davidski/quicken-exporter/commit/187918764b241174123dce5a7af818eba8406999))
+* mark Quicken's opening statement in account_reconciliations ([4f93195](https://github.com/davidski/quicken-exporter/commit/4f931957d6a323d0aba24bc9987a2b45971e71c1))
+* unique indexes for investment register links and open lots ([3b19892](https://github.com/davidski/quicken-exporter/commit/3b198922f32b2aa54a08bee450a2d14917adec42))
+* use readable labels for transaction_downloads.link_method ([3332680](https://github.com/davidski/quicken-exporter/commit/33326809380286e0732c5cc509cb0d1f77fdd2c0))
+
+
+### Bug Fixes
+
+* FIFO lot matching skips shares that stored lot assignments claim ([aa727c0](https://github.com/davidski/quicken-exporter/commit/aa727c0d0ee8d1ffb8b8689890352019f3965fb7))
+* FIFO lot matching skips shares that stored lot assignments claim ([28df780](https://github.com/davidski/quicken-exporter/commit/28df7807ac6198f249e8472fbe883b1092325e93))
+* skip Quicken's broken transfer account (type 7, subtype 1) ([1ee6d7c](https://github.com/davidski/quicken-exporter/commit/1ee6d7c741b3888b2b1d3015b2cd577b051a479b))
+* skip Quicken's broken transfer account (type 7, subtype 1) ([239a576](https://github.com/davidski/quicken-exporter/commit/239a576dae1e596955e6eb6002bedb71b05abdd9)), closes [#214](https://github.com/davidski/quicken-exporter/issues/214)
+
+
+### Documentation
+
+* add a register view screenshot from the sample household ([95e2035](https://github.com/davidski/quicken-exporter/commit/95e2035b4037c9f5c41d5650a23437f00fc9c00e))
+* add tax-lot demo screenshot ([b49151b](https://github.com/davidski/quicken-exporter/commit/b49151b642de11a66d5e0ab48f2eadc339a699f2))
+* apply technical-writing review to the schema page ([3ed4530](https://github.com/davidski/quicken-exporter/commit/3ed4530f2cde33fcc4060f5849d172b3e864d947))
+* apply technical-writing review to the schema page ([8641b17](https://github.com/davidski/quicken-exporter/commit/8641b1709d1c1a2088fe444571c1ca2ec1358713))
+* break the account_subtype cell into lines ([dac397b](https://github.com/davidski/quicken-exporter/commit/dac397b665be6661a144e589f49c62388e02ea75))
+* break the account_subtype cell into lines ([818002b](https://github.com/davidski/quicken-exporter/commit/818002bf422916617aaf5f6d07a1553f7aabc605))
+* complete schema relationships and report filter columns ([babec18](https://github.com/davidski/quicken-exporter/commit/babec1809603d263d57cdfd181749b6a878146b0))
+* complete schema relationships and report filter columns ([1c8406d](https://github.com/davidski/quicken-exporter/commit/1c8406dcc99a1f402f263533c02fe7a54d4c9f27))
+* correct lot-close, transfer and convention guidance ([42ad752](https://github.com/davidski/quicken-exporter/commit/42ad752830c90ece8bb490dd5a6beb3a98305e29))
+* correct lot-close, transfer and convention guidance ([f5c452f](https://github.com/davidski/quicken-exporter/commit/f5c452f8997c496faa9ff2d15a63f229409299c2))
+* describe loan_rate_changes.rate_percent fully ([fb7fbd4](https://github.com/davidski/quicken-exporter/commit/fb7fbd4a039bbb63817b417f100f9bda0e993b95))
+* describe loan_rate_changes.rate_percent fully ([87bf924](https://github.com/davidski/quicken-exporter/commit/87bf924ccebcad3bdc4370766ac2e1aa0f119d57))
+* give paycheck and loan tables their own headings ([d14dbcc](https://github.com/davidski/quicken-exporter/commit/d14dbcc7d6de9806e283acdc37f0c22e8668f542))
+* give paycheck and loan tables their own headings ([404e98f](https://github.com/davidski/quicken-exporter/commit/404e98f35b1d640651fb7da8ab64799beda71633))
+* list payee addresses as out of scope ([44db8fe](https://github.com/davidski/quicken-exporter/commit/44db8fe18550466c8e19960515274bd096d3768f))
+* list payee addresses as out of scope ([59cfece](https://github.com/davidski/quicken-exporter/commit/59cfecebcfc6e3b5ec24c04eca1a52ab1f1b138d))
+* name both sources of source_as_of ([c156d1f](https://github.com/davidski/quicken-exporter/commit/c156d1f8273e76075baa9137b0221dc438a79114))
+* name both sources of source_as_of ([436bbef](https://github.com/davidski/quicken-exporter/commit/436bbeff17ded537df11083af0ab7d01a468500f))
+* note that report folders are not exported ([4e0490c](https://github.com/davidski/quicken-exporter/commit/4e0490c1d58605f9e97ccae9d1433eed4d67f4b0))
+* note that report folders are not exported ([3c39765](https://github.com/davidski/quicken-exporter/commit/3c39765e355e1ea3ea3933f4d46c3df92e1a8029))
+* **skill:** explain what unpaired transfers usually mean ([40bf456](https://github.com/davidski/quicken-exporter/commit/40bf4560e223e0b0f724fd54879d630b9492c46e))
+* **skill:** explain what unpaired transfers usually mean ([4a9c616](https://github.com/davidski/quicken-exporter/commit/4a9c61657445e1769b3a05168ac34cc2a2f0fdbb))
+* **skill:** use cash legs for investment cash effects ([2a13ddb](https://github.com/davidski/quicken-exporter/commit/2a13ddb4001d68f2b7b69f5f4907ce2fd64b69a8))
+* **skill:** use cash legs for investment cash effects ([6338fbf](https://github.com/davidski/quicken-exporter/commit/6338fbf45f57a8b7aac8c43a697e5b5901818407))
+* trim demo list in README ([d0a0c2e](https://github.com/davidski/quicken-exporter/commit/d0a0c2ee7a410902d9dd16a20764b1319cc48c34))
+* trim README and move details to docs pages ([cf7c2e4](https://github.com/davidski/quicken-exporter/commit/cf7c2e40a672775d3cf9fecfe4953a00fa638861))
+* trim README and move details to docs pages ([fa67f29](https://github.com/davidski/quicken-exporter/commit/fa67f29b1db6b045bbeedba6d9f11700e47d8a2a))
+* validate a test file generated from a bare seed ([92818a5](https://github.com/davidski/quicken-exporter/commit/92818a5d69aebc165d71ce0b9e3b4073a324adfd))
+* validate a test file generated from a bare seed ([a056a41](https://github.com/davidski/quicken-exporter/commit/a056a4110873fd92db02e6d90d4c79c4cff14cca))
+
+
+### Dependencies
+
+* **deps:** update dependency rumdl to v0.3.11 ([60ea04e](https://github.com/davidski/quicken-exporter/commit/60ea04e90e489a3858697e8feec0415fc8d1f5a8))
+* **deps:** update dependency rumdl to v0.3.11 ([ef0253e](https://github.com/davidski/quicken-exporter/commit/ef0253e82c7de611c1bb5a804831a4bc355b0ccc))
+* **deps:** update dependency rumdl to v0.3.11 ([#213](https://github.com/davidski/quicken-exporter/issues/213)) ([60ea04e](https://github.com/davidski/quicken-exporter/commit/60ea04e90e489a3858697e8feec0415fc8d1f5a8))
+* **deps:** update pre-commit hook rvben/rumdl-pre-commit to v0.3.11 ([7781cb0](https://github.com/davidski/quicken-exporter/commit/7781cb0024d16c9a20a197b465c81b99147428ee))
+* **deps:** update pre-commit hook rvben/rumdl-pre-commit to v0.3.11 ([e921e98](https://github.com/davidski/quicken-exporter/commit/e921e98488f11eb040caf95ff1cf898911b76685))
+* **deps:** update renovatebot/github-action action to v48.0.2 ([59504a5](https://github.com/davidski/quicken-exporter/commit/59504a5e20c42d43c8eecdcf3ab3472abf24e43f))
+* **deps:** update renovatebot/github-action action to v48.0.2 ([60184a0](https://github.com/davidski/quicken-exporter/commit/60184a0af065103b95afb95d2092beef6ff116fd))
+* **deps:** update renovatebot/github-action action to v48.0.2 ([#233](https://github.com/davidski/quicken-exporter/issues/233)) ([59504a5](https://github.com/davidski/quicken-exporter/commit/59504a5e20c42d43c8eecdcf3ab3472abf24e43f))
+
 ## [0.6.0](https://github.com/davidski/quicken-exporter/compare/v0.5.0...v0.6.0) (2026-12-20)
 
 
