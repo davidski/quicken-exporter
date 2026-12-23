@@ -8,6 +8,7 @@
   "minimumReleaseAge": "14 days",
   "minimumReleaseAgeBehaviour": "timestamp-required",
   "internalChecksFilter": "strict",
+  "automerge": true,
   "automergeStrategy": "merge-commit",
   "lockFileMaintenance": {
     "enabled": false
@@ -36,30 +37,6 @@
   ],
   "packageRules": [
     {
-      "description": "Automerge after CI: GitHub Actions (non-major)",
-      "matchManagers": [
-        "github-actions"
-      ],
-      "matchUpdateTypes": [
-        "minor",
-        "patch",
-        "digest",
-        "pin",
-        "pinDigest"
-      ],
-      "automerge": true
-    },
-    {
-      "description": "Automerge after CI: patch-level dev dependencies",
-      "matchDepTypes": [
-        "dependency-groups"
-      ],
-      "matchUpdateTypes": [
-        "patch"
-      ],
-      "automerge": true
-    },
-    {
       "description": "Ruff dev dependency and ruff-pre-commit hook update together, one PR",
       "groupName": "ruff",
       "matchPackageNames": [
@@ -75,18 +52,14 @@
       ]
     },
     {
-      "description": "Automerge after CI: patch-level ruff (dev dependency and pre-commit hook)",
-      "matchPackageNames": [
-        "ruff",
-        "astral-sh/ruff-pre-commit"
-      ],
+      "description": "Major updates are merged by hand",
       "matchUpdateTypes": [
-        "patch"
+        "major"
       ],
-      "automerge": true
+      "automerge": false
     },
     {
-      "description": "Runtime dependencies are never automerged",
+      "description": "Runtime dependencies are merged by hand",
       "matchDepTypes": [
         "project.dependencies"
       ],
