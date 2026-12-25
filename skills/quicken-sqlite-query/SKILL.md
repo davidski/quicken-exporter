@@ -172,8 +172,8 @@ reconcile against `investment_transactions` by `transaction_id`. Don't call a
 purchase unfunded until you've checked the register for that account and date.
 
 For an account's return, reproduce a saved Investment Performance report
-(type 22) with the exporter's `Export-QdfReport` or
-`scripts/reproduce_qdb_report.py` rather than hand-rolling the maths, and
+(type 22) with the script in [Saved reports](#saved-reports) rather than
+hand-rolling the maths, and
 change the report's account or dates in a copy of the extract to ask another
 question. It follows Quicken's rule. Investments is the value at the end of the
 day before the start date plus the flows into the account, and Returns is the
@@ -196,6 +196,26 @@ start and end dates. Also check for:
   value. Check that shares carry over instead.
 - Unusually high implied returns, which should trigger a search for missing
   flows before reporting.
+
+## Saved reports
+
+To rerun a saved report against the extract, use the exporter's
+`scripts/reproduce_qdb_report.py`. It isn't installed with this skill: it needs
+an exporter checkout or the release bundle, because it imports the bundled
+`qdf_tools` package.
+
+```sh
+uv run --script <exporter>/scripts/reproduce_qdb_report.py <db> --list
+uv run --script <exporter>/scripts/reproduce_qdb_report.py <db> out.tsv \
+  --report 'Report name' [--format tsv|csv|xlsx] [--as-saved]
+```
+
+`--list` prints each saved report's name and type. `--as-saved` leaves out
+accounts and categories created after the report was saved, like Quicken's
+"View the report as I saved it". Report types the script can't reproduce exit
+with an error. Don't fall back to an approximation. On Windows, the bundle's
+`Get-QdfReport` and `Export-QdfReport` do the same. The exporter's
+`docs/saved-reports.md` lists the supported types and known differences.
 
 ## Common mistakes
 
