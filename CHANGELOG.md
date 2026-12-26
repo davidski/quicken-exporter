@@ -1,5 +1,40 @@
 # Changelog
 
+## [0.8.0](https://github.com/davidski/quicken-exporter/compare/v0.7.0...v0.8.0) (2026-12-26)
+
+
+### Features
+
+* export how accepted downloads reached the register ([ce40552](https://github.com/davidski/quicken-exporter/commit/ce40552711f654e68e90c3adf27309e955cef8ff))
+* export review status of downloaded transactions ([ceed3c8](https://github.com/davidski/quicken-exporter/commit/ceed3c801b0fb2bd5d7b2f096999fd6978b8888b))
+* **skill:** add loan amortization and payoff script to the query skill ([e24d41b](https://github.com/davidski/quicken-exporter/commit/e24d41bccc112d6e9ce0306424975d900400c088))
+
+
+### Bug Fixes
+
+* reproduce Capital Gains like Quicken for short sales and sales beyond their lots ([93a9e08](https://github.com/davidski/quicken-exporter/commit/93a9e08dbb8b0fdc67ab7e0833aa2e0856481c37))
+* sign of return of capital and self-transfers in Investment Transactions reports ([7ad8884](https://github.com/davidski/quicken-exporter/commit/7ad8884a5894136e3e19fc9b259f4d2f7b38cf47))
+
+
+### Documentation
+
+* note NULL review_status on downloads from very old files ([16152be](https://github.com/davidski/quicken-exporter/commit/16152bebcd582fcf520419549d2bced808b9c233))
+* **skill:** explain how to reproduce saved reports ([bbfc3e3](https://github.com/davidski/quicken-exporter/commit/bbfc3e3fdb2a922691b279ad85e0128ee01f60f8))
+
+
+### Dependencies
+
+* **deps:** pin debian docker tag to faa19aa ([c8a6b21](https://github.com/davidski/quicken-exporter/commit/c8a6b2152c709cb81f979132825f0f34ec1823a5))
+* **deps:** update dependency astral-sh/uv to v0.13.14 ([46e31cc](https://github.com/davidski/quicken-exporter/commit/46e31cc5e3c83f81208e44df322a3c9a9fdcc48d))
+* **deps:** update dependency astral-sh/uv to v0.13.15 ([91b9bda](https://github.com/davidski/quicken-exporter/commit/91b9bda50e4a194eb8559373cc1757b4eb6dba2f))
+* **deps:** update dependency powershell/psscriptanalyzer to v1.25.0 ([755d386](https://github.com/davidski/quicken-exporter/commit/755d3865a7b9905a62d814f0b1257f3ebcd9fa23))
+* **deps:** update dependency rumdl to v0.4.1 ([d2c311c](https://github.com/davidski/quicken-exporter/commit/d2c311c3c9967e19c60a94c474bb18864fd0eef3))
+* **deps:** update dependency rumdl to v0.4.2 ([c9121ed](https://github.com/davidski/quicken-exporter/commit/c9121ed6372743b0fc5ce68e4e4e9f71ff4b72bc))
+* **deps:** update googleapis/release-please-action action to v5.0.1 ([3aa6430](https://github.com/davidski/quicken-exporter/commit/3aa64305c06096dc6fed164b3dd306b9824c3cc7))
+* **deps:** update googleapis/release-please-action action to v5.0.2 ([65544ad](https://github.com/davidski/quicken-exporter/commit/65544ad79639f3b4d69a0d8606a5de20e525a428))
+* **deps:** update pre-commit hook rvben/rumdl-pre-commit to v0.4.2 ([f44f602](https://github.com/davidski/quicken-exporter/commit/f44f60237fcba3fe809ac18ed53982aecfd911d6))
+* **deps:** update ruff to v0.17.7 ([484df55](https://github.com/davidski/quicken-exporter/commit/484df5530adb4810d4ad1475a09be0637b5dd256))
+
 ## [0.7.0](https://github.com/davidski/quicken-exporter/compare/v0.6.0...v0.7.0) (2026-12-22)
 
 
