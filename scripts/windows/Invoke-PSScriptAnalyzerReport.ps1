@@ -1,5 +1,5 @@
 $ErrorActionPreference = 'Stop'
-Import-Module PSScriptAnalyzer -RequiredVersion 1.24.0
+Import-Module PSScriptAnalyzer -RequiredVersion 1.25.0
 
 $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot '../..')).Path
 $findings = @(
