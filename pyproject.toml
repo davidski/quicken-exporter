@@ -10,7 +10,7 @@ dependencies = [
 dev = [
     "openpyxl==3.1.5",
     "pytest==9.2.0",
-    "ruff==0.17.6",
+    "ruff==0.17.7",
     "rumdl==0.4.2",
 ]
 
