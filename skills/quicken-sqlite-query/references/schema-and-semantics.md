@@ -109,7 +109,7 @@ timestamp as a substitute.
 `source_as_of` is the source QDF's modification time: use it to say
 how fresh the data is, and report it as unavailable when absent.
 
-`schema_version` identifies the export; this reference describes 96. Tables
+`schema_version` identifies the export; this reference describes 97. Tables
 are `STRICT`; a `malformed database schema` error means the reader's SQLite is
 older than 3.37. The saved-report tables always exist (empty without
 reports). Native account handles appear only when the QDF
@@ -390,6 +390,12 @@ are NULL for extracts without the 0x0f2 record.
 `securities.underlying_security_id` (→ `securities.id`) names the stock under an ESPP or
 employee stock option security, and is `NULL` on other securities. An ESPP security's shares
 also follow the `StkSplit` rows of its underlying security in the same account.
+
+Employee stock options: `investment_transactions.grant_ref` is the register ref of the row's
+`Grant` (`NULL` when none). Where rows carry it, positions and open lots replay each grant: a
+`Vest` adds its shares, `Exercise` and `ExercisX` take theirs off, an `Expire` (stored with 0
+shares) zeroes only its own grant, and a `StkSplit` of the underlying security scales the open
+options of grants dated before it. Summing `shares` over such a security gives the wrong count.
 
 `securities.bond_type` (with `bond_type_code`) is set only for Bond and US Savings
 Bond securities (Corporate, Municipal, Treasury Note, Zero Coupon and so on); a

@@ -1,3 +1,4 @@
+import re
 import sqlite3
 import struct
 
@@ -5,7 +6,7 @@ import pytest
 from test_qdb_reports import _report_extract
 
 from qdf_tools import decrypted_qdf
-from qdf_tools.qdb_financial import export_qdb_financial_to_sqlite
+from qdf_tools.qdb_financial import NATIVE_INVESTMENT_SIDECAR_FIELDS, export_qdb_financial_to_sqlite
 
 PAGE = decrypted_qdf.PAGE_SIZE
 
@@ -501,3 +502,35 @@ def test_decrypted_qdf_requires_marker_and_drops_damaged_pages():
     newer[616:620] = struct.pack("<I", 2)
     with pytest.raises(ValueError, match="version 2"):
         decrypted_qdf.read_pages(bytes(newer))
+
+
+def test_investment_rows_carry_the_grant_link():
+    def register_row(action, grant_ref):
+        row = bytearray(211)
+        struct.pack_into("<H", row, 4, 1)  # account
+        struct.pack_into("<BBH", row, 6, 1, 6, 123)  # 2023-06-01
+        struct.pack_into("<H", row, 0x91, action)
+        struct.pack_into("<I", row, 0xB3, grant_ref)
+        return 0, bytes(row)
+
+    index = {
+        0x080: {(1, 0): (0, bytes([0, 0, 0, 0, decrypted_qdf.INVESTMENT_FAMILY]))},
+        0x0F7: {(9, 0): register_row(0x22, 0), (10, 0): register_row(0x23, 9)},
+        0x0F8: {(9, 0): (0, bytes(360)), (10, 0): (0, bytes(360))},
+    }
+
+    rows = [line.split("\t") for line in decrypted_qdf.investment_rows(index)]
+
+    assert [(row[16], row[-1].strip()) for row in rows] == [("Grant", "0"), ("Vest", "9")]
+
+
+def test_windows_extractor_writes_the_same_investment_header():
+    from pathlib import Path
+
+    source = Path(__file__).parents[1] / "scripts/windows/Extract-QdbAccountMap.cs"
+    match = re.search(
+        r'WriteLine\("(register_ref\\t[^"]*transaction_date[^"]*)"\)', source.read_text()
+    )
+    assert match, "investment header not found in Extract-QdbAccountMap.cs"
+    header = match.group(1).replace("\\t", "\t")
+    assert header.split("\t") == [*NATIVE_INVESTMENT_SIDECAR_FIELDS, "grant_ref"]

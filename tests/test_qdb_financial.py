@@ -1846,6 +1846,104 @@ def test_espp_shares_follow_splits_of_linked_underlying(tmp_path):
         ]  # the sold-out ESPP position has no row; without the link it would be -50
 
 
+def _option_export(tmp_path, *, second_grant=False, rows=None):
+    """Underlying stock (ref 3) with an option security (ref 4) linked to it; returns the export."""
+    source = tmp_path / "extract"
+    source.mkdir()
+    records = []
+    for ref, underlying in ((3, 0), (4, 3)):
+        record = bytearray(390)
+        struct.pack_into("<I", record, 0, ref)
+        struct.pack_into("<H", record, 0x109, underlying)
+        records.append(bytes(record))
+    (source / "qdb-type-0f2.bin").write_bytes(
+        struct.pack("<II", 390, len(records)) + b"".join(records)
+    )
+    destination = tmp_path / "export.sqlite"
+    write_transactions(destination, [], accounts=[("Brokerage", None)])
+    # (date, action, security, shares, own register ref, grant it links to)
+    rows = rows or [
+        ("2023-01-01", "Grant", 4, "0", 10, None),
+        ("2023-06-01", "Vest", 4, "60", 11, 10),
+        ("2024-01-02", "Exercise", 4, "-10", 12, 10),
+        ("2024-06-01", "StkSplit", 3, "2", 13, None),
+        ("2026-01-01", "Expire", 4, "0", 14, 10),  # Quicken stores no shares on an Expire
+    ]
+    if second_grant:
+        rows += [
+            ("2023-03-01", "Grant", 4, "0", 20, None),
+            ("2023-09-01", "Vest", 4, "40", 21, 20),
+        ]
+    with sqlite3.connect(destination) as db:
+        for ref, security_type in ((3, "Stock"), (4, "Emp. Stock Opt.")):
+            db.execute(
+                "INSERT INTO securities(id, qdb_security_ref, name, security_type) "
+                "VALUES (?, ?, 'Option', ?)",
+                (ref, ref, security_type),
+            )
+        # A quote makes a zero position show as a row.
+        db.execute("INSERT INTO security_prices VALUES (4, '2023-01-01', '5', NULL, NULL, NULL)")
+        for key, (day, action, security, shares, own_ref, grant_ref) in enumerate(rows, start=1):
+            db.execute(
+                "INSERT INTO transactions(id, account_id, transaction_date, amount, "
+                "qdb_register_ref) SELECT ?, id, ?, '0', ? FROM accounts",
+                (key, day, own_ref),
+            )
+            db.execute(
+                "INSERT INTO investment_transactions(account_id, transaction_id, register_key, "
+                "transaction_date, transaction_type, security_id, shares, price, "
+                "investment_amount, transaction_amount, native_cash_balance, grant_ref) "
+                "SELECT id, ?, ?, ?, ?, ?, ?, '0', '0', '0', '0', ? FROM accounts",
+                (key, key, day, action, security, shares, grant_ref),
+            )
+    write_qdb_investment_balance_periods_to_sqlite(source, destination)
+    return destination
+
+
+def _option_positions(destination):
+    with sqlite3.connect(destination) as db:
+        return db.execute(
+            "SELECT balance_date, shares FROM investment_position_balance_periods "
+            "WHERE security_id = 4 ORDER BY balance_date"
+        ).fetchall()
+
+
+def test_option_grants_replay_exercise_split_and_expire(tmp_path):
+    # Summing shares would leave 50 options past the expiry (and 50, not 100, after the split).
+    assert _option_positions(_option_export(tmp_path, second_grant=False)) == [
+        ("2023-01-01", "0.00000000"),
+        ("2023-06-01", "60.00000000"),
+        ("2024-01-02", "50.00000000"),
+        ("2024-06-01", "100.00000000"),
+        ("2026-01-01", "0.00000000"),
+    ]
+
+
+def test_option_split_between_grant_and_first_vest_scales_the_vest(tmp_path):
+    rows = [
+        ("2023-01-01", "Grant", 4, "0", 10, None),
+        ("2023-03-01", "StkSplit", 3, "2", 11, None),
+        ("2023-06-01", "Vest", 4, "60", 12, 10),
+    ]
+    assert _option_positions(_option_export(tmp_path, rows=rows)) == [
+        ("2023-01-01", "0.00000000"),
+        ("2023-03-01", "0.00000000"),
+        ("2023-06-01", "120.00000000"),
+    ]
+
+
+def test_option_expire_zeroes_only_its_own_grant(tmp_path):
+    assert _option_positions(_option_export(tmp_path, second_grant=True)) == [
+        ("2023-01-01", "0.00000000"),
+        ("2023-03-01", "0.00000000"),
+        ("2023-06-01", "60.00000000"),
+        ("2023-09-01", "100.00000000"),
+        ("2024-01-02", "90.00000000"),
+        ("2024-06-01", "180.00000000"),  # both grants predate the split
+        ("2026-01-01", "80.00000000"),  # the second grant keeps its options
+    ]
+
+
 def test_investment_leg_links_to_split_parent_named_only_by_sidecar(tmp_path, monkeypatch):
     source = tmp_path / "extract"
     source.mkdir()
