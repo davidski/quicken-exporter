@@ -96,7 +96,7 @@ WHERE key IN (
   'export_date', 'source_as_of',
   'balance_source', 'saved_report_count', 'budget_count',
   'account_count', 'transaction_count', 'fi_transaction_count',
-  'fi_linked_count'
+  'fi_linked_count', 'export_status', 'export_issue_count'
 )
 ORDER BY key;
 ```
@@ -108,8 +108,10 @@ or invalid. Do not use the latest transaction date or the database file
 timestamp as a substitute.
 `source_as_of` is the source QDF's modification time: use it to say
 how fresh the data is, and report it as unavailable when absent.
+When `export_status` is `degraded`, the export skipped rows listed in
+`export_issues`: report totals for those accounts as incomplete.
 
-`schema_version` identifies the export; this reference describes 97. Tables
+`schema_version` identifies the export; this reference describes 98. Tables
 are `STRICT`; a `malformed database schema` error means the reader's SQLite is
 older than 3.37. The saved-report tables always exist (empty without
 reports). Native account handles appear only when the QDF

@@ -4,7 +4,7 @@ This page describes the tables and views in the financial export database
 and how to query them. The home inventory export is a separate database: see
 [qhi-sqlite-schema.md](qhi-sqlite-schema.md).
 
-Current `schema_version`: **97**. Every export has the same tables. The
+Current `schema_version`: **98**. Every export has the same tables. The
 saved-report tables are empty when the source has no saved reports. Schema
 changes in each release are listed in the [changelog](../CHANGELOG.md).
 
@@ -155,6 +155,8 @@ Facts about the export, as `key` and `value` pairs.
 | `source_as_of`        | Modification time of the source QDF (ISO 8601 with offset). Absent when the export was given neither the QDF file (`--qdf-path`) nor `--source-as-of`. |
 | `tax_schedule_sha256` | SHA-256 of the `TAX.SCD` file used for tax-line labels. Absent when none was used.                                                                     |
 | `*_count`             | Row counts, for example `transaction_count` and `security_count`.                                                                                      |
+| `export_status`       | `complete`, or `degraded` when a lenient export skipped rows (see `export_issues`). Check it before relying on totals.                                 |
+| `export_issue_count`  | Number of rows in `export_issues`.                                                                                                                     |
 
 ### `accounts`
 
@@ -417,6 +419,26 @@ The type, asset class, CUSIP and Watch, Hide and Download Quotes columns are
 Price history, one row per security per date: `security_id` (→
 `securities.id`), `price_date`, `price`, `high`, `low` and `volume`. Primary
 key `(security_id, price_date)`.
+
+### `export_issues`
+
+Problems found during the export, one row each. Empty unless the export ran
+in [lenient mode](export-options.md#lenient-mode) and skipped rows. The skipped
+row is not in `investment_transactions` or any table built from it, so
+totals for the listed accounts are incomplete. Its linked register row (the
+cash leg) stays in `transactions` and in cash balances.
+
+| Column           | Meaning                                                                                                                                     |
+| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| `id`             | Primary key.                                                                                                                                |
+| `code`           | `investment_unknown_security` (an investment row names a security missing from the catalog) or `price_unknown_security` (a price row does). |
+| `severity`       | `error`.                                                                                                                                    |
+| `account`        | Account name, or `NULL` when the row has none (prices).                                                                                     |
+| `native_ref`     | The skipped row's native reference: `<account handle>/<register key>` for an investment row, the QDB security reference for a price.        |
+| `issue_date`     | The skipped row's date.                                                                                                                     |
+| `amount`         | The skipped row's amount (investment amount, or price), as text. `NULL` when absent.                                                        |
+| `transaction_id` | The register row (→ `transactions.id`) linked to a skipped investment row; `NULL` when none or for prices.                                  |
+| `message`        | Description of the problem.                                                                                                                 |
 
 ### `investment_transactions`
 

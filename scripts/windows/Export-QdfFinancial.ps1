@@ -24,6 +24,10 @@ param(
     # the SQLite file. Attachment metadata is exported either way.
     [switch]$ExportAttachments,
 
+    # Record rows that refer to an unknown security in the export_issues table
+    # and skip them instead of failing. A degraded export exits with code 3.
+    [switch]$Lenient,
+
     [string]$QuickenDirectory = 'C:\Program Files (x86)\Quicken',
     [string]$UvPath = 'uv'
 )
@@ -334,6 +338,7 @@ try {
     if ($StartDate) { $materializeArguments += @('--start-date', $StartDate) }
     if ($EndDate) { $materializeArguments += @('--end-date', $EndDate) }
     if ($ExportAttachments) { $materializeArguments += '--export-attachments' }
+    if ($Lenient) { $materializeArguments += '--lenient' }
     # TAX.SCD maps tax references to labels; without it the labels stay NULL.
     $taxSchedule = Join-Path $QuickenDirectory 'TAX.SCD'
     if (Test-Path -LiteralPath $taxSchedule -PathType Leaf) {
@@ -349,7 +354,9 @@ try {
             if ($line.StartsWith('WARNING: ')) { Write-Warning $line.Substring(9) }
             else { Write-QdfProgress $line }
         }
-    if ($LASTEXITCODE -ne 0) { throw "SQLite materialization failed" }
+    # Exit code 3 is a degraded lenient export: the database is complete but skipped rows.
+    $degraded = $Lenient -and $LASTEXITCODE -eq 3
+    if ($LASTEXITCODE -ne 0 -and -not $degraded) { throw "SQLite materialization failed" }
     Write-QdfProgress ("[QDF export] SQLite database complete ({0:0.0}s)" -f ((Get-Date) - $sqliteStarted).TotalSeconds)
 
     Write-QdfProgress '[QDF export] Adding budget data...'
@@ -396,3 +403,4 @@ finally {
         }
     }
 }
+if ($degraded) { exit 3 }

@@ -27,7 +27,10 @@ description: "Use when answering questions from a Quicken SQLite extract (QUICKE
    - `export_date` is the date the database was
      written. `source_as_of` is the source QDF's modification time. Neither is
      the end of the data's date coverage.
-   - If `schema_version` is not 97, say that this skill's table and column
+   - Check `metadata.export_status` first. If it is `degraded`, the export
+     skipped rows it could not resolve: read `export_issues` and report totals
+     for the accounts listed there as incomplete.
+   - If `schema_version` is not 98, say that this skill's table and column
      names may not match, and check the actual schema before every query.
 4. **Use the right ledger.** Use `transactions` as the register-first surface
    for ordinary analysis and `transactions.payee` for displayed payees. Use
@@ -99,7 +102,8 @@ The extract normally contains these table families; inspect the actual schema
 before using them and report deliberate differences:
 
 - Core: `accounts`, `account_orphans`, `account_reconciliations`, `transactions`,
-  `transaction_splits`, `categories`, `tags`, `metadata`
+  `transaction_splits`, `categories`, `tags`, `metadata`, `export_issues`
+  (rows the export skipped; empty when `export_status` is `complete`)
 - Notes and attachments: `transaction_notes`,
   `transaction_attachments`
 - Downloads and investments: `transaction_downloads`, `investment_transactions`,
@@ -124,7 +128,7 @@ before using them and report deliberate differences:
   transfers need the separate split diagnostic in the reference;
   never add the two counts)
 
-**This skill describes `schema_version` 97.** The saved-report tables always
+**This skill describes `schema_version` 98.** The saved-report tables always
 exist and are empty when the source has none. Rows have no guaranteed order,
 so always use `ORDER BY`. Tables are `STRICT` and need SQLite 3.37 or later. Native exports fill `transactions.tag` and
 `transaction_splits.tag` from the `tags` catalog. The catalog includes `qdb_handle`,

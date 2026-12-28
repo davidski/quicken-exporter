@@ -206,6 +206,17 @@ CREATE TABLE security_prices (
     low_numeric REAL GENERATED ALWAYS AS (CAST(low AS REAL)) VIRTUAL,
     PRIMARY KEY (security_id, price_date)
 ) STRICT, WITHOUT ROWID;
+CREATE TABLE export_issues (
+    id INTEGER PRIMARY KEY,
+    code TEXT NOT NULL,
+    severity TEXT NOT NULL,
+    account TEXT,
+    native_ref TEXT,
+    issue_date TEXT,
+    amount TEXT,
+    transaction_id INTEGER REFERENCES transactions(id) ON DELETE SET NULL,
+    message TEXT NOT NULL
+) STRICT;
 CREATE TABLE investment_transactions (
     id INTEGER PRIMARY KEY,
     account_id INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
@@ -922,7 +933,7 @@ def write_transactions(
         connection.executemany(
             "INSERT INTO metadata(key, value) VALUES (?, ?)",
             [
-                ("schema_version", "97"),
+                ("schema_version", "98"),
                 ("export_date", dt.date.today().isoformat()),
             ]
             + ([("source_name", source_name)] if source_name else [])

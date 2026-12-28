@@ -26,4 +26,10 @@
     # <OutputFilePattern name>-attachments beside the database. New or changed
     # files are copied; files are never deleted. Off when absent.
     # ExportAttachments = $true
+
+    # Optional: lenient mode. A row that refers to an unknown security is
+    # recorded in the export_issues table and skipped instead of failing the
+    # export. The database is still published; the run then logs a warning
+    # and exits with code 3. Strict (fails on such a row) when absent.
+    # Lenient = $true
 }
