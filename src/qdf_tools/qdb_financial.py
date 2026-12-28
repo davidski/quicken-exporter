@@ -289,6 +289,33 @@ def _upsert_metadata(connection: sqlite3.Connection, rows: list[tuple[str, str]]
     )
 
 
+def _record_issue(
+    connection: sqlite3.Connection,
+    lenient: bool,
+    code: str,
+    message: str,
+    *,
+    account: str | None = None,
+    native_ref: str | None = None,
+    issue_date: str | None = None,
+    amount: str | None = None,
+    transaction_id: int | None = None,
+) -> None:
+    """Fail the export as before, or in lenient mode record the problem.
+
+    Call this only for a row that refers to something missing; after it
+    returns, the caller must skip the row.
+    """
+    if not lenient:
+        raise ValueError(message)
+    connection.execute(
+        "INSERT INTO export_issues("
+        "code, severity, account, native_ref, issue_date, amount, transaction_id, message) "
+        "VALUES (?, 'error', ?, ?, ?, ?, ?, ?)",
+        (code, account, native_ref, issue_date, amount, transaction_id, message),
+    )
+
+
 def _qdb_tag_names(directory: Path) -> dict[int, str]:
     path = directory / "qdb-type-07f.bin"
     return (
@@ -1620,7 +1647,7 @@ def parse_qdb_financial_extract(source: str | Path) -> list[QifTransaction]:
 
 
 def write_qdb_security_prices_to_sqlite(
-    source: str | Path, destination: str | Path
+    source: str | Path, destination: str | Path, *, lenient: bool = False
 ) -> tuple[int, int]:
     """Materialize qaccess security metadata and normalized daily quotes."""
     directory = Path(source)
@@ -1680,25 +1707,33 @@ def write_qdb_security_prices_to_sqlite(
             for row in reader:
                 security_ref = int(row["qdb_security_ref"])
                 security_id = refs.get(security_ref)
-                if security_id is None:
-                    raise ValueError(f"price references unknown QDB security {security_ref}")
+                # Parse everything first: a malformed row is structural, even in lenient mode.
                 price_date = dt.date.fromisoformat(row["price_date"]).isoformat()
                 price = row["price"].strip()
                 if not price:
                     raise ValueError(f"price is missing for QDB security {security_ref}")
                 volume = int(row["volume"]) if row["volume"].strip() else None
+                price_text, high, low = (
+                    _quantity(price),
+                    _quantity(row["high"].strip()),
+                    _quantity(row["low"].strip()),
+                )
+                if security_id is None:
+                    _record_issue(
+                        connection,
+                        lenient,
+                        "price_unknown_security",
+                        f"price references unknown QDB security {security_ref}",
+                        native_ref=str(security_ref),
+                        issue_date=price_date,
+                        amount=price_text,
+                    )
+                    continue
                 connection.execute(
                     """INSERT INTO security_prices(
                         security_id, price_date, price, high, low, volume
                     ) VALUES (?, ?, ?, ?, ?, ?)""",
-                    (
-                        security_id,
-                        price_date,
-                        _quantity(price),
-                        _quantity(row["high"].strip()),
-                        _quantity(row["low"].strip()),
-                        volume,
-                    ),
+                    (security_id, price_date, price_text, high, low, volume),
                 )
                 price_count += 1
         _upsert_metadata(
@@ -1913,7 +1948,7 @@ def _read_qdb_register_canonical_links(source: Path) -> dict[int, int]:
 
 
 def write_qdb_investment_transactions_to_sqlite(
-    source: str | Path, destination: str | Path
+    source: str | Path, destination: str | Path, *, lenient: bool = False
 ) -> tuple[int, int]:
     """Materialize native investment fields and link only explicit matches.
 
@@ -2045,12 +2080,8 @@ def write_qdb_investment_transactions_to_sqlite(
                         )
                         if len(transaction_candidates) == 1:
                             transaction_id = next(iter(transaction_candidates))
-                if transaction_id is not None:
-                    linked += 1
                 security_ref = int(row["security_ref"])
                 security_id = security_ids.get(security_ref) if security_ref else None
-                if security_ref and security_id is None:
-                    raise ValueError(f"investment row references unknown security {security_ref}")
                 transaction_date = dt.date.fromisoformat(row["transaction_date"]).isoformat()
                 # A StkSplit's "shares" is the split ratio; 8 dp would leave share residue.
                 if row["inv_txn_type_name"].strip() == "StkSplit":
@@ -2103,6 +2134,24 @@ def write_qdb_investment_transactions_to_sqlite(
                 native_cash_balance = _money(
                     Decimal(int(row["native_cash_balance"])) / Decimal(100)
                 )
+                # Skip only after everything parsed: a malformed row is structural.
+                if security_ref and security_id is None:
+                    _record_issue(
+                        connection,
+                        lenient,
+                        "investment_unknown_security",
+                        f"investment row references unknown security {security_ref}",
+                        account=connection.execute(
+                            "SELECT name FROM accounts WHERE id = ?", (account_id,)
+                        ).fetchone()[0],
+                        native_ref=f"{account_handle}/{account_key}",
+                        issue_date=transaction_date,
+                        amount=amount,
+                        transaction_id=transaction_id,
+                    )
+                    continue
+                if transaction_id is not None:
+                    linked += 1
                 rows.append(
                     (
                         account_id,
@@ -2856,6 +2905,7 @@ def export_qdb_financial_to_sqlite(
     source_as_of: str | None = None,
     attachments_directory: str | Path | None = None,
     tax_schedule: TaxSchedule | None = None,
+    lenient: bool = False,
 ) -> int:
     """Materialize a complete extracted QDB directory as a financial SQLite export.
 
@@ -2863,7 +2913,10 @@ def export_qdb_financial_to_sqlite(
     current mtime of ``qdf_path`` and is omitted when neither is given.
     ``attachments_directory`` receives the decrypted attachment files; without
     it only their metadata is exported.  ``tax_schedule`` fills the category
-    tax-line labels; without it they stay NULL.
+    tax-line labels; without it they stay NULL.  ``lenient`` records rows that
+    refer to an unknown security in ``export_issues`` and skips them instead of
+    failing; the export is then ``degraded`` in ``metadata.export_status``.
+    Structural errors always fail.
     """
     directory = Path(source)
     if source_as_of is None and qdf_path is not None:
@@ -2912,10 +2965,10 @@ def export_qdb_financial_to_sqlite(
     )
     write_qdb_paychecks_to_sqlite(directory, destination)
     write_qdb_register_balance_periods_to_sqlite(directory, destination)
-    write_qdb_security_prices_to_sqlite(directory, destination)
+    write_qdb_security_prices_to_sqlite(directory, destination, lenient=lenient)
     if qdf_path is not None:
         write_qph_security_prices_to_sqlite(qdf_path, destination)
-    write_qdb_investment_transactions_to_sqlite(directory, destination)
+    write_qdb_investment_transactions_to_sqlite(directory, destination, lenient=lenient)
     with sqlite3.connect(destination) as connection:
         # Investment rows name their transfer account only after the sidecar
         # write above, so link once here, then name remaining legs from the link.
@@ -2944,6 +2997,11 @@ def export_qdb_financial_to_sqlite(
         connection.execute("PRAGMA foreign_keys = ON")
         connection.executemany(
             "DELETE FROM accounts WHERE name = ?",
+            [(name,) for name in internal_accounts],
+        )
+        # An issue in a deleted internal account is not part of the export.
+        connection.executemany(
+            "DELETE FROM export_issues WHERE account = ?",
             [(name,) for name in internal_accounts],
         )
         # Count after the delete: its cascade removes balance rows.
@@ -3100,9 +3158,12 @@ def export_qdb_financial_to_sqlite(
         investment_count, linked_count = connection.execute(
             "SELECT COUNT(*), COUNT(transaction_id) FROM investment_transactions"
         ).fetchone()
+        issue_count = connection.execute("SELECT COUNT(*) FROM export_issues").fetchone()[0]
         metadata_rows = [
             ("investment_transaction_count", str(investment_count)),
             ("investment_transaction_linked_count", str(linked_count)),
+            ("export_status", "degraded" if issue_count else "complete"),
+            ("export_issue_count", str(issue_count)),
         ]
         if tax_schedule is not None:
             write_tax_line_labels(connection, tax_schedule)

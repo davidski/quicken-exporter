@@ -42,6 +42,17 @@ Get-ScheduledTaskInfo -TaskName 'Daily QDF SQLite Export'
 For network shares, use a UNC destination. The task builds the database locally,
 then copies and verifies it before replacing the destination.
 
+## Lenient exports
+
+By default a row that refers to an unknown security fails the whole run. To
+record such rows in `export_issues` and skip them instead, add
+`Lenient = $true` to the config (see [lenient mode](export-options.md#lenient-mode)).
+A degraded run is still published to the destination as normal. The run log
+gets a warning and ends with `Succeeded with warnings (degraded export)`, and
+the script exits with code 3, so a monitor can report a warning rather than a
+success or a failure. Any other nonzero code is still a failure (exit code 1).
+Without `Lenient`, the exit code is 0 or 1 as before.
+
 ## Update to a new release
 
 Each [release](https://github.com/davidski/quicken-exporter/releases) includes

@@ -31,6 +31,9 @@ QIF_REMOVED_MESSAGE = (
 )
 
 
+MAX_ISSUE_WARNINGS = 20
+
+
 def _load_project() -> None:
     """Make the checkout's src layout importable without installing a package."""
     repo_root = Path(__file__).resolve().parents[1]
@@ -93,6 +96,12 @@ def main() -> int:
         "--tax-schedule",
         type=Path,
         help="Quicken's TAX.SCD file; fills category tax-line labels (default: labels stay NULL)",
+    )
+    parser.add_argument(
+        "--lenient",
+        action="store_true",
+        help="record rows that refer to an unknown security in export_issues and skip them "
+        "instead of failing; a degraded export exits with code 3",
     )
     args = parser.parse_args()
     _load_project()
@@ -204,12 +213,19 @@ def _export(source: Path, output: Path, args: argparse.Namespace, qdf_path, tax_
             output.with_name(f"{output.stem}-attachments") if args.export_attachments else None
         ),
         tax_schedule=tax_schedule,
+        lenient=args.lenient,
     )
     print(f"SQLite export: {count:,} transactions written to {output}")
     with sqlite3.connect(output) as connection:
         attachments, exported = connection.execute(
             "SELECT COUNT(*), COUNT(exported_path) FROM transaction_attachments"
         ).fetchone()
+        (issues,) = connection.execute("SELECT COUNT(*) FROM export_issues").fetchone()
+        issue_rows = connection.execute(
+            "SELECT code, account, native_ref, issue_date, amount FROM export_issues "
+            "ORDER BY id LIMIT ?",
+            (MAX_ISSUE_WARNINGS,),
+        ).fetchall()
     if exported < attachments and (args.decrypted_qdf is None or args.export_attachments):
         if args.decrypted_qdf is not None:
             hint = "their streams were missing or did not contain valid decrypted attachment data"
@@ -226,6 +242,18 @@ def _export(source: Path, output: Path, args: argparse.Namespace, qdf_path, tax_
             f"WARNING: {attachments - exported:,} of {attachments:,} transaction attachments "
             f"were not exported as files; {hint}"
         )
+    if issues:
+        print(
+            f"WARNING: degraded export: {issues:,} rows were skipped; see the export_issues table"
+        )
+        for code, account, native_ref, issue_date, amount in issue_rows:
+            print(
+                f"WARNING: skipped {code}: account={account or '-'} ref={native_ref or '-'} "
+                f"date={issue_date or '-'} amount={amount or '-'}"
+            )
+        if issues > len(issue_rows):
+            print(f"WARNING: ...and {issues - len(issue_rows):,} more issues")
+        return 3
     return 0
 
 

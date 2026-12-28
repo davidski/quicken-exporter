@@ -65,6 +65,7 @@ if ([IO.Path]::GetFileName($fileName) -ne $fileName) {
     throw 'OutputFilePattern must produce a file name, not a path'
 }
 $exportAttachments = $config.ContainsKey('ExportAttachments') -and [bool]$config.ExportAttachments
+$lenient = $config.ContainsKey('Lenient') -and [bool]$config.Lenient
 # The attachments directory is named after the database, and the database's
 # exported_path values name that directory, so stage under the published name.
 $attachmentsName = [IO.Path]::GetFileNameWithoutExtension($fileName) + '-attachments'
@@ -85,6 +86,7 @@ $temporaryDestination = $null
 $attachmentPartial = $null
 $runStarted = $null
 $runSucceeded = $false
+$degraded = $false
 
 function Format-QdfTimestamp {
     param(
@@ -150,8 +152,16 @@ try {
     if ($exportAttachments) {
         $exportParameters.ExportAttachments = $true
     }
+    if ($lenient) {
+        $exportParameters.Lenient = $true
+    }
     & $wrapper @exportParameters
-    if ($LASTEXITCODE -ne 0) { throw "Exporter returned exit code $LASTEXITCODE" }
+    # Exit code 3 is a degraded lenient export: publish it, but finish with 3.
+    if ($lenient -and $LASTEXITCODE -eq 3) {
+        $degraded = $true
+        Write-Warning 'Degraded export: rows were skipped (see export_issues in the database and the WARNING lines above). Totals for the affected accounts are incomplete.'
+    }
+    elseif ($LASTEXITCODE -ne 0) { throw "Exporter returned exit code $LASTEXITCODE" }
     if (-not (Test-Path -LiteralPath $localSqlite -PathType Leaf)) { throw 'Exporter produced no SQLite file' }
     if ((Get-Item -LiteralPath $localSqlite).Length -eq 0) { throw 'Exporter produced an empty SQLite file' }
 
@@ -222,7 +232,9 @@ catch {
 finally {
     if ($transcriptStarted) {
         $runEnded = Get-Date
-        $runStatus = if ($runSucceeded) { 'Succeeded' } else { 'Failed' }
+        $runStatus = if ($degraded -and $runSucceeded) { 'Succeeded with warnings (degraded export)' }
+        elseif ($runSucceeded) { 'Succeeded' }
+        else { 'Failed' }
         Write-Output ''
         Write-Output "End time (local): $(Format-QdfTimestamp $runEnded)"
         Write-Output "Elapsed: $(Format-QdfDuration ($runEnded - $runStarted))"
@@ -240,3 +252,4 @@ finally {
         Remove-Item -LiteralPath $runDirectory -Recurse -Force
     }
 }
+if ($degraded -and $runSucceeded) { exit 3 }

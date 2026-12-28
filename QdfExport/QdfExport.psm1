@@ -49,6 +49,12 @@ function Export-QdfFinancial {
     metadata is exported, and a warning gives the number of attachments left
     out. Files from earlier exports in that directory are never removed.
 
+    .PARAMETER Lenient
+    Records rows that refer to an unknown security in the export_issues table
+    and skips them, instead of failing the whole export. The export is then
+    marked degraded in metadata.export_status and the function warns; the
+    exporter script exits with code 3. Structural errors always fail.
+
     .PARAMETER QuickenDirectory
     Directory containing the matching 32-bit Quicken DLL set. The default is
     C:\Program Files (x86)\Quicken.
@@ -103,13 +109,18 @@ function Export-QdfFinancial {
 
         [switch]$ExportAttachments,
 
+        [switch]$Lenient,
+
         [string]$QuickenDirectory = 'C:\Program Files (x86)\Quicken',
         [string]$UvPath = 'uv'
     )
 
     $scriptPath = Join-Path $PSScriptRoot 'scripts\windows\Export-QdfFinancial.ps1'
     & $scriptPath @PSBoundParameters
-    if ($LASTEXITCODE -ne 0) {
+    if ($Lenient -and $LASTEXITCODE -eq 3) {
+        Write-Warning 'Degraded export: rows were skipped; see the export_issues table.'
+    }
+    elseif ($LASTEXITCODE -ne 0) {
         throw "QDF exporter returned exit code $LASTEXITCODE"
     }
 }
