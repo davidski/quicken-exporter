@@ -113,6 +113,11 @@ NATIVE_INVESTMENT_SIDECAR_FIELDS = [
     "is_cash",
     "transaction_date",
 ]
+# grant_ref (0x0f7 +0xB3) is the last column; extracts written before it was decoded lack it.
+INVESTMENT_SIDECAR_HEADERS = (
+    NATIVE_INVESTMENT_SIDECAR_FIELDS,
+    [*NATIVE_INVESTMENT_SIDECAR_FIELDS, "grant_ref"],
+)
 # 0x080 catalog family (+0x04). Not the same numbering as HANDLE_ACCOUNT_TYPE_NAMES.
 CATALOG_FAMILY_NAMES = {
     3: "Banking",
@@ -1997,7 +2002,7 @@ def write_qdb_investment_transactions_to_sqlite(
 
         with sidecar.open(encoding="utf-8-sig", newline="") as source_file:
             reader = csv.DictReader(source_file, delimiter="\t")
-            if reader.fieldnames != NATIVE_INVESTMENT_SIDECAR_FIELDS:
+            if reader.fieldnames not in INVESTMENT_SIDECAR_HEADERS:
                 raise ValueError(
                     f"unexpected {INVESTMENT_TRANSACTIONS_NAME} header: {reader.fieldnames}"
                 )
@@ -2090,6 +2095,7 @@ def write_qdb_investment_transactions_to_sqlite(
                 contribution_tax_year = (
                     tax_years.get(register_ref) if transaction_type == "ContribX" else None
                 )
+                grant_ref = int(row.get("grant_ref") or 0) or None  # 0 means no grant
                 if not row["native_cash_balance"].strip():
                     raise ValueError(
                         f"investment row {account_handle}/{account_key} has no native_cash_balance"
@@ -2121,6 +2127,7 @@ def write_qdb_investment_transactions_to_sqlite(
                         remainder_leg,
                         transfer_leg,
                         contribution_tax_year,
+                        grant_ref,
                     )
                 )
             connection.executemany(
@@ -2130,8 +2137,9 @@ def write_qdb_investment_transactions_to_sqlite(
                     transaction_amount, backfill_pair_ref, is_backfill_cash,
                     transfer_qdb_register_ref, transfer_account_qdb_handle, native_cash_balance,
                     transaction_type, is_shares_transfer_out, acquired_date, cost_basis_amount,
-                    cash_basis_leg, cash_remainder_leg, cash_transfer_leg, contribution_tax_year
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                    cash_basis_leg, cash_remainder_leg, cash_transfer_leg, contribution_tax_year,
+                    grant_ref
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                 rows,
             )
             # By account handle only; an unmatched handle stays in the raw column.
@@ -2304,7 +2312,7 @@ def _read_qdb_investment_native_balances(
     result: dict[tuple[int, int], Decimal] = {}
     with sidecar.open(encoding="utf-8-sig", newline="") as source_file:
         reader = csv.DictReader(source_file, delimiter="\t")
-        if reader.fieldnames != NATIVE_INVESTMENT_SIDECAR_FIELDS:
+        if reader.fieldnames not in INVESTMENT_SIDECAR_HEADERS:
             raise ValueError(
                 f"unexpected {INVESTMENT_TRANSACTIONS_NAME} header: {reader.fieldnames}"
             )
@@ -2320,6 +2328,24 @@ def _read_qdb_investment_native_balances(
 
 # Same rounding as _money, without the text round-trip.
 _CENT = Decimal("0.01")
+
+
+# Actions that act on their linked grant. Reprice and Grant leave its open options alone.
+_GRANT_ACTIONS = frozenset({"Grant", "Vest", "Exercise", "ExercisX", "Expire", "Reprice"})
+
+
+def _replay_grant_row(grant: list, action: str, shares: Decimal) -> None:
+    """Apply one row to its grant's ``[open options, split factor, date]``, as Quicken does.
+
+    A Vest adds its shares times the grant's split factor; an exercise takes its
+    shares off; an Expire stores no shares and zeroes the whole grant.
+    """
+    if action == "Vest":
+        grant[0] += shares * grant[1]
+    elif action in ("Exercise", "ExercisX"):
+        grant[0] -= abs(shares)
+    elif action == "Expire":
+        grant[0] = Decimal(0)
 
 
 def write_qdb_investment_balance_periods_to_sqlite(
@@ -2429,6 +2455,35 @@ def write_qdb_investment_balance_periods_to_sqlite(
                 underlying_id, _ = security_ids.get(underlying_ref, (None, None))
                 if security_type == "ESPP" and underlying_id is not None:
                     espp_by_underlying[underlying_id].append(espp_id)
+        # Employee options: Quicken replays each grant (see _replay_grant_row) instead of
+        # summing share deltas. A split of the underlying scales every option security
+        # linked to it that is not an ESPP, per grant, in the same account.
+        option_by_underlying: dict[int, list[int]] = defaultdict(list)
+        if source:
+            for ref, underlying_ref in _security_underlying_refs(Path(source)).items():
+                option_id, security_type = security_ids.get(ref, (None, None))
+                underlying_id, _ = security_ids.get(underlying_ref, (None, None))
+                if security_type != "ESPP" and option_id is not None and underlying_id is not None:
+                    option_by_underlying[underlying_id].append(option_id)
+        grant_links: dict[tuple[int, int], int] = {}  # (account, register_key) -> grant ref
+        grant_dates: dict[tuple[int, int], str] = {}  # (account, grant ref) -> Grant row date
+        grant_rows = connection.execute(
+            "SELECT i.account_id, i.register_key, i.grant_ref, i.transaction_type, "
+            "i.transaction_date, t.qdb_register_ref "
+            "FROM investment_transactions AS i LEFT JOIN transactions AS t ON t.id = i.transaction_id "
+            "WHERE i.grant_ref IS NOT NULL OR i.transaction_type = 'Grant' "
+            "ORDER BY i.transaction_date"
+        ).fetchall()
+        for account_id, key, grant_ref, transaction_type, day, own_ref in grant_rows:
+            if grant_ref is not None:
+                grant_links[(account_id, key)] = grant_ref
+            if transaction_type.strip() == "Grant" and own_ref is not None:
+                grant_dates[(account_id, own_ref)] = day
+        for account_id, _, grant_ref, _, day, _ in grant_rows:
+            # ponytail: a Grant row not linked to a register transaction takes its first
+            # linked row's date; only a split between the two would differ.
+            if grant_ref is not None:
+                grant_dates.setdefault((account_id, grant_ref), day)
         # Register rows with no investment record carry only a cash leg; how they
         # combine with same-day native balances is settled per date below.
         cash_only_transactions = defaultdict(list)
@@ -2502,6 +2557,8 @@ def write_qdb_investment_balance_periods_to_sqlite(
             for transaction in account_transactions:
                 transactions_by_date[transaction[0]].append(transaction)
             shares_by_security: dict[int, Decimal] = defaultdict(Decimal)
+            # (security, grant ref) -> [open options, split factor, grant date]
+            grants: dict[tuple[int, int], list] = {}
             latest_transaction_price: dict[int, tuple[str, Decimal]] = {}
             cash = Decimal(0)
             account_values: list[tuple[str, Decimal, Decimal, Decimal]] = []
@@ -2534,6 +2591,7 @@ def write_qdb_investment_balance_periods_to_sqlite(
                         if native_cash_balance is not None:
                             day_native_cash = native_cash_balance
                     if security_id is not None:
+                        grant_ref = grant_links.get((account_id, register_key))
                         if transaction_type.strip() == "StkSplit":
                             # qaccess exposes the split ratio in GetShares,
                             # not a signed share delta (e.g. 3 means 3-for-1).
@@ -2541,6 +2599,22 @@ def write_qdb_investment_balance_periods_to_sqlite(
                             for espp_id in espp_by_underlying.get(security_id, ()):
                                 if espp_id in shares_by_security:
                                     shares_by_security[espp_id] *= share_delta
+                            for option_id in option_by_underlying.get(security_id, ()):
+                                for (grant_security, _), grant in grants.items():
+                                    if grant_security == option_id and grant[2] < balance_date:
+                                        shares_by_security[option_id] += grant[0] * (
+                                            share_delta - 1
+                                        )
+                                        grant[0] *= share_delta
+                                        grant[1] *= share_delta
+                        elif grant_ref is not None and transaction_type.strip() in _GRANT_ACTIONS:
+                            grant = grants.setdefault(
+                                (security_id, grant_ref),
+                                [Decimal(0), Decimal(1), grant_dates[(account_id, grant_ref)]],
+                            )
+                            before = grant[0]
+                            _replay_grant_row(grant, transaction_type.strip(), share_delta)
+                            shares_by_security[security_id] += grant[0] - before
                         else:
                             shares_by_security[security_id] += share_delta
                         if transaction_price > 0:

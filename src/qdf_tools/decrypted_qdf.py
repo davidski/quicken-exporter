@@ -316,6 +316,7 @@ def investment_rows(index: dict[int, dict[tuple[int, int], tuple[int, bytes]]]) 
                 ACTIONS[action - 1] if action <= len(ACTIONS) else "",
                 int(action in CASH_ACTIONS),
                 date.isoformat(),
+                struct.unpack_from("<I", f7, 0xB3)[0],  # register ref of the row's Grant
             )
             lines.append("\t".join(map(str, fields)) + "\n")
     return lines
@@ -612,7 +613,8 @@ def write_extraction(
         "register_ref\taccount\tkey\tsecurity_ref\tshares\tprice\tinvestment_amount\t"
         "transaction_amount\tbackfill_pair\tis_backfill_cash\ttransfer_qid\txfer_account\t"
         "start_location\tdestination_location\tnative_cash_balance\tinv_txn_type\t"
-        "inv_txn_type_name\tis_cash\ttransaction_date\n" + "".join(investment_rows(index)),
+        "inv_txn_type_name\tis_cash\ttransaction_date\tgrant_ref\n"
+        + "".join(investment_rows(index)),
         encoding="utf-8",
     )
 
