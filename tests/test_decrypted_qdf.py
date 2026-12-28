@@ -1,3 +1,4 @@
+import re
 import sqlite3
 import struct
 
@@ -5,7 +6,7 @@ import pytest
 from test_qdb_reports import _report_extract
 
 from qdf_tools import decrypted_qdf
-from qdf_tools.qdb_financial import export_qdb_financial_to_sqlite
+from qdf_tools.qdb_financial import NATIVE_INVESTMENT_SIDECAR_FIELDS, export_qdb_financial_to_sqlite
 
 PAGE = decrypted_qdf.PAGE_SIZE
 
@@ -521,3 +522,15 @@ def test_investment_rows_carry_the_grant_link():
     rows = [line.split("\t") for line in decrypted_qdf.investment_rows(index)]
 
     assert [(row[16], row[-1].strip()) for row in rows] == [("Grant", "0"), ("Vest", "9")]
+
+
+def test_windows_extractor_writes_the_same_investment_header():
+    from pathlib import Path
+
+    source = Path(__file__).parents[1] / "scripts/windows/Extract-QdbAccountMap.cs"
+    match = re.search(
+        r'WriteLine\("(register_ref\\t[^"]*transaction_date[^"]*)"\)', source.read_text()
+    )
+    assert match, "investment header not found in Extract-QdbAccountMap.cs"
+    header = match.group(1).replace("\\t", "\t")
+    assert header.split("\t") == [*NATIVE_INVESTMENT_SIDECAR_FIELDS, "grant_ref"]

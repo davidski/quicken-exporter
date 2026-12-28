@@ -2330,7 +2330,9 @@ def _read_qdb_investment_native_balances(
 _CENT = Decimal("0.01")
 
 
-# Actions that act on their linked grant. Reprice and Grant leave its open options alone.
+# Actions that act on their linked grant. Grant and Reprice leave its open options alone;
+# Reprice is listed only to keep its row out of the share sum. Grant prices are not modelled:
+# no exported column uses one (values come from security quotes).
 _GRANT_ACTIONS = frozenset({"Grant", "Vest", "Exercise", "ExercisX", "Expire", "Reprice"})
 
 

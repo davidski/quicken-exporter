@@ -510,7 +510,7 @@ internal static class ExtractQdbAccountMap
             {
                 if (memoWriter != null) memoWriter.WriteLine("register_ref\tmemo_ref\tmemo\tpayee\tcheck_number\taccount\tkey");
                 if (splitWriter != null) splitWriter.WriteLine("register_ref\tsplit_index\tcategory_handle\ttransfer_handle\tmemo_ref\tamount_cents\traw_hex\taccount\tkey");
-                if (investmentWriter != null) investmentWriter.WriteLine("register_ref\taccount\tkey\tsecurity_ref\tshares\tprice\tinvestment_amount\ttransaction_amount\tbackfill_pair\tis_backfill_cash\ttransfer_qid\txfer_account\tstart_location\tdestination_location\tnative_cash_balance\tinv_txn_type\tinv_txn_type_name\tis_cash\ttransaction_date");
+                if (investmentWriter != null) investmentWriter.WriteLine("register_ref\taccount\tkey\tsecurity_ref\tshares\tprice\tinvestment_amount\ttransaction_amount\tbackfill_pair\tis_backfill_cash\ttransfer_qid\txfer_account\tstart_location\tdestination_location\tnative_cash_balance\tinv_txn_type\tinv_txn_type_name\tis_cash\ttransaction_date\tgrant_ref");
                 writer.Write(new byte[] { (byte)'Q', (byte)'A', (byte)'T', (byte)'M' });
                 writer.Write((uint)1);
                 writer.Write((uint)RecordSize);
@@ -570,7 +570,8 @@ internal static class ExtractQdbAccountMap
                                     investment.Type,
                                     Clean(investment.TypeName),
                                     investment.IsCash ? "1" : "0",
-                                    RegisterDate(row)
+                                    RegisterDate(row),
+                                    BitConverter.ToUInt32(row, 0xB3)
                                 ));
                                 qaccessRows++;
                             }
