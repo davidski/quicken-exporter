@@ -1846,7 +1846,7 @@ def test_espp_shares_follow_splits_of_linked_underlying(tmp_path):
         ]  # the sold-out ESPP position has no row; without the link it would be -50
 
 
-def _option_export(tmp_path, *, second_grant):
+def _option_export(tmp_path, *, second_grant=False, rows=None):
     """Underlying stock (ref 3) with an option security (ref 4) linked to it; returns the export."""
     source = tmp_path / "extract"
     source.mkdir()
@@ -1862,7 +1862,7 @@ def _option_export(tmp_path, *, second_grant):
     destination = tmp_path / "export.sqlite"
     write_transactions(destination, [], accounts=[("Brokerage", None)])
     # (date, action, security, shares, own register ref, grant it links to)
-    rows = [
+    rows = rows or [
         ("2023-01-01", "Grant", 4, "0", 10, None),
         ("2023-06-01", "Vest", 4, "60", 11, 10),
         ("2024-01-02", "Exercise", 4, "-10", 12, 10),
@@ -1916,6 +1916,19 @@ def test_option_grants_replay_exercise_split_and_expire(tmp_path):
         ("2024-01-02", "50.00000000"),
         ("2024-06-01", "100.00000000"),
         ("2026-01-01", "0.00000000"),
+    ]
+
+
+def test_option_split_between_grant_and_first_vest_scales_the_vest(tmp_path):
+    rows = [
+        ("2023-01-01", "Grant", 4, "0", 10, None),
+        ("2023-03-01", "StkSplit", 3, "2", 11, None),
+        ("2023-06-01", "Vest", 4, "60", 12, 10),
+    ]
+    assert _option_positions(_option_export(tmp_path, rows=rows)) == [
+        ("2023-01-01", "0.00000000"),
+        ("2023-03-01", "0.00000000"),
+        ("2023-06-01", "120.00000000"),
     ]
 
 

@@ -2600,6 +2600,12 @@ def write_qdb_investment_balance_periods_to_sqlite(
                                 if espp_id in shares_by_security:
                                     shares_by_security[espp_id] *= share_delta
                             for option_id in option_by_underlying.get(security_id, ()):
+                                # A grant not yet replayed (no linked row so far) still splits.
+                                for (grant_account, grant_ref), day in grant_dates.items():
+                                    if grant_account == account_id and day < balance_date:
+                                        grants.setdefault(
+                                            (option_id, grant_ref), [Decimal(0), Decimal(1), day]
+                                        )
                                 for (grant_security, _), grant in grants.items():
                                     if grant_security == option_id and grant[2] < balance_date:
                                         shares_by_security[option_id] += grant[0] * (
