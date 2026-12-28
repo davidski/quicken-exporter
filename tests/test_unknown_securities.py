@@ -138,3 +138,35 @@ def test_unknown_account_still_fails_and_rolls_back(tmp_path):
         export_qdb_financial_to_sqlite(tmp_path, path, recover_unknown_securities=True)
     with closing(sqlite3.connect(path)) as db:
         assert db.execute("SELECT count(*) FROM securities").fetchone() == (1,)
+
+
+def test_closed_account_with_unknown_security_preserves_active_balances(tmp_path):
+    extraction(tmp_path, [(11, 71), (22, 7)])
+    (tmp_path / "qdb-account-status.tsv").write_text(
+        "qdb_handle\taccount_type\taccount_subtype\tis_closed\tis_separate\t"
+        "is_hidden_in_bar\tis_hidden_in_list\n"
+        "11\t5\t0\t1\t0\t0\t0\n"
+        "22\t5\t0\t0\t0\t0\t0\n",
+        encoding="utf-8",
+    )
+    with pytest.raises(ValueError, match="investment row references unknown security 71"):
+        export_qdb_financial_to_sqlite(tmp_path, tmp_path / "strict.sqlite")
+
+    path = tmp_path / "recovered.sqlite"
+    export_qdb_financial_to_sqlite(tmp_path, path, recover_unknown_securities=True)
+    with closing(sqlite3.connect(path)) as db:
+        assert db.execute(
+            """SELECT a.qdb_handle, a.is_closed, s.qdb_security_ref, i.transaction_amount_cents
+               FROM investment_transactions i JOIN accounts a ON a.id = i.account_id
+               JOIN securities s ON s.id = i.security_id ORDER BY a.qdb_handle"""
+        ).fetchall() == [(11, 1, 71, -2500), (22, 0, 7, -2500)]
+        assert db.execute(
+            """SELECT a.qdb_handle, b.cash_balance_cents, b.investment_value_cents,
+                      b.total_value_cents
+               FROM investment_account_balance_periods b JOIN accounts a ON a.id = b.account_id"""
+        ).fetchall() == [(22, 7500, 2500, 10000)]
+        assert db.execute(
+            """SELECT a.qdb_handle, s.qdb_security_ref, p.shares_numeric, p.market_value_cents
+               FROM investment_position_balance_periods p JOIN accounts a ON a.id = p.account_id
+               JOIN securities s ON s.id = p.security_id"""
+        ).fetchall() == [(22, 7, 1.25, 2500)]
