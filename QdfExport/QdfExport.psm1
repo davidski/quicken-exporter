@@ -49,6 +49,10 @@ function Export-QdfFinancial {
     metadata is exported, and a warning gives the number of attachments left
     out. Files from earlier exports in that directory are never removed.
 
+    .PARAMETER RecoverUnknownSecurities
+    Preserve investment rows with unknown securities using placeholders.
+    Affected accounts have no derived investment balances or position periods.
+
     .PARAMETER QuickenDirectory
     Directory containing the matching 32-bit Quicken DLL set. The default is
     C:\Program Files (x86)\Quicken.
@@ -104,7 +108,8 @@ function Export-QdfFinancial {
         [switch]$ExportAttachments,
 
         [string]$QuickenDirectory = 'C:\Program Files (x86)\Quicken',
-        [string]$UvPath = 'uv'
+        [string]$UvPath = 'uv',
+        [switch]$RecoverUnknownSecurities
     )
 
     $scriptPath = Join-Path $PSScriptRoot 'scripts\windows\Export-QdfFinancial.ps1'

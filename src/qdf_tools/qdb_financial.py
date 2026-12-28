@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import csv
 import datetime as dt
+import json
 import math
 import sqlite3
 import struct
@@ -1907,8 +1908,16 @@ def _read_qdb_register_canonical_links(source: Path) -> dict[int, int]:
     return result
 
 
+def unresolved_security_refs(connection: sqlite3.Connection) -> set[int]:
+    """Return native references recovered without a matching security record."""
+    row = connection.execute(
+        "SELECT value FROM metadata WHERE key = 'unresolved_security_refs'"
+    ).fetchone()
+    return set(json.loads(row[0])) if row else set()
+
+
 def write_qdb_investment_transactions_to_sqlite(
-    source: str | Path, destination: str | Path
+    source: str | Path, destination: str | Path, *, recover_unknown_securities: bool = False
 ) -> tuple[int, int]:
     """Materialize native investment fields and link only explicit matches.
 
@@ -1939,6 +1948,7 @@ def write_qdb_investment_transactions_to_sqlite(
                 "SELECT id, qdb_security_ref FROM securities"
             )
         }
+        unresolved = unresolved_security_refs(connection)
         transaction_ids: dict[int, int] = {}
         transaction_ids_by_fit: dict[str, set[int]] = defaultdict(set)
         transaction_ids_by_register_ref: dict[int, int] = {}
@@ -2044,8 +2054,20 @@ def write_qdb_investment_transactions_to_sqlite(
                     linked += 1
                 security_ref = int(row["security_ref"])
                 security_id = security_ids.get(security_ref) if security_ref else None
-                if security_ref and security_id is None:
+                if (
+                    security_ref
+                    and (security_id is None or security_ref in unresolved)
+                    and (not recover_unknown_securities or security_ref < 0)
+                ):
                     raise ValueError(f"investment row references unknown security {security_ref}")
+                if security_ref and security_id is None:
+                    # Reuse by native reference only. Never infer a ticker or a quote.
+                    security_id = connection.execute(
+                        "INSERT INTO securities(qdb_security_ref, name) VALUES (?, ?) RETURNING id",
+                        (security_ref, f"[Unresolved security {security_ref}]"),
+                    ).fetchone()[0]
+                    security_ids[security_ref] = security_id
+                    unresolved.add(security_ref)
                 transaction_date = dt.date.fromisoformat(row["transaction_date"]).isoformat()
                 # A StkSplit's "shares" is the split ratio; 8 dp would leave share residue.
                 if row["inv_txn_type_name"].strip() == "StkSplit":
@@ -2134,6 +2156,14 @@ def write_qdb_investment_transactions_to_sqlite(
                 ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                 rows,
             )
+            if unresolved:
+                _upsert_metadata(
+                    connection,
+                    [
+                        ("unresolved_security_refs", json.dumps(sorted(unresolved))),
+                        ("security_count", str(len(security_ids))),
+                    ],
+                )
             # By account handle only; an unmatched handle stays in the raw column.
             connection.execute(
                 """UPDATE investment_transactions
@@ -2459,6 +2489,15 @@ def write_qdb_investment_balance_periods_to_sqlite(
         }
         account_rows: list[tuple[object, ...]] = []
         position_rows: list[tuple[object, ...]] = []
+        # Never use a placeholder's execution price as a perpetual quote.
+        unresolved = unresolved_security_refs(connection)
+        unresolved_ids = set()
+        if unresolved:
+            unresolved_ids = {
+                sid
+                for sid, ref in connection.execute("SELECT id, qdb_security_ref FROM securities")
+                if ref in unresolved
+            }
         for account_id, account_transactions in transactions.items():
             first_transaction_type = account_transactions[0][7].strip()
             account_transactions = [
@@ -2479,6 +2518,9 @@ def write_qdb_investment_balance_periods_to_sqlite(
                 for _, _, security_id, _, _, _, _, _, _ in account_transactions
                 if security_id is not None
             }
+            # Withhold both series rather than presenting a partial account total.
+            if securities & unresolved_ids:
+                continue
             dates = {transaction[0] for transaction in account_transactions}
             for security_id in securities:
                 dates.update(price_date for price_date, _ in prices.get(security_id, ()))
@@ -2774,6 +2816,7 @@ def export_qdb_financial_to_sqlite(
     source_as_of: str | None = None,
     attachments_directory: str | Path | None = None,
     tax_schedule: TaxSchedule | None = None,
+    recover_unknown_securities: bool = False,
 ) -> int:
     """Materialize a complete extracted QDB directory as a financial SQLite export.
 
@@ -2782,6 +2825,9 @@ def export_qdb_financial_to_sqlite(
     ``attachments_directory`` receives the decrypted attachment files; without
     it only their metadata is exported.  ``tax_schedule`` fills the category
     tax-line labels; without it they stay NULL.
+    With ``recover_unknown_securities``, missing positive security references
+    become placeholders. Check metadata for ``unresolved_security_refs`` before
+    using the export. Affected accounts have no derived investment balances.
     """
     directory = Path(source)
     if source_as_of is None and qdf_path is not None:
@@ -2833,7 +2879,9 @@ def export_qdb_financial_to_sqlite(
     write_qdb_security_prices_to_sqlite(directory, destination)
     if qdf_path is not None:
         write_qph_security_prices_to_sqlite(qdf_path, destination)
-    write_qdb_investment_transactions_to_sqlite(directory, destination)
+    write_qdb_investment_transactions_to_sqlite(
+        directory, destination, recover_unknown_securities=recover_unknown_securities
+    )
     with sqlite3.connect(destination) as connection:
         # Investment rows name their transfer account only after the sidecar
         # write above, so link once here, then name remaining legs from the link.

@@ -83,6 +83,12 @@ def main() -> int:
         help="source QDF modification time (default: the current mtime of --qdf-path)",
     )
     parser.add_argument(
+        "--recover-unknown-securities",
+        action="store_true",
+        help="retain missing investment security references as placeholders and omit "
+        "derived investment balances for affected accounts (default: fail)",
+    )
+    parser.add_argument(
         "--export-attachments",
         action="store_true",
         help="copy decrypted transaction attachments to <output stem>-attachments beside "
@@ -191,7 +197,7 @@ def _export_decrypted(
 
 
 def _export(source: Path, output: Path, args: argparse.Namespace, qdf_path, tax_schedule) -> int:
-    from qdf_tools.qdb_financial import export_qdb_financial_to_sqlite
+    from qdf_tools.qdb_financial import export_qdb_financial_to_sqlite, unresolved_security_refs
 
     count = export_qdb_financial_to_sqlite(
         source,
@@ -204,9 +210,17 @@ def _export(source: Path, output: Path, args: argparse.Namespace, qdf_path, tax_
             output.with_name(f"{output.stem}-attachments") if args.export_attachments else None
         ),
         tax_schedule=tax_schedule,
+        recover_unknown_securities=args.recover_unknown_securities,
     )
     print(f"SQLite export: {count:,} transactions written to {output}")
     with sqlite3.connect(output) as connection:
+        unresolved = unresolved_security_refs(connection)
+        if unresolved:
+            print(
+                f"WARNING: {len(unresolved)} unresolved security reference(s). "
+                "Affected accounts have no investment balance or position periods. "
+                "Portfolio totals are incomplete. Review the unresolved_security_refs metadata key."
+            )
         attachments, exported = connection.execute(
             "SELECT COUNT(*), COUNT(exported_path) FROM transaction_attachments"
         ).fetchone()

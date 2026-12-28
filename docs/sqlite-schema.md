@@ -156,6 +156,12 @@ Facts about the export, as `key` and `value` pairs.
 | `tax_schedule_sha256` | SHA-256 of the `TAX.SCD` file used for tax-line labels. Absent when none was used.                                                                     |
 | `*_count`             | Row counts, for example `transaction_count` and `security_count`.                                                                                      |
 
+When recovery creates placeholders, `unresolved_security_refs` contains a
+JSON array of the missing native security references. `security_count`
+includes their placeholder rows. Affected accounts have no derived investment
+account or position balance periods. See the
+[exception report](export-options.md#exception-report).
+
 ### `accounts`
 
 One row per Quicken account, including closed and hidden ones.

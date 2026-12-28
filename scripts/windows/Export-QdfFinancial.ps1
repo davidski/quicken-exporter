@@ -25,7 +25,8 @@ param(
     [switch]$ExportAttachments,
 
     [string]$QuickenDirectory = 'C:\Program Files (x86)\Quicken',
-    [string]$UvPath = 'uv'
+    [string]$UvPath = 'uv',
+    [switch]$RecoverUnknownSecurities
 )
 
 $ErrorActionPreference = 'Stop'
@@ -334,6 +335,7 @@ try {
     if ($StartDate) { $materializeArguments += @('--start-date', $StartDate) }
     if ($EndDate) { $materializeArguments += @('--end-date', $EndDate) }
     if ($ExportAttachments) { $materializeArguments += '--export-attachments' }
+    if ($RecoverUnknownSecurities) { $materializeArguments += '--recover-unknown-securities' }
     # TAX.SCD maps tax references to labels; without it the labels stay NULL.
     $taxSchedule = Join-Path $QuickenDirectory 'TAX.SCD'
     if (Test-Path -LiteralPath $taxSchedule -PathType Leaf) {

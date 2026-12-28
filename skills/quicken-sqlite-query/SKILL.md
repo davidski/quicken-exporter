@@ -160,6 +160,13 @@ unchanged) nor `investment_transactions.transaction_amount` is the cash effect.
 The reference has the daily query, which matches the change in
 `investment_account_balance_periods.cash_balance`.
 
+Check `metadata` for `unresolved_security_refs` before reporting valuations.
+If present, the JSON array lists missing native security references. Match
+them to `securities.qdb_security_ref` and use `investment_transactions` to
+identify affected accounts. Their derived investment balances and positions
+are absent. Report portfolio totals as incomplete and never treat an absent
+balance as zero.
+
 For lots, an `Added` row's acquired date is `COALESCE(acquired_date,
 transaction_date)` and its basis is `cost_basis_amount`. A `Removed` row with
 `is_shares_transfer_out = 1` is a share transfer, not a sale; other `Removed`

@@ -16,6 +16,44 @@ through standard input, not the command line.
 
 `-StartDate` and `-EndDate` limit the transaction window.
 
+## Recover unknown investment securities
+
+The exporter normally stops if an investment transaction refers to a
+security missing from the catalog. For a **diagnostic export**, choose a
+new output path and pass `-RecoverUnknownSecurities` to the manual Windows
+command or `--recover-unknown-securities` to `scripts/export_financial_sqlite.py`.
+The Python API accepts `recover_unknown_securities=True`.
+
+Each missing positive reference gets one placeholder across all accounts.
+The transaction keeps its date, action, shares, execution price and amounts.
+Zero still means no security. Other validation errors still stop the export.
+
+> [!WARNING]
+> If recovery was needed, the command warns and the database records
+> `unresolved_security_refs` in `metadata`. The exporter omits **all**
+> investment account and position balance periods for each affected
+> account, including cash and otherwise known holdings. Portfolio totals
+> are incomplete. Do not use this database for valuation or performance.
+
+### Exception report
+
+Run this query privately in SQLite with JSON support. It returns one row
+per affected transaction, using the stored references to identify placeholders.
+
+```sql
+SELECT s.qdb_security_ref, a.name AS account_name, i.transaction_date,
+       i.transaction_type, i.shares, i.price, i.investment_amount, i.transaction_amount
+FROM metadata AS m, json_each(m.value) AS ref
+JOIN securities AS s ON s.qdb_security_ref = ref.value
+JOIN investment_transactions AS i ON i.security_id = s.id
+JOIN accounts AS a ON a.id = i.account_id
+WHERE m.key = 'unresolved_security_refs'
+ORDER BY s.qdb_security_ref, a.id, i.transaction_date, i.id;
+```
+
+Reconcile the transactions against independent records. Run a new strict
+export after resolving the references. Keep the diagnostic database private.
+
 ## Keep intermediate files
 
 `-KeepExtraction` preserves the extraction directory the helpers write. To
