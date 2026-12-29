@@ -1,6 +1,6 @@
 ---
 name: quicken-sqlite-query
-description: "Use when answering questions from a Quicken SQLite extract (QUICKEN_DB_PATH or a user-given .sqlite export): spending, transactions, splits, categories, transfers, account balances, investments and lots, budgets, scheduled bills, paychecks, or saved reports. Not for editing Quicken files or reverse-engineering QDF files."
+description: "Use when answering questions from a Quicken SQLite extract (QUICKEN_DB_PATH or a user-given .sqlite export): spending, transactions, splits, categories, transfers, account balances, investments and lots, budgets, scheduled bills, paychecks, saved reports, data-quality checks (uncategorized, duplicates, stale accounts), or recurring charges and price increases. Not for editing Quicken files or reverse-engineering QDF files."
 ---
 
 # Quicken SQLite Query
@@ -138,6 +138,15 @@ state the mapping used.
 
 Read [references/schema-and-semantics.md](references/schema-and-semantics.md)
 for the column map and focused query patterns.
+
+## Data quality and recurring charges
+
+For "check my data", "what needs categorizing", duplicates, stale accounts,
+unpriced holdings, or before trusting a total that looks wrong, run the checks
+in [references/data-quality.md](references/data-quality.md). Lead with the
+checks that return rows, say how each affects the totals, and suggest the fix
+in Quicken. Duplicates are candidates, not certainties. The same file has the
+recurring-charge and price-increase recipes ("which subscriptions went up?").
 
 ## Effective-dated balances
 
