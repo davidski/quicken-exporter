@@ -30,3 +30,8 @@ repos:
       language: system
       files: \.(ps1|psm1|psd1)$
       pass_filenames: false
+# Blocks a commit that adds a live (verified) credential.
+- repo: https://github.com/trufflesecurity/trufflehog
+  rev: v3.101.0
+  hooks:
+    - id: trufflehog
