@@ -115,6 +115,38 @@ function Format-QdfDuration {
     return '{0:0.0}s' -f $Duration.TotalSeconds
 }
 
+# Sync clients, antivirus and open readers can hold the destination briefly.
+# Retry only sharing and lock violations (Win32 errors 32 and 33), about 30 s
+# in total, then fail with the original error.
+function Invoke-QdfWithLockRetry {
+    param(
+        [Parameter(Mandatory = $true)]
+        [scriptblock]$Action,
+        [Parameter(Mandatory = $true)]
+        [string]$Path
+    )
+
+    $delays = @(1, 2, 4, 8, 15)
+    for ($attempt = 0; ; $attempt++) {
+        try {
+            & $Action
+            return
+        }
+        catch {
+            $exception = $_.Exception
+            if ($null -ne $exception.InnerException) { $exception = $exception.InnerException }
+            $win32 = $exception.HResult -band 0xFFFF
+            $isLock = ($exception -is [IO.IOException]) -and ($win32 -eq 32 -or $win32 -eq 33)
+            if (-not $isLock -or $attempt -ge $delays.Count) {
+                if ($isLock) { throw "Destination is still locked after $($attempt + 1) attempts: $Path ($($exception.Message))" }
+                throw
+            }
+            Write-Warning ("Destination is locked, retrying in {0}s: {1}" -f $delays[$attempt], $Path)
+            Start-Sleep -Seconds $delays[$attempt]
+        }
+    }
+}
+
 try {
     try {
         $lock = [IO.File]::Open($lockFile, 'OpenOrCreate', 'ReadWrite', 'None')
@@ -192,10 +224,10 @@ try {
             $attachmentPartial = "$target.partial-$runId"
             Copy-Item -LiteralPath $file.FullName -Destination $attachmentPartial
             if (Test-Path -LiteralPath $target) {
-                [IO.File]::Replace($attachmentPartial, $target, [NullString]::Value)
+                Invoke-QdfWithLockRetry -Path $target -Action { [IO.File]::Replace($attachmentPartial, $target, [NullString]::Value) }
             }
             else {
-                [IO.File]::Move($attachmentPartial, $target)
+                Invoke-QdfWithLockRetry -Path $target -Action { [IO.File]::Move($attachmentPartial, $target) }
             }
             $attachmentPartial = $null
             $copied++
@@ -216,10 +248,10 @@ try {
         # partially copied database to readers.
         # Use NullString so Windows PowerShell 5.1 passes a true null to the
         # .NET string parameter instead of coercing it to an empty path.
-        [IO.File]::Replace($temporaryDestination, $destination, [NullString]::Value)
+        Invoke-QdfWithLockRetry -Path $destination -Action { [IO.File]::Replace($temporaryDestination, $destination, [NullString]::Value) }
     }
     else {
-        [IO.File]::Move($temporaryDestination, $destination)
+        Invoke-QdfWithLockRetry -Path $destination -Action { [IO.File]::Move($temporaryDestination, $destination) }
     }
     $publishedSize = (Get-Item -LiteralPath $destination).Length
     Write-Output ("Published SQLite export: {0} ({1:N0} bytes)" -f $destination, $publishedSize)
