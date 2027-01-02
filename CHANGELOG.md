@@ -1,5 +1,47 @@
 # Changelog
 
+## [0.8.1](https://github.com/davidski/quicken-exporter/compare/v0.8.0...v0.8.1) (2027-01-02)
+
+
+### Bug Fixes
+
+* retry publishing when the destination is briefly locked ([d940557](https://github.com/davidski/quicken-exporter/commit/d940557a6cfc9995a66a11dfdea8db2fcd5b9d72))
+* retry publishing when the destination is briefly locked ([adf996b](https://github.com/davidski/quicken-exporter/commit/adf996b88d5fdaff1d982bc2ce82df662ff0705a))
+
+
+### Documentation
+
+* **skill:** add data-quality checks and recurring-charge recipes ([4a32278](https://github.com/davidski/quicken-exporter/commit/4a32278f2385e769feac9e86ef34b52f5e42657a))
+* **skill:** add data-quality checks and recurring-charge recipes ([16f8228](https://github.com/davidski/quicken-exporter/commit/16f8228b1d04fec5f052781ce9bf4522a1d8c664))
+
+
+### Dependencies
+
+* **deps:** update actions/create-github-app-token action to v3.5.0 ([23f0730](https://github.com/davidski/quicken-exporter/commit/23f07305f9b5ce77e289380e69e2b9e43cef60e4))
+* **deps:** update actions/create-github-app-token action to v3.5.0 ([105e7a2](https://github.com/davidski/quicken-exporter/commit/105e7a27c3c73a80899b6563bc104ad800138089))
+* **deps:** update actions/create-github-app-token action to v3.5.0 ([#276](https://github.com/davidski/quicken-exporter/issues/276)) ([23f0730](https://github.com/davidski/quicken-exporter/commit/23f07305f9b5ce77e289380e69e2b9e43cef60e4))
+* **deps:** update dependency astral-sh/uv to v0.13.16 ([34f56b0](https://github.com/davidski/quicken-exporter/commit/34f56b0e82f3f4c82361d6a2180a1aa258c316ee))
+* **deps:** update dependency astral-sh/uv to v0.13.16 ([9f1b96b](https://github.com/davidski/quicken-exporter/commit/9f1b96b410d043b5950ba7912ad295a582b541e7))
+* **deps:** update dependency astral-sh/uv to v0.13.16 ([#268](https://github.com/davidski/quicken-exporter/issues/268)) ([34f56b0](https://github.com/davidski/quicken-exporter/commit/34f56b0e82f3f4c82361d6a2180a1aa258c316ee))
+* **deps:** update dependency astral-sh/uv to v0.13.17 ([45a92c8](https://github.com/davidski/quicken-exporter/commit/45a92c88da7068c595ae8b33420358d30709c703))
+* **deps:** update dependency astral-sh/uv to v0.13.17 ([85ccbe9](https://github.com/davidski/quicken-exporter/commit/85ccbe97728e7b183e347912492dab45a601f503))
+* **deps:** update dependency astral-sh/uv to v0.13.17 ([#269](https://github.com/davidski/quicken-exporter/issues/269)) ([45a92c8](https://github.com/davidski/quicken-exporter/commit/45a92c88da7068c595ae8b33420358d30709c703))
+* **deps:** update dependency astral-sh/uv to v0.14.0 ([bb87d4c](https://github.com/davidski/quicken-exporter/commit/bb87d4cb2a1afef20385e82e3ebf077b3ff83b43))
+* **deps:** update dependency astral-sh/uv to v0.14.0 ([7601d5d](https://github.com/davidski/quicken-exporter/commit/7601d5d6b6975850ded8000d4307ae8cc737629f))
+* **deps:** update dependency astral-sh/uv to v0.14.0 ([#277](https://github.com/davidski/quicken-exporter/issues/277)) ([bb87d4c](https://github.com/davidski/quicken-exporter/commit/bb87d4cb2a1afef20385e82e3ebf077b3ff83b43))
+* **deps:** update googleapis/release-please-action action to v5.0.3 ([256a534](https://github.com/davidski/quicken-exporter/commit/256a534817f8baf40cfe7222970838ce57c94e90))
+* **deps:** update googleapis/release-please-action action to v5.0.3 ([fc714c8](https://github.com/davidski/quicken-exporter/commit/fc714c8d58c4b6dd59a802c78e95adfc1db608d3))
+* **deps:** update googleapis/release-please-action action to v5.0.3 ([#263](https://github.com/davidski/quicken-exporter/issues/263)) ([256a534](https://github.com/davidski/quicken-exporter/commit/256a534817f8baf40cfe7222970838ce57c94e90))
+* **deps:** update googleapis/release-please-action action to v5.0.4 ([c305937](https://github.com/davidski/quicken-exporter/commit/c3059378ef2409267ced8912309333bd4bec4caa))
+* **deps:** update googleapis/release-please-action action to v5.0.4 ([be0cf4f](https://github.com/davidski/quicken-exporter/commit/be0cf4f5434b9c159d7c02759de9676704ef81ce))
+* **deps:** update googleapis/release-please-action action to v5.0.4 ([#275](https://github.com/davidski/quicken-exporter/issues/275)) ([c305937](https://github.com/davidski/quicken-exporter/commit/c3059378ef2409267ced8912309333bd4bec4caa))
+* **deps:** update renovatebot/github-action action to v48.0.3 ([4015776](https://github.com/davidski/quicken-exporter/commit/4015776e05d5b8f494301e32419ca1c148aaeb0c))
+* **deps:** update renovatebot/github-action action to v48.0.3 ([4b80f87](https://github.com/davidski/quicken-exporter/commit/4b80f8773c4ec832b3876d0111cf98a49e37deb4))
+* **deps:** update renovatebot/github-action action to v48.0.3 ([#264](https://github.com/davidski/quicken-exporter/issues/264)) ([4015776](https://github.com/davidski/quicken-exporter/commit/4015776e05d5b8f494301e32419ca1c148aaeb0c))
+* **deps:** update ruff to v0.17.8 ([8e4940c](https://github.com/davidski/quicken-exporter/commit/8e4940ce8c0a753068d3822f9a4a05222c6db6eb))
+* **deps:** update ruff to v0.17.8 ([5843ee5](https://github.com/davidski/quicken-exporter/commit/5843ee57ec549de71215064cf28cd8688b962d3a))
+* **deps:** update ruff to v0.17.8 ([#270](https://github.com/davidski/quicken-exporter/issues/270)) ([8e4940c](https://github.com/davidski/quicken-exporter/commit/8e4940ce8c0a753068d3822f9a4a05222c6db6eb))
+
 ## [0.8.0](https://github.com/davidski/quicken-exporter/compare/v0.7.0...v0.8.0) (2026-12-28)
 
 
